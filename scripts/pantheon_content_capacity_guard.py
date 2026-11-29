@@ -32,7 +32,7 @@ from scripts import pantheon_runtime_activation as runtime_activation
 GIB = 1024**3
 MIB = 1024**2
 MAX_BYTES = 4 * GIB
-MAX_FILE_COUNT = 120_000
+MAX_FILE_COUNT = 240_000
 NORMAL_GROWTH_BYTES_PER_HOUR = 256 * MIB
 RECOVERY_WINDOW_SECONDS = 3600
 DEFAULT_PROJECTED_BYTES = GIB
@@ -248,11 +248,104 @@ def _disk_sample(path: Path) -> tuple[int, int]:
     return sample.f_blocks * sample.f_frsize, sample.f_bavail * sample.f_frsize
 
 
+def _guard_command_kind(command: list[str]) -> str:
+    """正式 guard 只執行有限的觀察工具與 launchd 控制，不接受 payload。"""
+    domain = f"gui/{os.getuid()}"
+    targets = {f"{domain}/{label}" for label in SERVICE_LABELS}
+    if (
+        len(command) == 3
+        and command[:2] == ["launchctl", "print"]
+        and command[2] in targets
+    ) or command == ["launchctl", "print-disabled", domain]:
+        return "observe"
+    if command == ["sysctl", "-n", "vm.swapusage"] or (
+        len(command) == 5
+        and command[:4] == ["ps", "-o", "pid=,rss=", "-p"]
+        and re.fullmatch(r"[1-9][0-9]*(,[1-9][0-9]*)*", command[4])
+    ):
+        return "observe"
+    if command in (
+        ["/bin/ps", "-axo", "pid=,ppid=,pgid=,stat=,command="],
+        ["/usr/sbin/lsof", "-a", "-u", str(os.getuid()), "-d", "cwd", "-Fpn"],
+    ):
+        return "observe"
+    if (
+        len(command) == 3
+        and command[:2] == ["launchctl", "bootout"]
+        and command[2] in targets
+    ) or (
+        len(command) == 4
+        and command[:3] == ["launchctl", "bootstrap", domain]
+        and Path(command[3]).is_absolute()
+        and Path(command[3]).suffix == ".plist"
+    ):
+        return "control"
+    raise formal_runtime.RuntimeManifestError("guard child command is not permitted")
+
+
+def _guard_child_transport(root: Path, *, control: bool) -> dict[str, Any]:
+    """沿用原生 SH／EX 權威；EX 僅交給有界系統工具，不能變成工作 lease。"""
+    if not root.is_absolute() or root.resolve(strict=True) != root:
+        raise formal_runtime.RuntimeManifestError("guard child state root is invalid")
+    if os.environ.get("PANTHEON_RUNTIME_PUBLISHER_STATE_ROOT") != str(root):
+        raise formal_runtime.RuntimeManifestError("guard child state binding differs")
+    shutdown_fd = formal_runtime._SHUTDOWN_LEASE.get()
+    if shutdown_fd is not None:
+        if formal_runtime._WORK_LEASE.get() is not None or any(
+            key in os.environ for key in (
+                "PANTHEON_RUNTIME_WORK_LEASE_FD", "PANTHEON_RUNTIME_SHUTDOWN_LEASE_FD"
+            )
+        ):
+            raise formal_runtime.RuntimeManifestError("guard child lease binding conflicts")
+        formal_runtime.assert_runtime_shutdown_lease(root)
+        child_env = dict(os.environ)
+        child_env["PANTHEON_RUNTIME_SHUTDOWN_LEASE_FD"] = str(shutdown_fd)
+        return {"pass_fds": (shutdown_fd,), "env": child_env}
+    # wrapper 刻意不傳 inherited lease；只接受本程序原生 scope 的權威。
+    if control or formal_runtime._WORK_LEASE.get() is None or (
+        "PANTHEON_RUNTIME_SHUTDOWN_LEASE_FD" in os.environ
+    ):
+        raise formal_runtime.RuntimeManifestError("guard child requires owned lease")
+    if formal_runtime._WORK_LEASE_ROOT.get() != root:
+        raise formal_runtime.RuntimeManifestError("guard child work root differs")
+    return formal_runtime.runtime_work_child_transport()
+
+
 def _run(command: list[str]) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        command, check=False, capture_output=True, text=True,
-        **formal_runtime.runtime_work_child_transport(),
-    )
+    if os.environ.get("PANTHEON_FORMAL_RUNTIME") != "1":
+        return subprocess.run(
+            command, check=False, capture_output=True, text=True,
+            **formal_runtime.runtime_work_child_transport(),
+        )
+    kind = _guard_command_kind(command)
+    root = Path(os.environ.get("PANTHEON_RUNTIME_PUBLISHER_STATE_ROOT", ""))
+    # sampling 結束後的 capture／復機觀察各自取得短 SH，絕不包住停機 EX。
+    scope = nullcontext()
+    if (
+        formal_runtime._WORK_LEASE.get() is None
+        and formal_runtime._SHUTDOWN_LEASE.get() is None
+    ):
+        if kind == "control" or any(
+            key in os.environ for key in (
+                "PANTHEON_RUNTIME_WORK_LEASE_FD", "PANTHEON_RUNTIME_SHUTDOWN_LEASE_FD"
+            )
+        ):
+            raise formal_runtime.RuntimeManifestError("guard child requires owned lease")
+        scope = formal_runtime.runtime_work_lease(root)
+    with scope:
+        transport = _guard_child_transport(root, control=kind == "control")
+        # launchctl 透過 launchd 啟動服務，服務不繼承 client 的 FD；不允許直接 exec payload。
+        try:
+            return subprocess.run(
+                [{"ps": "/bin/ps", "launchctl": "/bin/launchctl",
+                  "sysctl": "/usr/sbin/sysctl"}.get(command[0], command[0]), *command[1:]],
+                check=False, capture_output=True, text=True, close_fds=True,
+                timeout=30.0,
+                **transport,
+            )
+        except subprocess.TimeoutExpired as error:
+            # 沿既有 OSError→UNKNOWN→state owner／rollback；保留原例外，不能造成功結果。
+            raise OSError(f"guard child outcome UNKNOWN: {type(error).__name__}: {error}") from error
 
 
 def _activation_only_service_labels(runtime_receipt: dict[str, Any]) -> frozenset[str]:
@@ -1234,7 +1327,8 @@ def _disabled_service_labels(
             None,
         )
     except runtime_activation.RuntimeActivationError as error:
-        return None, f"launchctl_print_disabled_failed:{error}"
+        cause = f":{error.__cause__}" if error.__cause__ is not None else ""
+        return None, f"launchctl_print_disabled_failed:{error}{cause}"
 
 
 def _capture_recovery_incident(
@@ -1271,10 +1365,11 @@ def _capture_recovery_incident(
             target = f"{domain}/{label}"
             try:
                 observed = runner(["launchctl", "print", target])
-            except OSError:
+            except OSError as error:
                 observations[label] = {
                     "topology": "UNKNOWN",
                     "returncode": None,
+                    "error": f"{type(error).__name__}: {error}",
                 }
                 automatic = False
                 blocker = f"pre_stop_service_identity_unknown:{label}"

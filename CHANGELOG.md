@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1499] - 2026-11-30
+
+- Release tag：`v0.3.1499`
+- 公開文章總數：1127
+- 發布範圍：guard b0cf＋已審 manifest helper；不變更文章與測試。
+- 驗證：既有 exact 組合 374 回歸；本次 release-record 與正常 pre-push hook 仍須現場通過。
+- 證據：`/Users/mattkuo/Documents/Pantheon/.work/continuous-recovery-20261123/guard-wrapper95-host-execution-20261130/operator-offline-evidence.json`；自然 tick／HEALTHY 待 CC 獨立核實。
+
 ## [0.3.1498] - 2026-11-30
 
 - Release tag：`v0.3.1498`

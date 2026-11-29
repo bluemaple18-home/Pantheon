@@ -239,6 +239,7 @@ def create_shutdown_readiness_permit(
     labels: list[str],
     timeout_seconds: float,
     owner_pid: int,
+    before_write: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """installer 持 exclusive lease 時，僅授權 matching wrapper 寫 readiness。"""
     assert_runtime_shutdown_lease(state_root)
@@ -281,6 +282,9 @@ def create_shutdown_readiness_permit(
         "labels": labels,
     }
     path = shutdown_readiness_permit_path(state_root)
+    if before_write is not None:
+        # 先讓既有交易封存精確 nonce；封存失敗不得建立 permit。
+        before_write({**payload, "labels": list(payload["labels"])})
     write_manifest(path, payload)
     if _read_private_json(path, "readiness permit writeback failed") != payload:
         raise RuntimeManifestError("readiness permit writeback mismatch")
