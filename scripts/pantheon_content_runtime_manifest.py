@@ -42,6 +42,7 @@ GENERATION_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 PUBLISHER_EXACT_RUN_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 SHUTDOWN_READINESS_PERMIT_NAME = ".runtime-shutdown-readiness-permit.json"
 POSTBOOT_CAPACITY_INCIDENT = "capacity-e6c3fc8f048ccfd65d62"
+FAILED_RESUME_CAPACITY_INCIDENT = "capacity-63cb2d845a6202b62d4e"
 
 
 class RuntimeManifestError(ValueError):
@@ -78,11 +79,26 @@ def _sync_attended_capacity_recovery(
     processes = proof.get("process_boundary") if isinstance(proof, dict) else None
     observation = processes.get("observation") if isinstance(processes, dict) else None
     plists = incident.get("plists")
+    current_handoff = incident.get("incident_id") == FAILED_RESUME_CAPACITY_INCIDENT
+    if current_handoff:
+        # 沿用原 helper 的同事故權威與換版 proof；不另設放行開關。
+        try:
+            from scripts import pantheon_capacity_stop_handoff as handoff
+            _, identity, snapshot, sealed = handoff._read_state(state_path.parent)
+            if (sealed != incident or snapshot["status"] != "PASS"
+                    or (identity["device"], identity["inode"]) != (original.st_dev, original.st_ino)):
+                raise RuntimeWorkBusy("capacity handoff receipt changed")
+            plan = proof["handoff"]["plan"]
+            target = handoff.activation.load_action_receipt(Path(plan["manifest"]["path"]))
+            handoff._handoff_matches(proof, target)
+        except (ImportError, RuntimeError, OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+            raise RuntimeWorkBusy("capacity handoff evidence is incomplete") from error
     if not (
         incident.get("status") == "RECOVERED"
-        and incident.get("incident_id") == POSTBOOT_CAPACITY_INCIDENT
+        and (incident.get("incident_id") == POSTBOOT_CAPACITY_INCIDENT or current_handoff)
         and incident.get("automatic_recovery_authorized") is False
-        and incident.get("recovery_result") == "ATTENDED_POSTBOOT_RECONCILED"
+        and incident.get("recovery_result") == (
+            "ATTENDED_FAILED_RESUME_HANDOFF" if current_handoff else "ATTENDED_POSTBOOT_RECONCILED")
         and isinstance(proof, dict)
         and proof.get("status") == "VERIFIED"
         and isinstance(proof.get("before"), dict)
@@ -110,7 +126,8 @@ def _sync_attended_capacity_recovery(
         and type(observation.get("sampled_at")) in (int, float)
         and type(incident.get("updated_epoch")) in (int, float)
         and proof["boot_epoch"] <= observation["sampled_at"] <= incident["updated_epoch"] <= 1_000_000_000_000
-        and incident.get("pre_stop_services", {}).get(SERVICE_LABELS[0], {}).get("topology") == "UNKNOWN"
+        and incident.get("pre_stop_services", {}).get(SERVICE_LABELS[0], {}).get("topology")
+        == ("LOADED" if current_handoff else "UNKNOWN")
     ):
         raise RuntimeWorkBusy("attended capacity recovery evidence is incomplete")
     for label, service in services.items():
@@ -176,9 +193,9 @@ def _assert_capacity_stop_not_pending() -> None:
             status = receipt.get("status")
         incident = receipt.get("recovery_incident")
         if status == "PASS" and isinstance(incident, dict) and (
-            incident.get("recovery_result") == "ATTENDED_POSTBOOT_RECONCILED"
+            incident.get("recovery_result") in {"ATTENDED_POSTBOOT_RECONCILED", "ATTENDED_FAILED_RESUME_HANDOFF"}
             or "attended_recovery" in incident
-            or incident.get("incident_id") == POSTBOOT_CAPACITY_INCIDENT
+            or incident.get("incident_id") in {POSTBOOT_CAPACITY_INCIDENT, FAILED_RESUME_CAPACITY_INCIDENT}
         ):
             _sync_attended_capacity_recovery(state_path, descriptor, held, incident)
     except RuntimeWorkBusy:

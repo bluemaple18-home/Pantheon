@@ -1282,7 +1282,7 @@ def _recovery_context(runtime_receipt: dict[str, Any]) -> dict[str, Any]:
                 return unavailable
         business_plists = {
             label: _file_identity(launch_agents / f"{label}.plist")
-            for label in scheduled
+            for label in sorted(scheduled)
         }
         if (
             not _same_file_identity(manifest_file)
@@ -3331,11 +3331,11 @@ def _check_once_state_locked(
                 if (
                     _recovery_context_mismatch(incident, recovery_context) is not None
                     or fresh_incident["automatic_recovery_authorized"] is not True
-                    or fresh_incident["stop_targets"] != incident["stop_targets"]
+                    or sorted(fresh_incident["stop_targets"]) != sorted(incident["stop_targets"])
                     or fresh_incident["disabled_labels_before_stop"]
                     != incident["disabled_labels_before_stop"]
-                    or fresh_incident["pre_stop_loaded_labels"]
-                    != incident["pre_stop_loaded_labels"]
+                    or sorted(fresh_incident["pre_stop_loaded_labels"])
+                    != sorted(incident["pre_stop_loaded_labels"])
                 ):
                     return operator_required("deferred_stop_authority_drift", incident)
                 incident["pre_stop_services"] = fresh_incident["pre_stop_services"]

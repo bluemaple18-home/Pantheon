@@ -15,18 +15,19 @@ from scripts import pantheon_content_runtime_manifest as runtime
 from scripts import pantheon_runtime_activation as activation
 
 
-INCIDENT = "capacity-e6c3fc8f048ccfd65d62"
-ORIGINAL = "015164e9fb34d5cb173f5f6e8383a975afbee68debd2fb414474089062af779a"
-JOURNAL = "263d20ec446f6b26f15af6231140fb40b22230fc035b1b088eceb247d042c9cf"
-READER = "f17536a3bb38df2ee5a4d18350d438f4f015eca0f6b3484a036f62dd2eb34c3d"
-GUARD_CODE = "b0cf545091b9bc1d8971b87a24f95a2a8f7d7290502c7e935b35123aff60a9d3"
+INCIDENT = "capacity-63cb2d845a6202b62d4e"
+ORIGINAL = "8c4dfee5357bd93a0faf986c3577d889a06d066bf6d327f0a5fd85e3c128af2d"
+JOURNAL = "462a22055584715960782f6c22abe57defe5bd863de8705d43f8f48d31b725af"
+READER = "7780f27d6141c25b88333fa2b18c37cacc01032735f4070ab2404ef58ac0b933"
+GUARD_CODE = "ecece0020038e8cd2f6de57e681467fa2cb061bb86ad2e696195401d0daddc25"
+STOP_JOURNAL = "fa52cfc5ff3cc610a914cf8733026496001d86ba59c0f52ebc93014a4ce89b0e"
 BOOT = 1796025651
 PUBLISHER = runtime.SERVICE_LABELS[0]
 GUARD = runtime.SERVICE_LABELS[-1]
 OLD_COALITIONS = dict(zip(runtime.SERVICE_LABELS, (
-    (29155, 29156), (29157, 29158), (29159, 29160), (29161, 29162), (29163, 29164), (29165, 29166), (29167, 29168),
+    (30970, 30971), (30966, 30967), (30972, 30973), (30964, 30965), (30968, 30969), (30974, 30975), (29833, 29834),
 ), strict=True))
-OLD_GUARD_PLIST = "6d0bf25cc24743389de4f8d94c2607357e6ef2a03cf54d2bfa74bcaf0eb77166"
+OLD_GUARD_PLIST = "67efa8ea2b426fdd4ace90ff782f5112a262abbb692dcd2eca20dbe729514231"
 
 
 class Preserve(RuntimeError):
@@ -75,20 +76,54 @@ def _read_state(queue):
     require(isinstance(incident, dict) and incident.get("incident_id") == INCIDENT
             and original_digest(incident) == ORIGINAL, "原事故身分或證據漂移")
     require(incident["automatic_recovery_authorized"] is False
-            and incident["pre_stop_services"][PUBLISHER]["topology"] == "UNKNOWN"
+            and incident["pre_stop_services"][PUBLISHER]["topology"] == "LOADED"
             and incident["stopped_services"] == incident["stop_targets"]
-            and set(incident["stopped_services"]) == set(runtime.SERVICE_LABELS) - {GUARD, PUBLISHER},
-            "原停線範圍不符")
-    for sealed in (incident["stop_action_receipt"], incident["manifest_file"], incident["barrier"]):
-        require(guard._same_file_identity(sealed), "原停線收據、manifest 或 barrier 已漂移")
-    stop = activation.load_action_receipt(Path(incident["stop_action_receipt"]["path"]))
-    require(stop["status"] == "STOPPED" and stop["incident_id"] == INCIDENT
-            and stop["stopped_labels"] == incident["stopped_services"]
-            and stop["process_drain"] == incident["canonical_process_drain"], "原 stop 動作未閉合")
-    journal = Path(stop["process_journal_path"])
-    require(journal == Path(incident["canonical_process_drain"]["after_bootout"]["journal"])
-            and journal.resolve(strict=True) == journal
-            and activation.capture_file_identity(journal)["sha256"] == JOURNAL, "原程序證據已漂移")
+            and set(incident["stopped_services"]) == set(runtime.SERVICE_LABELS) - {GUARD}
+            and incident["attempts_started"] == 1
+            and incident["authorization_blocker"] == "partial_recovery_rollback_unknown"
+            and incident["rollback_action_receipt"] is None
+            and incident["rollback"] == {"reason": "runtime_shutdown_lease_unavailable",
+                                        "services": {}, "status": "ROLLBACK_UNKNOWN"}
+            and BOOT < incident["started_epoch"], "原停線範圍或未執行回退證據不符")
+    rollback = guard._recovery_action_receipt_path(path, incident, "rollback")
+    for candidate in (rollback, rollback.with_name(f".{rollback.name}.processes.json"),
+                      rollback.with_name(f".{rollback.name}.verification-processes.json")):
+        require_absent(candidate)
+    for sealed in (incident["stop_action_receipt"], incident["resume_action_receipt"],
+                   incident["manifest_file"], incident["barrier"]):
+        require(guard._same_file_identity(sealed), "原動作收據、manifest 或 barrier 已漂移")
+    authority = {"schema_version": 1, **{key: incident[key] for key in (
+        "generation", "manifest_digest", "runtime_identity_digest", "manifest_file", "barrier", "plists")}}
+    for action, status, journal_sha, suffix in (
+        ("stop", "STOPPED", STOP_JOURNAL, "processes"),
+        ("resume", "STARTED", JOURNAL, "verification-processes"),
+    ):
+        action_path = guard._recovery_action_receipt_path(path, incident, action)
+        require(incident[f"{action}_action_receipt"]["path"] == str(action_path), "原動作路徑不符")
+        document = activation.load_action_receipt(action_path)
+        require(document["schema_version"] == 1 and document["action"] == f"capacity-{action}"
+                and document["status"] == status and document["receipt_path"] == str(action_path)
+                and document["incident_id"] == INCIDENT and document["authority"] == authority
+                and all(document[key] == incident[key] for key in (
+                    "generation", "manifest_digest", "runtime_identity_digest", "owned_roots"))
+                and document["domain"] == f"gui/{os.getuid()}"
+                and document["labels"] == incident["stop_targets"], "原動作權威不符")
+        journal = action_path.with_name(f".{action_path.name}.{suffix}.json")
+        require(document["process_journal_path"] == str(journal)
+                and journal.resolve(strict=True) == journal
+                and activation.capture_file_identity(journal)["sha256"] == journal_sha,
+                "原程序證據已漂移")
+        activation._load_boundary_record(journal)
+        if action == "stop":
+            require(document["stopped_labels"] == incident["stopped_services"]
+                    and document["process_drain"] == incident["canonical_process_drain"]
+                    and str(journal) == incident["canonical_process_drain"]["after_bootout"]["journal"],
+                    "原 stop 動作未閉合")
+        else:
+            require(document["attempted_labels"] == incident["attempted_labels"]
+                    and document["started_labels"] == incident["started_labels"]
+                    and document["services"] == incident["activation_verification"], "原 resume 證據不符")
+    require(activation.file_identity_matches(identity), "原事故在證據查核時改變")
     return path, identity, state, incident
 
 
@@ -108,6 +143,53 @@ def _handoff_matches(proof, manifest, binding=None):
             and bool(runtime.SHA256_PATTERN.fullmatch(str(handoff.get("plan_digest", ""))))
             and (binding is None or handoff == binding), "已結案收據不屬本次換版")
 
+    _, _, _, incident = _read_state(Path(manifest["queue_root"]))
+    roots = _manifest_roots(manifest, incident)
+    require(guard._file_sha256(roots["actor_root"] / "scripts/pantheon_content_runtime_manifest.py") == READER
+            and guard._file_sha256(roots["actor_root"] / "scripts/pantheon_content_capacity_guard.py") == GUARD_CODE,
+            "結案目標程式漂移")
+    plan = handoff["plan"]
+    require(plan["helpers"].get(__name__) == guard._file_sha256(Path(__file__))
+            == guard._file_sha256(roots["actor_root"] / "scripts/pantheon_capacity_stop_handoff.py"),
+            "結案 helper 與原生計畫封印不符")
+    require(digest(plan) == handoff["plan_digest"]
+            and plan["guard_stop_authority"] == {
+                "incident_id": INCIDENT, "original_digest": ORIGINAL,
+                "queue_state": str(Path(manifest["queue_root"]) / "capacity-guard-state.json")}
+            and plan["request"]["capacity_stop_handoff"] is True
+            and plan["manifest_digest"] == manifest["manifest_digest"]
+            and manifest["manifest_digest"] == runtime._manifest_digest(
+                {k: v for k, v in manifest.items() if k != "manifest_digest"})
+            and plan["actor_root"] == manifest["actor_root"]
+            and plan["target_labels"] == list(runtime.SERVICE_LABELS)
+            and guard._same_file_identity(plan["manifest"])
+            and guard._same_file_identity(handoff["barrier"])
+            and handoff["barrier"]["path"] == plan["barrier"],
+            "結案計畫或 barrier 漂移")
+    barrier = runtime.validate_barrier(Path(plan["barrier"]), manifest)
+    acks = [runtime._load_readiness_ack(Path(plan["ready_root"]) / f"{label}.json", manifest, label)
+            for label in runtime.SERVICE_LABELS]
+    require(json.loads(Path(plan["barrier"]).read_bytes())["ack_digests"]
+            == [ack["ack_digest"] for ack in acks], "結案七份 ACK 不符")
+    require_absent(Path(manifest["publisher_state_root"]) / "push-outcome-unresolved.json")
+    require(proof["original_journal_sha256"] == JOURNAL and proof["boot_epoch"] == BOOT
+            and proof["mode"] == "NATIVE_PROMOTION_FAILED_RESUME"
+            and proof["original_digest"] == ORIGINAL, "結案事故來源不符")
+    resume = activation.load_action_receipt(Path(incident["resume_action_receipt"]["path"]))
+    lineage = activation._load_boundary_record(Path(resume["process_journal_path"]))
+    for key in ("process_boundary", "previous_process_boundary"):
+        boundary = proof[key]
+        observed = boundary["observation"]
+        require(boundary["status"] == observed["status"] == "OBSERVED"
+                and boundary["active"] == observed["active"] == []
+                and boundary["resample_required"] is observed["resample_required"] is False
+                and incident["started_epoch"] <= observed["sampled_at"] <= incident["updated_epoch"]
+                and set(lineage["groups"]) <= set(observed["groups"])
+                and set(lineage["seen_labels"]) <= set(observed["seen_labels"])
+                and all(observed["processes"].get(pid, {}).get("birth") == row["birth"]
+                        for pid, row in lineage["processes"].items()),
+                "結案缺少當前程序觀測或歷史血緣")
+
 
 def inspect(manifest, *, allow_closed=False, require_capacity=True):
     """在原生換版的指定入口核對精確事故。一般入口繼續使用原安全閘門。"""
@@ -125,7 +207,7 @@ def inspect(manifest, *, allow_closed=False, require_capacity=True):
         require(guard._file_sha256(target_guard) == GUARD_CODE, "目標 Guard 與停線版本不符")
     closed = snapshot["status"] == "PASS" and incident["status"] == "RECOVERED"
     if closed:
-        require(allow_closed and incident.get("recovery_result") == "ATTENDED_POSTBOOT_RECONCILED",
+        require(allow_closed and incident.get("recovery_result") == "ATTENDED_FAILED_RESUME_HANDOFF",
                 "只接受本次換版結案")
         _handoff_matches(incident.get("attended_recovery", {}), manifest)
     else:
@@ -154,9 +236,15 @@ def _latest_actions(receipt, action):
 
 def _binding(request, receipt, manifest):
     plan = receipt["plan"]
+    require(plan["guard_stop_authority"] == {
+        "incident_id": INCIDENT, "original_digest": ORIGINAL,
+        "queue_state": str(Path(manifest["queue_root"]) / "capacity-guard-state.json")},
+        "交易未綁定原事故")
     require(receipt["plan_digest"] == digest(plan)
             and plan["request"]["capacity_stop_handoff"] is True
             and plan["manifest_digest"] == manifest["manifest_digest"]
+            and manifest["manifest_digest"] == runtime._manifest_digest(
+                {k: v for k, v in manifest.items() if k != "manifest_digest"})
             and plan["actor_root"] == manifest["actor_root"]
             and manifest.get("actor_head") == request.target_sha
             and plan["target_labels"] == list(runtime.SERVICE_LABELS)
@@ -189,6 +277,10 @@ def _binding(request, receipt, manifest):
             "同收據的原子推送尚未確認 TARGET")
     from scripts import pantheon_content_runtime_promotion as promotion
 
+    require(plan["helpers"] == promotion._pg_helper_identities(request)
+            and plan["helpers"][__name__] == guard._file_sha256(
+                Path(manifest["actor_root"]) / "scripts/pantheon_capacity_stop_handoff.py"),
+            "目標 helper 與原生計畫封印不符")
     promotion._pg_capacity_stop_source_proof(request, receipt, pushes[0]["remote"])
     installed = _latest_actions(receipt, "install-plist")
     bootstrapped = _latest_actions(receipt, "bootstrap")
@@ -201,7 +293,7 @@ def _binding(request, receipt, manifest):
                 and bootstrapped[label]["after"]["topology"] == "LOADED"
                 and set(bootstrapped[label]["capacity_target_binding"]) == {"resource", "jetsam"},
                 f"安裝或載入證據錯誤：{label}")
-    return {"incident_id": INCIDENT, "generation": manifest["generation"], "manifest_digest": manifest["manifest_digest"],
+    return {"plan": plan, "incident_id": INCIDENT, "generation": manifest["generation"], "manifest_digest": manifest["manifest_digest"],
             "reader_sha256": READER, "plan_digest": receipt["plan_digest"], "barrier": activation.capture_file_identity(barrier)}
 
 
@@ -264,7 +356,7 @@ def _boot(commands):
 
 
 def verify_old(request, manifest, commands):
-    """只在首次改動服務前承接已核准的重開機後拓撲。"""
+    """只在首次改動服務前核對同事故的七服務與原 resume 血緣。"""
     _, _, _, incident = _read_state(Path(manifest["queue_root"]))
     require(str(request.old_manifest_path) == incident["manifest_file"]["path"]
             and all(guard._same_file_identity(row) for row in incident["plists"].values()),
@@ -278,7 +370,9 @@ def verify_old(request, manifest, commands):
                 {"resource": resource, "jetsam": jetsam}, f"重開機載入證據不符：{label}")
     with tempfile.TemporaryDirectory(prefix="capacity-old-observe-", dir=request.transaction_root) as folder:
         _processes(manifest, Path(folder), commands)
-    require(_services(request, commands) == services, "原服務在停線前的程序觀測期間改變")
+    require(_services(request, commands) == services
+            and _read_state(Path(manifest["queue_root"]))[3] == incident,
+            "原服務或事故在停線前的程序觀測期間改變")
 
 
 def _require_bootstrapped(receipt, services):
@@ -289,6 +383,9 @@ def _require_bootstrapped(receipt, services):
 
 def _processes(manifest, scratch, commands):
     journal = scratch / "target-processes.json"
+    _, _, _, incident = _read_state(Path(manifest["queue_root"]))
+    stop = activation.load_action_receipt(Path(incident["stop_action_receipt"]["path"]))
+    activation._inherit_resume_process_lineage(incident["resume_action_receipt"], stop, journal, None)
     sampled_pids = set()
     zombies = set()
 
@@ -397,16 +494,20 @@ def finalize(request, receipt, manifest, commands):
         require_absent(state / "push-outcome-unresolved.json")
         require(promotion._pg_remote(request, commands, expected_release=receipt["plan"]["release"])["status"]
                 == "TARGET", "結案前遠端主線或 tag 漂移")
-        require(activation.file_identity_matches(identity), "原事故在提交前漂移")
+        require(activation.file_identity_matches(identity)
+                and _read_state(roots["queue_root"])[1:] == (identity, snapshot, incident),
+                "原事故在提交前漂移")
         timestamp = time.time()
         _boot(commands)
-        require(incident["started_epoch"] < BOOT <= census["observation"]["sampled_at"] <= timestamp,
+        require(BOOT < incident["started_epoch"] <= old_census["observation"]["sampled_at"]
+                <= census["observation"]["sampled_at"] <= timestamp,
                 "重開機和本次程序觀測的時間不符")
         proof = {"status": "VERIFIED", "before": identity, "boot_epoch": BOOT, "services": last,
                  "process_boundary": census, "previous_process_boundary": old_census,
-                 "original_journal_sha256": JOURNAL, "handoff": binding}
+                 "original_journal_sha256": JOURNAL, "handoff": binding,
+                 "mode": "NATIVE_PROMOTION_FAILED_RESUME", "original_digest": ORIGINAL}
         recovered = {**incident, "status": "RECOVERED", "updated_epoch": timestamp,
-                     "recovery_result": "ATTENDED_POSTBOOT_RECONCILED", "attended_recovery": proof}
+                     "recovery_result": "ATTENDED_FAILED_RESUME_HANDOFF", "attended_recovery": proof}
         guard._write_state(path, {**snapshot, **sample, "status": "PASS", "recovery_incident": recovered,
                                  "sampled_epoch": timestamp, "sampled_at": datetime.now().astimezone().isoformat()})
     return True
