@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1519] - 2026-11-30
+
+- Release tag：`v0.3.1519`
+- 公開文章總數：1127
+- 發布範圍：恢復原 publisher 的耐久准入讀取與同事故交接 helper。
+- 驗證：固定候選隔離回歸 299 PASS；七組身分重新封定後專項 22 PASS；正式自然發文仍待驗收。
+- 證據：`.work/continuous-recovery-20261123/capacity-postboot-repair-20261130/native-admission/controlled-switch/BOUNDED-SCOPE.md`。
+
 ## [0.3.1518] - 2026-11-30
 
 - Release tag：`v0.3.1518`

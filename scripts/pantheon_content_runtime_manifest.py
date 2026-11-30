@@ -41,6 +41,7 @@ SHA1_PATTERN = re.compile(r"^[0-9a-f]{40}$")
 GENERATION_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 PUBLISHER_EXACT_RUN_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 SHUTDOWN_READINESS_PERMIT_NAME = ".runtime-shutdown-readiness-permit.json"
+POSTBOOT_CAPACITY_INCIDENT = "capacity-e6c3fc8f048ccfd65d62"
 
 
 class RuntimeManifestError(ValueError):
@@ -66,6 +67,80 @@ def _verify_work_lease(fd: int, path: Path) -> None:
             or current.st_nlink != 1
             or (held.st_dev, held.st_ino) != (current.st_dev, current.st_ino)):
         raise RuntimeManifestError("runtime work lease identity drift")
+
+
+def _sync_attended_capacity_recovery(
+    state_path: Path, descriptor: int, original: os.stat_result, incident: dict[str, Any]
+) -> None:
+    """恢復者可能在 rename 後中止。由准入者確認同一份收據已耐久。"""
+    proof = incident.get("attended_recovery")
+    services = proof.get("services") if isinstance(proof, dict) else None
+    processes = proof.get("process_boundary") if isinstance(proof, dict) else None
+    observation = processes.get("observation") if isinstance(processes, dict) else None
+    plists = incident.get("plists")
+    if not (
+        incident.get("status") == "RECOVERED"
+        and incident.get("incident_id") == POSTBOOT_CAPACITY_INCIDENT
+        and incident.get("automatic_recovery_authorized") is False
+        and incident.get("recovery_result") == "ATTENDED_POSTBOOT_RECONCILED"
+        and isinstance(proof, dict)
+        and proof.get("status") == "VERIFIED"
+        and isinstance(proof.get("before"), dict)
+        and proof["before"].get("path") == str(state_path)
+        and SHA256_PATTERN.fullmatch(str(proof["before"].get("sha256", "")))
+        and SHA256_PATTERN.fullmatch(str(proof.get("original_journal_sha256", "")))
+        and type(proof.get("boot_epoch")) is int
+        and proof["boot_epoch"] > 0
+        and isinstance(services, dict)
+        and set(services) == set(SERVICE_LABELS)
+        and isinstance(plists, dict)
+        and set(plists) == set(SERVICE_LABELS[:-1])
+        and all(isinstance(plist, dict) and isinstance(plist.get("path"), str) for plist in plists.values())
+        and isinstance(processes, dict)
+        and processes.get("status") == "OBSERVED"
+        and processes.get("active") == []
+        and processes.get("resample_required") is False
+        and isinstance(observation, dict)
+        and observation.get("status") == "OBSERVED"
+        and observation.get("active") == []
+        and observation.get("resample_required") is False
+        and isinstance(observation.get("processes"), dict)
+        and isinstance(observation.get("groups"), list)
+        and isinstance(observation.get("seen_labels"), list)
+        and type(observation.get("sampled_at")) in (int, float)
+        and type(incident.get("updated_epoch")) in (int, float)
+        and proof["boot_epoch"] <= observation["sampled_at"] <= incident["updated_epoch"] <= 1_000_000_000_000
+        and incident.get("pre_stop_services", {}).get(SERVICE_LABELS[0], {}).get("topology") == "UNKNOWN"
+    ):
+        raise RuntimeWorkBusy("attended capacity recovery evidence is incomplete")
+    for label, service in services.items():
+        plist = plists.get(label)
+        if label == SERVICE_LABELS[-1]:
+            plist = {"path": str(Path(plists[SERVICE_LABELS[0]]["path"]).with_name(f"{label}.plist"))}
+        coalitions = service.get("coalitions") if isinstance(service, dict) else None
+        if not (
+            isinstance(plist, dict) and isinstance(plist.get("path"), str)
+            and isinstance(service, dict) and service.get("states") == ["not running"]
+            and service.get("pids") == [] and service.get("paths") == [plist["path"]]
+            and isinstance(coalitions, dict) and set(coalitions) == {"resource", "jetsam"}
+            and all(type(value) is int and value > 0 for value in coalitions.values())
+        ):
+            raise RuntimeWorkBusy("attended capacity recovery service evidence is incomplete")
+    directory = os.open(state_path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(descriptor)
+        os.fsync(directory)
+        current = os.stat(state_path.name, dir_fd=directory, follow_symlinks=False)
+        parent = state_path.parent.lstat()
+        pinned_parent = os.fstat(directory)
+        if (
+            (original.st_dev, original.st_ino, original.st_size, original.st_mtime_ns, original.st_ctime_ns)
+            != (current.st_dev, current.st_ino, current.st_size, current.st_mtime_ns, current.st_ctime_ns)
+            or (parent.st_dev, parent.st_ino) != (pinned_parent.st_dev, pinned_parent.st_ino)
+        ):
+            raise RuntimeWorkBusy("capacity recovery receipt changed during durable admission")
+    finally:
+        os.close(directory)
 
 
 def _assert_capacity_stop_not_pending() -> None:
@@ -96,9 +171,18 @@ def _assert_capacity_stop_not_pending() -> None:
             or (held.st_dev, held.st_ino) != (current.st_dev, current.st_ino)
         ):
             raise RuntimeManifestError("capacity guard state identity is untrusted")
-        with os.fdopen(descriptor, "r", encoding="utf-8") as stream:
-            descriptor = -1
-            status = json.load(stream).get("status")
+        with os.fdopen(descriptor, "r", encoding="utf-8", closefd=False) as stream:
+            receipt = json.load(stream)
+            status = receipt.get("status")
+        incident = receipt.get("recovery_incident")
+        if status == "PASS" and isinstance(incident, dict) and (
+            incident.get("recovery_result") == "ATTENDED_POSTBOOT_RECONCILED"
+            or "attended_recovery" in incident
+            or incident.get("incident_id") == POSTBOOT_CAPACITY_INCIDENT
+        ):
+            _sync_attended_capacity_recovery(state_path, descriptor, held, incident)
+    except RuntimeWorkBusy:
+        raise
     except (OSError, ValueError, AttributeError) as error:
         raise RuntimeManifestError("capacity guard state is unreadable") from error
     finally:
