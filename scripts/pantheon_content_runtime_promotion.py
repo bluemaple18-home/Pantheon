@@ -1782,6 +1782,31 @@ class PublisherGuardRequest:
     command_timeout_seconds: float = 5.0
     health_timeout_seconds: float = 30.0
     push_source: bool = False
+    release_tag: str | None = None
+    controlled_quiesce: bool = False
+    capacity_stop_handoff: bool = False
+    attended_capacity_window: str | None = None
+
+
+@dataclass(frozen=True)
+class PublisherGuardQuiesceRequest:
+    source_repo: Path
+    expected_remote: str
+    old_manifest_path: Path
+    launch_agents_dir: Path
+    transaction_root: Path
+    capacity_receipt_path: Path
+    capacity_receipt_digest: str
+    wait_timeout_seconds: float = 300.0
+    lock_budget_seconds: float = 60.0
+    command_timeout_seconds: float = 5.0
+    admission_mode: str = "passive"
+    capacity_stop_handoff: bool = False
+    attended_capacity_window: str | None = None
+
+    # pre-candidate 不接受虛構的 target／before SHA，也不能選別的 branch。
+    remote_ref = "refs/heads/main"
+    release_tag = None
 
 
 PUBGUARD_LABELS = (
@@ -1857,6 +1882,13 @@ class _PublisherGuardCommands:
                                    GIT_CONFIG_VALUE_0="/dev/null", GIT_CONFIG_KEY_1="core.fsmonitor",
                                    GIT_CONFIG_VALUE_1="false", GIT_CONFIG_KEY_2="credential.helper",
                                    GIT_CONFIG_VALUE_2="")
+                if self.request.release_tag is not None and argv == _pg_release_push_arguments(self.request):
+                    # 僅此已封定的正式 atomic release push 恢復 repository 正常 hook。
+                    environment.update(GIT_CONFIG_COUNT="2", GIT_CONFIG_KEY_0="core.fsmonitor",
+                                       GIT_CONFIG_VALUE_0="false", GIT_CONFIG_KEY_1="credential.helper",
+                                       GIT_CONFIG_VALUE_1="")
+                    environment.pop("GIT_CONFIG_KEY_2", None)
+                    environment.pop("GIT_CONFIG_VALUE_2", None)
                 with tempfile.TemporaryFile(dir=self.request.transaction_root.parent) as stdout, \
                         tempfile.TemporaryFile(dir=self.request.transaction_root.parent) as stderr:
                     process = subprocess.Popen(argv, stdout=stdout, stderr=stderr, env=environment,
@@ -1940,6 +1972,45 @@ def _pg_validate_push_source(request, commands):
     _pg_require(_pg_git(commands, request.source_repo, "rev-parse", request.target_sha + "^{commit}")
                 == request.target_sha, "source target commit unavailable")
     _pg_git(commands, request.source_repo, "merge-base", "--is-ancestor", request.before_sha, request.target_sha)
+    if request.release_tag is not None:
+        return _pg_validate_release(request, commands)
+
+
+def _pg_release_push_arguments(request):
+    tag = f"refs/tags/{request.release_tag}"
+    return ["/usr/bin/git", "-c", "core.fsmonitor=false", "-c", "credential.helper=",
+            "-C", str(request.source_repo), "-c", "push.followTags=false", "-c", "push.recurseSubmodules=no",
+            "-c", "remote.origin.mirror=false", "push", "--atomic", "origin",
+            f"{request.remote_ref}:{request.remote_ref}", f"{tag}:{tag}"]
+
+
+def _pg_validate_release(request, commands):
+    """沿正式 release gate 封定 annotated tag；不以關閉 hook 的 Git 讀取冒充 gate。"""
+    _pg_require(request.push_source is True and request.remote_ref == "refs/heads/main"
+                and isinstance(request.release_tag, str)
+                and re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", request.release_tag), "release tag request invalid")
+    version = json.loads(_pg_git(commands, request.source_repo, "show", request.target_sha + ":package.json"))["version"]
+    _pg_require(request.release_tag == f"v{version}", "release tag differs from target package version")
+    _pg_require(_pg_git(commands, request.source_repo, "rev-parse", request.remote_ref + "^{commit}")
+                == request.target_sha, "release local main target mismatch")
+    tag = f"refs/tags/{request.release_tag}"
+    _pg_require(_pg_git(commands, request.source_repo, "cat-file", "-t", tag) == "tag",
+                "release tag must be annotated")
+    _pg_require(_pg_git(commands, request.source_repo, "rev-parse", tag + "^{commit}") == request.target_sha,
+                "release tag target mismatch")
+    tag_object = _pg_git(commands, request.source_repo, "rev-parse", tag)
+    _pg_require(bool(SHA1_PATTERN.fullmatch(tag_object)), "release tag object invalid")
+    target = _pg_load_manifest(request.new_manifest_path, commands)
+    gate = commands([target["python_executable"], "-B", str(Path(target["actor_root"]) / "scripts/check_release_record.py"),
+                     "--base-ref", request.before_sha, "--target-ref", request.target_sha, "--require-head-tag"])
+    _pg_require(gate.returncode == 0, "release record gate failed")
+    checked = json.loads(gate.stdout)
+    _pg_require(checked.get("status") == "PASS" and checked.get("version") == version,
+                "release record gate readback mismatch")
+    remote = _pg_release_tag_proof(request, commands, tag, request.target_sha, allow_absent=True)
+    _pg_require(remote is None or (remote["tag_kind"] == "annotated" and remote["tag_object_sha"] == tag_object),
+                "release remote tag conflict")
+    return {"tag_ref": tag, "tag_object_sha": tag_object, "tag_commit_sha": request.target_sha, "version": version}
 
 
 def _pg_push_source(request, receipt, commands):
@@ -1947,16 +2018,21 @@ def _pg_push_source(request, receipt, commands):
     runtime_manifest.assert_runtime_shutdown_lease(Path(receipt["plan"]["state_root"]))
     _pg_require(request.push_source is True and not any(event["action"] == "source-push"
                 for event in receipt["events"]), "source push already attempted or not opted in")
-    _pg_validate_push_source(request, commands)
+    release = _pg_validate_push_source(request, commands)
+    _pg_require(release == receipt["plan"].get("release"), "sealed release tag drift")
     intent = _pg_event(request, receipt, "source-push", source_repo=str(request.source_repo),
                        remote=request.expected_remote, ref=request.remote_ref,
                        before_sha=request.before_sha, target_sha=request.target_sha,
-                       lease=receipt["lease"])
+                       lease=receipt["lease"], **({"release": release} if release is not None else {}))
     error_text = None
     try:
-        _pg_git(commands, request.source_repo, "-c", "push.followTags=false",
-                "-c", "push.recurseSubmodules=no", "-c", "remote.origin.mirror=false",
-                "push", "--atomic", "origin", f"{request.target_sha}:{request.remote_ref}")
+        if release is None:
+            _pg_git(commands, request.source_repo, "-c", "push.followTags=false",
+                    "-c", "push.recurseSubmodules=no", "-c", "remote.origin.mirror=false",
+                    "push", "--atomic", "origin", f"{request.target_sha}:{request.remote_ref}")
+        else:
+            pushed = commands(_pg_release_push_arguments(request))
+            _pg_require(pushed.returncode == 0, "release atomic push returned nonzero")
     except Exception as error:
         error_text = f"{type(error).__name__}: {error}"
         receipt["errors"].append({"phase": "source-push", "error": error_text, "at": _utc_now()})
@@ -1966,14 +2042,43 @@ def _pg_push_source(request, receipt, commands):
     _pg_resume_commands(request, receipt)
     intent["terminal_verified_at"] = _utc_now()
     _pg_save(request, receipt)
-    remote = _pg_remote(request, commands)
+    remote = _pg_remote(request, commands, expected_release=receipt["plan"].get("release"))
     receipt["remote"] = remote
     _pg_finish(request, receipt, intent, remote=remote, push_error=error_text)
     _pg_require(remote["status"] == "TARGET", "source push remote OLD/UNKNOWN; no service mutation")
     return remote
 
 
-def _pg_remote(request, commands) -> dict[str, Any]:
+def _pg_capacity_stop_source_proof(request, receipt, remote):
+    """只接受同收據已完成的原子推送；不重新判定不明結果。"""
+    events = receipt["events"]
+    pushes = [row for row in events if row["action"] == "source-push"]
+    release = receipt["plan"]["release"]
+    _pg_require(len(pushes) == 1 and remote["status"] == "TARGET",
+                "capacity stop handoff requires one owned atomic push to TARGET")
+    _pg_require(remote.get("sha") == request.target_sha
+                and remote.get("release_tag", {}).get("tag_kind") == "annotated"
+                and all(remote["release_tag"].get(key) == release[key]
+                        for key in ("tag_ref", "tag_object_sha", "tag_commit_sha")),
+                "capacity stop atomic push remote UNKNOWN")
+    push = pushes[0]
+    _pg_require(push.get("target_sha") == request.target_sha and push.get("release") == release
+                and push.get("source_repo") == str(request.source_repo) and push.get("ref") == request.remote_ref
+                and push.get("before_sha") == request.before_sha and push.get("lease") == receipt["lease"],
+                "capacity stop handoff push authority changed")
+    _pg_require(push["outcome"] == "READBACK" and push["remote"] == remote,
+                "capacity stop atomic push intent UNKNOWN")
+    expected = _pg_release_push_arguments(request)
+    commands = [row for row in events[events.index(push) + 1:]
+                if row["action"] == "command" and row.get("argv") == expected]
+    _pg_require(len(commands) == 1, "capacity stop atomic push command UNKNOWN")
+    command = commands[0]
+    confirmed = (command.get("outcome") == "READBACK" and command.get("returncode") == 0
+                 and command.get("child_terminal") is True and command.get("group_terminal") is True)
+    _pg_require(confirmed, "capacity stop atomic push outcome UNKNOWN")
+
+
+def _pg_remote(request, commands, *, expected_release=None) -> dict[str, Any]:
     """只能以實際 ls-remote 分辨 OLD／TARGET；其他結果保留 UNKNOWN。"""
     try:
         output = _pg_git(commands, request.source_repo, "ls-remote", "--refs",
@@ -1983,6 +2088,15 @@ def _pg_remote(request, commands) -> dict[str, Any]:
             raise PromotionError("remote ref ambiguous")
         sha = rows[0][0]
         status = "TARGET" if sha == request.target_sha else "OLD" if sha == request.before_sha else "UNKNOWN"
+        if request.release_tag is not None:
+            tag = f"refs/tags/{request.release_tag}"
+            proof = _pg_release_tag_proof(request, commands, tag, request.target_sha, allow_absent=True)
+            _pg_require(expected_release is not None and expected_release["tag_ref"] == tag
+                        and (proof is not None or status != "TARGET") and (proof is None or
+                        (proof["tag_kind"] == "annotated"
+                         and proof["tag_object_sha"] == expected_release["tag_object_sha"])),
+                        "release remote tag mismatch")
+            return {"status": status, "sha": sha, "release_tag": proof}
         return {"status": status, "sha": sha}
     except Exception as error:
         return {"status": "UNKNOWN", "error": f"{type(error).__name__}: {error}"}
@@ -2013,6 +2127,7 @@ def _pg_previous_authorities(request, commands, current):
     """逐份封定 mixed previous；dormant metadata 不得取代現役 pair authority。"""
     activation = _pg_activation()
     result, manifests = {}, {}
+    current_labels = runtime_manifest.activation_service_labels(current)
     for label in runtime_manifest.SERVICE_LABELS:
         path = request.launch_agents_dir / f"{label}.plist"
         payload = plistlib.loads(path.read_bytes())
@@ -2027,7 +2142,7 @@ def _pg_previous_authorities(request, commands, current):
             root = Path(value)
             _pg_require(root.is_absolute() and root.resolve(strict=True) == root and root.is_dir(),
                         "previous declared root is not canonical")
-        if label in PUBGUARD_LABELS:
+        if label in current_labels:
             if source not in manifests:
                 manifests[source] = _pg_load_manifest(source, commands, receipt["manifest_digest"])
             previous = manifests[source]
@@ -2037,6 +2152,18 @@ def _pg_previous_authorities(request, commands, current):
                 _pg_require(receipt.get(key) == value, f"current pair authority mismatch: {label} {key}")
             runtime_manifest.validate_barrier(
                 Path(current["publisher_state_root"]) / f"four-lane-activation-{current['generation']}.barrier", current)
+            if current_labels == runtime_manifest.SERVICE_LABELS:
+                _pg_require(type(payload.get("StartInterval")) is int
+                            and payload["StartInterval"] == (300 if label == PUBGUARD_LABELS[1] else 60)
+                            and "KeepAlive" not in payload and payload.get("RunAtLoad") is True,
+                            "current full normal schedule mismatch")
+                if label == PUBGUARD_LABELS[0]:
+                    runtime_manifest.publisher_plist_preflight(current, path, require_no_exact_run_id=True)
+                    _pg_publisher_normal_contract(current, args)
+                elif label == PUBGUARD_LABELS[1]:
+                    _pg_guard_normal_contract(current, args)
+                else:
+                    _pg_producer_normal_contract(current, label, payload)
         # Dormant 的 env 是歷史宣告，不要求被覆寫的 reference 現在仍屬同代；兩者各自封存，絕不執行。
         barrier = Path(receipt["publisher_state_root"]) / f"four-lane-activation-{receipt['generation']}.barrier"
         _pg_require(args[4:12] == ["--barrier", str(barrier), "--expected-digest", receipt["manifest_digest"],
@@ -2055,6 +2182,8 @@ def _pg_check_previous(request, receipt, commands):
     if _pg_target_labels(plan) == PUBGUARD_LABELS:
         return
     activation = _pg_activation()
+    current_full = runtime_manifest.activation_service_labels(
+        _pg_load_manifest(request.old_manifest_path, commands)) == runtime_manifest.SERVICE_LABELS
     disabled = sorted(activation.read_disabled_service_labels(_pg_target_labels(plan), runner=commands))
     initial = set(plan["previous_disabled"])
     enabled_by_us = {event.get("label") for event in receipt["events"] if event["action"] == "enable-service"}
@@ -2079,9 +2208,18 @@ def _pg_check_previous(request, receipt, commands):
         old = digest == plan["old_plists"][label]["sha256"]
         _pg_require(old or (label in receipt["touched_labels"]
                     and digest == plan["staged_plists"][label]["sha256"]), "previous/target destination drift")
-        if label not in PUBGUARD_LABELS and old:
+        if old and current_full:
+            # 本交易已 bootout 但尚未 install 的服務可為 ABSENT；未觸碰者須仍在現役拓撲。
+            allowed = ({"ABSENT"} if request.controlled_quiesce else
+                       {"LOADED", "ABSENT"} if label in receipt["touched_labels"] else {"LOADED"})
+            _pg_require(_pg_observe(request, commands, (label,))[label]["topology"] in allowed,
+                        f"current full service topology drift: {label}")
+        elif label not in PUBGUARD_LABELS and old:
             _pg_require(_pg_observe(request, commands, (label,))[label]["topology"] == "ABSENT",
                         f"dormant previous service unexpectedly loaded: {label}")
+        elif old and label == PUBGUARD_LABELS[1] and label not in receipt["touched_labels"]:
+            _pg_require(_pg_observe(request, commands, (label,))[label]["topology"] == "LOADED",
+                        "current Guard topology drift")
 
 
 def _pg_producer_normal_contract(manifest, label, payload):
@@ -2200,10 +2338,51 @@ def _pg_capacity_receipt_identity(request):
     return after
 
 
-def _pg_spec(request: PublisherGuardRequest, commands) -> dict[str, Any]:
+def _pg_capacity_stop():
+    from scripts import pantheon_capacity_stop_handoff as cap
+    return cap
+
+
+def _pg_helper_identities(request):
+    modules = (runtime_manifest, _pg_activation())
+    if request.capacity_stop_handoff:
+        modules += (_pg_capacity_stop(),)
+    return {module.__name__: file_sha256(Path(module.__file__)) for module in modules}
+
+
+def _pg_capacity_stop_observation(manifest, *, allow_closed=False, require_capacity=True):
+    observed = _pg_capacity_stop().inspect(manifest, allow_closed=allow_closed, require_capacity=require_capacity)
+    _pg_require(isinstance(observed, dict) and isinstance(observed.get("authority"), dict)
+                and bool(observed["authority"])
+                and type(observed.get("closed")) is bool and (allow_closed or not observed["closed"]),
+                "capacity stop handoff observation UNKNOWN")
+    return observed
+
+
+def _pg_capacity_stop_match(manifest, authority, *, allow_closed=False, require_capacity=True):
+    observed = _pg_capacity_stop_observation(manifest, allow_closed=allow_closed, require_capacity=require_capacity)
+    _pg_require(observed["authority"] == authority, "capacity stop handoff authority changed")
+    return observed
+
+
+def _pg_spec(request: PublisherGuardRequest, commands, *, receipt=None, restoring=False) -> dict[str, Any]:
     """所有封印均唯讀；不建立 txnroot、barrier 或 readiness。"""
     activation = _pg_activation()
+    _pg_require(type(request.controlled_quiesce) is bool, "controlled_quiesce must be an explicit boolean")
+    _pg_require(type(request.capacity_stop_handoff) is bool, "capacity_stop_handoff must be an explicit boolean")
+    _pg_require(not request.capacity_stop_handoff or request.controlled_quiesce,
+                "capacity stop handoff requires controlled quiesce")
+    if request.controlled_quiesce:
+        _pg_require(request.push_source is True and request.release_tag is not None
+                    and request.remote_ref == "refs/heads/main" and request.lock_budget_seconds <= 60,
+                    "controlled quiesce requires release push to main within 60s")
     _pg_require(type(request.push_source) is bool, "push_source must be an explicit boolean")
+    _pg_require(request.release_tag is None or (request.push_source is True
+                and isinstance(request.release_tag, str)
+                and re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", request.release_tag)), "release tag request invalid")
+    _pg_require(request.attended_capacity_window is None or (
+        request.controlled_quiesce and not request.capacity_stop_handoff
+    ), "attended capacity window requires its own controlled quiesce")
     capacity_identity = _pg_capacity_receipt_identity(request)
     for sha in (request.before_sha, request.target_sha):
         _pg_require(bool(SHA1_PATTERN.fullmatch(sha)), "source SHA invalid")
@@ -2226,14 +2405,20 @@ def _pg_spec(request: PublisherGuardRequest, commands) -> dict[str, Any]:
         activation.capture_file_identity(path)
     old = _pg_load_manifest(request.old_manifest_path, commands)
     new = _pg_load_manifest(request.new_manifest_path, commands)
+    _pg_require(old.get("attended_capacity_window") is None
+                and new.get("attended_capacity_window") == request.attended_capacity_window,
+                "attended capacity window manifest authority differs")
     helper = getattr(runtime_manifest, "activation_service_labels", None)
     labels = helper(new) if helper is not None else ()
     _pg_require(labels in (PUBGUARD_LABELS, runtime_manifest.SERVICE_LABELS),
                 "publisher_guard manifest support required")
     full = labels == runtime_manifest.SERVICE_LABELS
+    if request.controlled_quiesce:
+        _pg_require(full and "activation_scope" not in old and helper(old) == runtime_manifest.SERVICE_LABELS,
+                    "controlled quiesce requires full->full")
     if full:
-        _pg_require("activation_scope" not in new and helper(old) == PUBGUARD_LABELS,
-                    "full target requires current publisher_guard authority")
+        _pg_require("activation_scope" not in new and helper(old) in (PUBGUARD_LABELS, runtime_manifest.SERVICE_LABELS),
+                    "full target requires current publisher_guard or full authority")
     _pg_require(new["service_labels"] == list(runtime_manifest.SERVICE_LABELS), "registration set changed")
     for field in ("queue_root", "publisher_state_root", "log_root"):
         _pg_require(old[field] == new[field], f"shared {field} changed")
@@ -2255,14 +2440,14 @@ def _pg_spec(request: PublisherGuardRequest, commands) -> dict[str, Any]:
     _pg_require(all(not line.startswith(("120000 ", "160000 "))
                     for line in _pg_git(commands, actor, "ls-files", "--stage").splitlines()),
                 "actor tracked symlink/submodule is not self-contained")
-    for module in (runtime_manifest, activation):
-        _pg_require(file_sha256(actor / "scripts" / Path(module.__file__).name)
-                    == file_sha256(Path(module.__file__)), "actor activation helper version mismatch")
+    helpers = _pg_helper_identities(request)
+    for module_name, digest in helpers.items():
+        _pg_require(file_sha256(actor / "scripts" / (module_name.rsplit(".", 1)[-1] + ".py")) == digest,
+                    "actor activation helper version mismatch")
     _pg_git(commands, actor, "fsck", "--full", "--no-reflogs")
     _pg_require(_pg_git(commands, request.source_repo, "config", "--get", "remote.origin.url")
                 == request.expected_remote, "source origin mismatch")
-    if request.push_source:
-        _pg_validate_push_source(request, commands)
+    release = _pg_validate_push_source(request, commands) if request.push_source else None
     _pg_git(commands, actor, "merge-base", "--is-ancestor", request.before_sha, request.target_sha)
     _pg_require(request.old_manifest_path != request.new_manifest_path
                 and old["generation"] != new["generation"], "old manifest/generation must be preserved")
@@ -2278,6 +2463,9 @@ def _pg_spec(request: PublisherGuardRequest, commands) -> dict[str, Any]:
         plist = plistlib.loads(path.read_bytes())
         label = plist["Label"]
         _pg_require(label in labels and label not in staged, "staged label invalid")
+        if request.attended_capacity_window is not None:
+            _pg_require(plist["EnvironmentVariables"].get("PANTHEON_FORMAL_RUNTIME") == "1",
+                        "attended capacity requires formal service validation")
         _pg_require(type(plist.get("StartInterval")) is int
                     and plist["StartInterval"] == (300 if label == PUBGUARD_LABELS[1] else 60)
                     and "KeepAlive" not in plist and plist.get("RunAtLoad") is True, "normal schedule mismatch")
@@ -2312,20 +2500,30 @@ def _pg_spec(request: PublisherGuardRequest, commands) -> dict[str, Any]:
                 and request.launch_agents_dir not in txn.parents and txn != request.launch_agents_dir
                 and txn not in ready_root.parents and ready_root not in txn.parents,
                 "transaction/readiness paths overlap")
-    _pg_guard_clear(new)
+    stop = None
+    if request.capacity_stop_handoff:
+        published = receipt is not None and _pg_handoff_published(receipt)
+        if published:
+            _pg_capacity_stop_barrier(receipt, new)
+        stop = _pg_capacity_stop_observation(new, allow_closed=published)
+    else:
+        _pg_guard_clear(new, request.attended_capacity_window, restoring=restoring)
+    quiesce = (_pg_q_proof(request, commands, paused=False, capacity_stop_target=stop, restoring=restoring)
+               if request.controlled_quiesce else None)
     return {
         "kind": "publisher_guard", "schema_version": 1,
         "controller": activation.capture_file_identity(Path(__file__).resolve(), require_private=False),
-        "helpers": {module.__name__: file_sha256(Path(module.__file__))
-                    for module in (runtime_manifest, activation)},
-        "request": {key: [str(item) for item in value] if key == "staged_plists" else str(value)
-                    if isinstance(value, Path) else value for key, value in vars(request).items()},
+        "helpers": helpers,
+        "request": _pg_request_payload(request),
+        **({"quiesce": quiesce} if quiesce is not None else {}),
+        **({"guard_stop_authority": stop["authority"]} if stop is not None else {}),
         "capacity_receipt": capacity_identity,
         "old_manifest": activation.capture_file_identity(request.old_manifest_path),
         "manifest": activation.capture_file_identity(request.new_manifest_path),
         "manifest_digest": new["manifest_digest"], "actor_root": str(actor),
         "state_root": str(state), "ready_root": str(ready_root), "barrier": str(barrier),
         "shutdown_lease": activation.capture_file_identity(state / "runtime-work.lock"),
+        **({"release": release} if release is not None else {}),
         "staged_plists": staged,
         **({"target_labels": list(labels)} if full else {
             "five_plists": {label: activation.capture_file_identity(request.launch_agents_dir / f"{label}.plist")
@@ -2333,8 +2531,11 @@ def _pg_spec(request: PublisherGuardRequest, commands) -> dict[str, Any]:
     }
 
 
-def _pg_guard_clear(manifest):
-    """不接管 Guard 既有 stop/recovery；未知狀態只保留，不洗成 PASS。"""
+def _pg_guard_clear(manifest, attended_capacity_window=None, *, restoring=False):
+    """承認已核准的限時窗口，保留原事故的 OPERATOR_REQUIRED。"""
+    if attended_capacity_window is not None:
+        return runtime_manifest.validate_attended_capacity_window(attended_capacity_window,
+            Path(manifest["queue_root"]), Path(manifest["publisher_state_root"]), require_open=not restoring)
     path = Path(manifest["queue_root"]) / "capacity-guard-state.json"
     if not path.exists() and not path.is_symlink():
         return {"status": "ABSENT"}
@@ -2344,11 +2545,918 @@ def _pg_guard_clear(manifest):
     return {"identity": _pg_activation().capture_file_identity(path), "status": "PASS"}
 
 
+def _pg_request_payload(request):
+    """normal receipt 的 request bytes 保持原契約；只封入明確的 true。"""
+    return {key: [str(item) for item in value] if key == "staged_plists" else str(value)
+            if isinstance(value, Path) else value for key, value in vars(request).items()
+            if (key not in {"controlled_quiesce", "capacity_stop_handoff"} or value is not False)
+            and (key != "admission_mode" or value != "passive")
+            and (key != "attended_capacity_window" or value is not None)}
+
+
+@contextmanager
+def _pg_controller_lock(request):
+    """沿既有 flock 同時排除同 receipt 與同 runtime 的其他 controller。"""
+    root = request.transaction_root
+    _pg_require(root.resolve(strict=True) == root and root.stat().st_uid == os.getuid()
+                and stat.S_IMODE(root.stat().st_mode) == 0o700, "transaction authority changed")
+    state = Path(_read_json(request.old_manifest_path)["publisher_state_root"])
+    _pg_require(state.resolve(strict=True) == state and state.is_dir() and state.stat().st_uid == os.getuid(),
+                "controller runtime root invalid")
+    descriptors = []
+    try:
+        for path in (root / ".publisher-guard-controller.lock", state / ".publisher-guard-controller.lock"):
+            fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+            descriptors.append(fd)
+            info = os.fstat(fd)
+            _pg_require(info.st_uid == os.getuid() and stat.S_ISREG(info.st_mode)
+                        and info.st_nlink == 1 and stat.S_IMODE(info.st_mode) == 0o600,
+                        "controller writer lock invalid")
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as error:
+                raise PromotionError("controller receipt writer busy (runtime scope)") from error
+            _pg_require((path.stat().st_dev, path.stat().st_ino) == (info.st_dev, info.st_ino),
+                        "controller writer lock replaced")
+        yield
+    finally:
+        for fd in reversed(descriptors):
+            os.close(fd)
+
+
+def _pg_q_request(request):
+    if isinstance(request, PublisherGuardQuiesceRequest):
+        return request
+    authority = _pg_activation().load_action_receipt(_pg_receipt_path(request))["quiesce"]["authority"]
+    payload = authority["request"]
+    _pg_require(payload.get("capacity_stop_handoff", False) is request.capacity_stop_handoff,
+                "quiesce capacity stop handoff request mismatch")
+    _pg_require(payload.get("attended_capacity_window") == request.attended_capacity_window,
+                "quiesce attended capacity window mismatch")
+    _pg_require(all(payload[key] == _pg_request_payload(request)[key] for key in (
+        "source_repo", "expected_remote", "old_manifest_path", "launch_agents_dir", "transaction_root",
+        "capacity_receipt_path", "capacity_receipt_digest")), "quiesce request authority mismatch")
+    return _pg_quiesce_request_payload(payload)
+
+
+def _pg_quiesce_request_payload(payload):
+    payload = dict(payload)
+    for field in ("source_repo", "old_manifest_path", "launch_agents_dir", "transaction_root", "capacity_receipt_path"):
+        payload[field] = Path(payload[field])
+    return PublisherGuardQuiesceRequest(**payload)
+
+
+def _pg_q_roots(request):
+    _pg_require(request.admission_mode in {"passive", "supervised_pause"}, "quiesce admission mode invalid")
+    _pg_require(type(request.capacity_stop_handoff) is bool, "capacity_stop_handoff must be an explicit boolean")
+    _pg_require(not request.capacity_stop_handoff or request.admission_mode == "passive",
+                "capacity stop handoff requires passive quiesce")
+    _pg_require(request.attended_capacity_window is None or (
+        not request.capacity_stop_handoff and request.admission_mode == "passive"
+    ), "attended capacity window requires passive quiesce")
+    _pg_require(0 < request.wait_timeout_seconds <= 3600 and request.lock_budget_seconds == 60
+                and 0 < request.command_timeout_seconds <= 10, "quiesce time budget invalid")
+    _pg_require(bool(request.expected_remote) and not request.expected_remote.startswith("-"), "remote invalid")
+    for path in (request.source_repo, request.launch_agents_dir):
+        _pg_require(path.is_absolute() and path.resolve(strict=True) == path and path.is_dir(),
+                    "quiesce root must be canonical")
+    txn = request.transaction_root
+    _pg_require(txn.is_absolute() and txn.resolve() == txn and txn.parent.is_dir(), "txnroot invalid")
+    if txn.exists():
+        _pg_require(txn.is_dir() and txn.stat().st_uid == os.getuid()
+                    and stat.S_IMODE(txn.stat().st_mode) == 0o700, "txnroot must be private")
+
+
+def _pg_q_clear(request, manifest, *, require_capacity=True, restoring=False):
+    authority = None
+    if request.capacity_stop_handoff:
+        authority = _pg_capacity_stop_observation(manifest, require_capacity=require_capacity)["authority"]
+    else:
+        authority = _pg_guard_clear(manifest, request.attended_capacity_window, restoring=restoring)
+    _pg_require(not os.path.lexists(runtime_manifest.shutdown_readiness_permit_path(
+        Path(manifest["publisher_state_root"]))), "foreign shutdown readiness permit")
+    return authority
+
+
+def _pg_q_origin(request, commands):
+    _pg_require(_pg_git(commands, request.source_repo, "config", "--get", "remote.origin.url")
+                == request.expected_remote, "source origin mismatch")
+    for options in (("--all",), ("--push", "--all")):
+        _pg_require(_pg_git(commands, request.source_repo, "remote", "get-url", *options, "origin")
+                    == request.expected_remote, "source effective push origin mismatch")
+
+
+def _pg_q_remote(request, commands):
+    _pg_q_origin(request, commands)
+    rows = _pg_git(commands, request.source_repo, "ls-remote", "--refs",
+                   request.expected_remote, request.remote_ref).splitlines()
+    _pg_require(len(rows) == 1 and len(rows[0].split()) == 2
+                and rows[0].split()[1] == request.remote_ref
+                and bool(SHA1_PATTERN.fullmatch(rows[0].split()[0])), "quiesce remote UNKNOWN")
+    return rows[0].split()[0]
+
+
+def _pg_q_files(request, commands, *, require_capacity=True, restoring=False):
+    """只用真 full 舊權威；七份 normal child／startup 契約仍逐一驗證。"""
+    activation = _pg_activation()
+    old = _pg_load_manifest(request.old_manifest_path, commands)
+    _pg_require("activation_scope" not in old
+                and runtime_manifest.activation_service_labels(old) == runtime_manifest.SERVICE_LABELS,
+                "quiesce requires true full old manifest")
+    protected = [request.source_repo, Path(old["actor_root"]), Path(old["queue_root"]),
+                 Path(old["publisher_state_root"]), Path(old["log_root"])]
+    for output in (request.transaction_root, request.launch_agents_dir):
+        _pg_require(all(output != root and root not in output.parents and output not in root.parents
+                        for root in protected), "quiesce output overlaps protected root")
+    _pg_require(request.source_repo != Path(old["actor_root"])
+                and request.source_repo not in Path(old["actor_root"]).parents
+                and Path(old["actor_root"]) not in request.source_repo.parents,
+                "quiesce source must be separate from actor")
+    stop_authority = _pg_q_clear(request, old, require_capacity=require_capacity, restoring=restoring)
+    labels = runtime_manifest.SERVICE_LABELS
+    runtime_manifest.aggregate_plist_preflight(old,
+        [request.launch_agents_dir / f"{label}.plist" for label in labels], expected_activation_mode="normal")
+    return old, {
+        "roots": {name: _finalize_directory_identity(path) for name, path in (
+            ("source", request.source_repo), ("launch_agents", request.launch_agents_dir),
+            ("old_actor", Path(old["actor_root"])))},
+        "old_manifest": activation.capture_file_identity(request.old_manifest_path),
+        "old_plists": {label: activation.capture_file_identity(request.launch_agents_dir / f"{label}.plist")
+                       for label in labels},
+        "previous_authorities": _pg_previous_authorities(request, commands, old),
+        **({"guard_stop_authority": stop_authority} if request.capacity_stop_handoff else {}),
+        **({"attended_capacity_authority": stop_authority} if request.attended_capacity_window else {}),
+        "shutdown_lease": activation.capture_file_identity(Path(old["publisher_state_root"]) / "runtime-work.lock"),
+        "capacity_receipt": _pg_capacity_receipt_identity(request),
+        "controller": activation.capture_file_identity(Path(__file__).resolve(), require_private=False),
+        **({"recovery_launcher": activation.capture_file_identity(
+            Path(__file__).resolve().with_name("pantheon_content_reconcile_launcher.py"), require_private=False)}
+           if request.admission_mode == "supervised_pause" else {}),
+        "helpers": _pg_helper_identities(request),
+    }
+
+
+def _pg_q_authority(request, receipt, commands, *, current_old=True, capacity_stop_target=None,
+                    require_capacity=True, restoring=False):
+    q = receipt.get("quiesce", {})
+    authority = q.get("authority")
+    _pg_require(isinstance(authority, dict) and q.get("authority_digest") == _json_digest(authority)
+                and authority.get("request") == _pg_request_payload(request), "quiesce authority missing or changed")
+    _pg_require(type(authority.get("injected_runner")) is bool
+                and authority["injected_runner"] == (commands.runner is not None),
+                "injected/native quiesce authority mismatch")
+    if current_old:
+        old, facts = _pg_q_files(request, commands, require_capacity=require_capacity, restoring=restoring)
+        _pg_require(facts == authority["files"], "quiesce old authority drift")
+    else:
+        # forward recovery 時目的 plist 可已換版；原權威仍由 immutable identity 與 recovery bytes 驗證。
+        old = _pg_load_manifest(request.old_manifest_path, commands)
+        files = authority["files"]
+        if request.capacity_stop_handoff:
+            stop_authority = files["guard_stop_authority"]
+            if capacity_stop_target is not None:
+                _pg_require(capacity_stop_target["authority"] == stop_authority,
+                            "target capacity stop handoff authority differs from quiesce")
+            # 已結案證據只綁新世代；舊世代仍逐項重驗封存檔案。
+            if capacity_stop_target is None or not capacity_stop_target["closed"]:
+                _pg_capacity_stop_match(old, stop_authority)
+        if request.attended_capacity_window is not None:
+            _pg_require(_pg_guard_clear(old, request.attended_capacity_window, restoring=restoring)
+                        == files.get("attended_capacity_authority"), "attended capacity authority drift")
+        for identity in files["roots"].values():
+            _pg_require(_finalize_directory_identity(Path(identity["path"])) == identity,
+                        "quiesce root identity drift")
+        for key in ("old_manifest", "shutdown_lease", "controller", "capacity_receipt") + (
+                ("recovery_launcher",) if request.admission_mode == "supervised_pause" else ()):
+            identity = files[key]
+            _pg_require(_pg_activation().capture_file_identity(Path(identity["path"]),
+                        require_private=key not in {"controller", "capacity_receipt", "recovery_launcher"}) == identity,
+                        "quiesce sealed authority drift")
+        _pg_require(files["helpers"] == _pg_helper_identities(request), "quiesce helper drift")
+        for previous in files["previous_authorities"].values():
+            for kind in ("manifest", "barrier"):
+                identity = previous[kind]
+                if identity is not None:
+                    _pg_require(_pg_activation().capture_file_identity(Path(identity["path"])) == identity,
+                                "quiesce previous authority drift")
+    _pg_require(set(authority["original_services"]) == set(runtime_manifest.SERVICE_LABELS)
+                and all(item["topology"] == "LOADED" for item in authority["original_services"].values())
+                and authority["original_disabled"] == [], "quiesce original topology invalid")
+    return old, authority
+
+
+def _pg_q_idle(observed):
+    for item in observed.values():
+        _pg_require(item["topology"] == "LOADED", "quiesce old topology must be LOADED")
+        identity = item.get("identity") or {}
+        _pg_require(len(identity.get("states", [])) == 1 and len(identity.get("runs", [])) == 1,
+                    "quiesce process identity UNKNOWN")
+        if identity.get("pids") or identity["states"][0] not in _pg_activation().TERMINAL_SERVICE_STATES:
+            return False
+    return True
+
+
+def _pg_q_no_processes(request, receipt, commands, old):
+    journal = request.transaction_root / f"quiesce.{len(receipt['events'])}.processes.json"
+    event = _pg_event(request, receipt, "quiesce-process-boundary", journal=str(journal))
+    result = _pg_activation().run_process_boundary(journal_path=journal,
+        timeout_seconds=min(10, max(0.01, commands.deadline - time.monotonic())),
+        domain=f"gui/{os.getuid()}", owned_roots={field: old[field] for field in runtime_manifest.PATH_FIELDS},
+        mode="observe", arguments=runtime_manifest.SERVICE_LABELS, runner=commands)
+    _pg_require(result.get("status") == "OBSERVED" and result.get("active") == []
+                and result.get("resample_required") is False, "quiesce active parent/descendant or UNKNOWN")
+    _pg_finish(request, receipt, event, result=result)
+
+
+def _pg_q_recovery_launcher(request, receipt):
+    """formal child 在任何復原工作前驗同 source sibling 的封定身份。"""
+    q = receipt["quiesce"]
+    authority = q["authority"]
+    path = Path(__file__).resolve().with_name("pantheon_content_reconcile_launcher.py")
+    identity = authority["files"].get("recovery_launcher")
+    _pg_require(request.admission_mode == "supervised_pause"
+                and q["authority_digest"] == _json_digest(authority)
+                and authority["request"] == _pg_request_payload(request)
+                and isinstance(identity, dict) and identity.get("path") == str(path)
+                and _pg_activation().capture_file_identity(path, require_private=False) == identity,
+                "recovery launcher sealed identity drift")
+    return identity
+
+
+def _pg_q_current_recovery_observer(request, receipt, old, record):
+    """只認本 receipt 綁定且與 self 真 argv／birth 一致的 recovery observer。"""
+    pid, pgid = os.getpid(), os.getpgrp()
+    events = [e for e in receipt["events"] if e.get("action") == "command"
+              and e.get("pid") == pid and "recovery_request_digest" in e]
+    if not events:
+        return None
+    _pg_require(len(events) == 1, "recovery observer command ambiguous")
+    event = events[0]
+    launcher = _pg_q_recovery_launcher(request, receipt)
+    argv = [old["python_executable"], "-B", launcher["path"], "--formal-startup"]
+    _pg_require(event.get("argv") == argv and bool(SHA256_PATTERN.fullmatch(
+                str(event.get("recovery_request_digest", ""))))
+                and pid > 1 and event.get("pgid") == pgid == pid
+                and event.get("child_terminal") is False and event.get("group_terminal") is False,
+                "recovery observer command identity UNKNOWN")
+    # 不從可變 sys.argv 或任意 ignore_pid 推論 self；向 OS 核真啟動參數與 birth。
+    try:
+        observed = subprocess.run(["/bin/ps", "-ww", "-p", str(pid), "-o", "pid=,ppid=,pgid=,stat=,command="],
+                                  capture_output=True, text=True, timeout=2, close_fds=True)
+        cwd = subprocess.run(["/usr/sbin/lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fpn"],
+                             capture_output=True, text=True, timeout=2, close_fds=True)
+        birth = _pg_activation()._process_birth_identity(
+            pid, {"ppid": os.getppid(), "pgid": pgid}, {"processes": {}})
+    except (OSError, subprocess.SubprocessError, _pg_activation().RuntimeActivationError) as error:
+        raise PromotionError(f"recovery observer actual identity UNKNOWN: {error}") from error
+    fields = observed.stdout.strip().split(None, 4)
+    _pg_require(observed.returncode == 0 and len(fields) == 5
+                and fields[:3] == [str(pid), str(os.getppid()), str(pgid)]
+                and not fields[3].startswith("Z") and fields[4] == " ".join(argv),
+                "recovery observer actual argv differs")
+    _pg_require(birth is not None and event.get("birth") == birth, "recovery observer actual birth differs")
+    lines = cwd.stdout.strip().splitlines()
+    _pg_require(cwd.returncode == 0 and len(lines) == 3 and lines[:2] == [f"p{pid}", "fcwd"]
+                and lines[2].startswith("n"), "recovery observer actual cwd UNKNOWN")
+    actual_cwd = lines[2][1:]
+    if actual_cwd != old["actor_root"]:
+        # target route 沿同 receipt 既有 plan／manifest，不因自我取樣擴張 foreign 權威。
+        plan = receipt.get("plan", {})
+        _pg_require(receipt.get("plan_digest") == _json_digest(plan) and isinstance(plan.get("manifest"), dict),
+                    "recovery observer cwd lacks sealed target plan")
+        identity = plan["manifest"]
+        _pg_require(_pg_activation().capture_file_identity(Path(identity["path"])) == identity,
+                    "recovery observer target manifest drift")
+        target = runtime_manifest.load_manifest(Path(identity["path"]))
+        _pg_require(target["manifest_digest"] == plan["manifest_digest"] and actual_cwd == target["actor_root"],
+                    "recovery observer cwd differs from sealed actor")
+    self_provenance = {"source": "same-receipt-os-self", "row": {
+        "pid": pid, "ppid": os.getppid(), "pgid": pgid, "birth": birth,
+        "cwd": actual_cwd, "command": fields[4]}, "evidence": ["OS ps", "OS lsof cwd", "libproc birth"]}
+    processes = record["processes"]
+    if str(pid) in processes:
+        _pg_require(processes[str(pid)].get("birth") == birth
+                    and processes[str(pid)]["pgid"] == pgid
+                    and processes[str(pid)]["command"] == " ".join(argv), "recovery observer journal identity differs")
+    allowed = {" ".join(command) for command in (
+        ["/bin/ps", "-axo", "pid=,ppid=,pgid=,stat=,command="],
+        ["/usr/sbin/lsof", "-a", "-u", str(os.getuid()), "-d", "cwd", "-Fpn"],
+        ["/bin/launchctl", "print-disabled", f"gui/{os.getuid()}"],
+        *(["/bin/launchctl", "print", f"gui/{os.getuid()}/{label}"] for label in runtime_manifest.SERVICE_LABELS))}
+    ancestry = {pid}
+    while True:
+        descendants = {int(key) for key, row in processes.items() if row["ppid"] in ancestry} - ancestry
+        if not descendants:
+            break
+        _pg_require(all(processes[str(child)].get("birth") is not None
+                        and processes[str(child)]["command"] in allowed for child in descendants),
+                    "recovery observer descendant is not metadata")
+        ancestry.update(descendants)
+    members = sorted(ancestry.intersection(map(int, processes)))
+    return {"command": dict(event), "launcher": launcher, "birth": birth,
+            "self_provenance": self_provenance,
+            "authority_digest": receipt["quiesce"]["authority_digest"], "members": members,
+            "member_births": {str(member): processes[str(member)]["birth"] for member in members}}
+
+
+def _pg_q_recovery_observer(request, receipt, old, record):
+    """同 journal 保留已核真 observer 來源；退出後也不能把它升成任意 ignore。"""
+    current = _pg_q_current_recovery_observer(request, receipt, old, record)
+    members = set(current["members"] if current else ())
+    prior = []
+    for key, source in record.get("recovery_observers", {}).items():
+        if current and key == str(current["command"]["pid"]):
+            _pg_require(source == current, "recovery observer provenance drift")
+            continue
+        command = source["command"]
+        pid = command["pid"]
+        matching = [event for event in receipt["events"] if all(event.get(field) == command.get(field)
+                    for field in ("action", "pid", "pgid", "birth", "argv", "recovery_request_digest"))]
+        _pg_require(key == str(pid) and len(matching) == 1
+                    and source["authority_digest"] == receipt["quiesce"]["authority_digest"]
+                    and source["launcher"] == _pg_q_recovery_launcher(request, receipt)
+                    and command["argv"] == [old["python_executable"], "-B", source["launcher"]["path"], "--formal-startup"]
+                    and bool(SHA256_PATTERN.fullmatch(str(command.get("recovery_request_digest", ""))))
+                    and command["pgid"] == pid and command["birth"] == source["birth"]
+                    and source["self_provenance"]["source"] == "same-receipt-os-self"
+                    and source["self_provenance"]["row"]["pid"] == pid
+                    and source["self_provenance"]["row"]["pgid"] == pid
+                    and source["self_provenance"]["row"]["birth"] == command["birth"]
+                    and source["self_provenance"]["row"]["command"] == " ".join(command["argv"])
+                    and ((matching[0].get("child_terminal") is True and matching[0].get("group_terminal") is True)
+                         or matching[0].get("terminal_revalidation", {}).get("group_absent") is True)
+                    and not set(source["members"]).intersection(record["active"])
+                    and all(record["processes"].get(member, {}).get("birth") == birth
+                            for member, birth in source["member_births"].items()),
+                    "prior recovery observer lineage/terminal UNKNOWN")
+        try:
+            birth = _pg_activation()._process_birth_identity(pid, {"ppid": 0, "pgid": pid},
+                {"processes": {str(pid): {"birth": source["birth"]}}})
+        except (OSError, _pg_activation().RuntimeActivationError) as error:
+            raise PromotionError(f"prior recovery observer birth UNKNOWN: {error}") from error
+        _pg_require(birth is None, "prior recovery observer root still alive")
+        members.update(source["members"])
+        prior.append(source)
+    if current is None and not prior:
+        return None
+    return {"command": current["command"] if current else None, "current": current,
+            "members": sorted(members), "prior": prior}
+
+
+def _pg_q_foreign_services(request, receipt, commands, old):
+    """六服務的新 tick 只憑原封定 plist 與 fresh launchctl roots 認領。"""
+    files = receipt["quiesce"]["authority"]["files"]
+    activation = _pg_activation()
+    _pg_require(activation.capture_file_identity(request.old_manifest_path) == files["old_manifest"]
+                and runtime_manifest.load_manifest(request.old_manifest_path) == old, "foreign cohort old manifest drift")
+    labels = tuple(label for label in runtime_manifest.SERVICE_LABELS if label != PUBGUARD_LABELS[0])
+    for label in labels:
+        _pg_require(activation.capture_file_identity(request.launch_agents_dir / f"{label}.plist")
+                    == files["old_plists"][label], "foreign cohort old plist drift")
+    services = _pg_observe(request, commands, labels)
+    for row in services.values():
+        _pg_require(row["topology"] in {"LOADED", "ABSENT"}, "foreign cohort topology UNKNOWN")
+        if row["topology"] == "LOADED":
+            identity = row.get("identity") or {}
+            _pg_require(len(identity.get("pids", [])) <= 1 and len(identity.get("states", [])) == 1
+                        and len(identity.get("runs", [])) == 1
+                        and (identity.get("pids") or identity["states"][0] in activation.TERMINAL_SERVICE_STATES),
+                        "foreign cohort process identity UNKNOWN")
+    return services
+
+
+def _pg_q_publisher_cohort(record, seeds, *, recovery_context=None):
+    """只判讀 X 的 birth journal；共享 root 不是 publisher 的 kill 權威。"""
+    processes = record["processes"]
+    cohorts = {label: set(pids) for label, pids in seeds.items()}
+    _pg_require(set(cohorts) == set(runtime_manifest.SERVICE_LABELS), "publisher cohort seeds UNKNOWN")
+    for cohort in cohorts.values():
+        _pg_require(all(str(pid) in processes for pid in cohort), "publisher birth missing")
+        while True:
+            groups = {processes[str(pid)]["pgid"] for pid in cohort}
+            expanded = cohort | {int(pid) for pid, row in processes.items()
+                                 if row["ppid"] in cohort or row["pgid"] in groups}
+            if expanded == cohort:
+                break
+            cohort.update(expanded)
+    observer = _pg_q_recovery_observer(*recovery_context, record) if recovery_context is not None else None
+    claimed = set(observer["members"] if observer else ())
+    for cohort in cohorts.values():
+        _pg_require(not claimed.intersection(cohort), "shared process group/observer ownership UNKNOWN")
+        claimed.update(cohort)
+    _pg_require(claimed == {int(pid) for pid in processes}, "unattributed shared-root process UNKNOWN")
+    return cohorts[PUBGUARD_LABELS[0]]
+
+
+def _pg_q_publisher_boundary(request, receipt, commands, old, *, capture=False, record_event=True):
+    """保留同一 X journal；未知不洗掉。parent 持 controller 鎖，child 不寫 receipt。"""
+    activation = _pg_activation()
+    _pg_require(request.admission_mode == "supervised_pause", "publisher cohort requires supervised admission")
+    _pg_require(record_event or (not capture and commands.receipt is None),
+                "receipt-free publisher check cannot capture or journal commands")
+    q = receipt["quiesce"]
+    journal = request.transaction_root / "supervised-publisher.processes.json"
+    if capture:
+        _pg_require("publisher_cohort" not in q and not journal.exists(), "publisher cohort already exists")
+        before = _pg_observe(request, commands, runtime_manifest.SERVICE_LABELS)
+    else:
+        cohort = q.get("publisher_cohort", {})
+        _pg_require(q.get("publisher_cohort_digest") == _json_digest(cohort)
+                    and cohort.get("authority_digest") == q["authority_digest"]
+                    and cohort.get("journal") == str(journal), "publisher cohort authority changed")
+        _pg_require(journal.is_file(), "publisher cohort journal missing")
+        _pg_q_recovery_launcher(request, receipt)
+        foreign_before = _pg_q_foreign_services(request, receipt, commands, old)
+    event = (_pg_event(request, receipt, "publisher-cohort-capture" if capture else "publisher-cohort-terminal",
+                       journal=str(journal)) if record_event else None)
+    result = activation.run_process_boundary(journal_path=journal,
+        timeout_seconds=min(10, max(0.01, commands.deadline - time.monotonic())),
+        domain=f"gui/{os.getuid()}", owned_roots={field: old[field] for field in runtime_manifest.PATH_FIELDS},
+        mode="observe", arguments=runtime_manifest.SERVICE_LABELS, runner=commands)
+    _pg_require(result.get("status") == "OBSERVED" and result.get("resample_required") is False,
+                "publisher cohort observation UNKNOWN/resample")
+    record = activation._load_boundary_record(journal)
+    _pg_require(record.get("status") != "UNKNOWN_OR_FAILED" and not record["resample_required"]
+                and sorted(record.get("active", [])) == sorted(result.get("active", [])),
+                "publisher cohort journal UNKNOWN")
+    if capture:
+        after = _pg_observe(request, commands, runtime_manifest.SERVICE_LABELS)
+        _pg_require(before == after and all(row["topology"] == "LOADED" for row in before.values()),
+                    "publisher capture topology changed")
+        seeds = {}
+        for label, row in before.items():
+            identity = row.get("identity") or {}
+            _pg_require(len(identity.get("states", [])) == 1 and len(identity.get("runs", [])) == 1,
+                        "publisher service identity UNKNOWN")
+            pids = identity.get("pids", [])
+            _pg_require(len(pids) <= 1 and (pids or identity["states"][0] in activation.TERMINAL_SERVICE_STATES),
+                        "publisher seed identity UNKNOWN")
+            seeds[label] = pids
+        cohort = {"authority_digest": q["authority_digest"], "journal": str(journal), "seeds": seeds,
+                  "publisher_service": before[PUBGUARD_LABELS[0]],
+                  "births": {pid: row["birth"] for pid, row in record["processes"].items()}}
+    else:
+        for pid, birth in cohort["births"].items():
+            _pg_require(record["processes"].get(pid, {}).get("birth") == birth, "publisher birth lineage drift")
+    seeds = {label: list(pids) for label, pids in cohort["seeds"].items()}
+    observer = None
+    try:
+        if not capture:
+            foreign_after = _pg_q_foreign_services(request, receipt, commands, old)
+            _pg_require(foreign_before == foreign_after, "foreign cohort changed during observation")
+            for label, row in foreign_after.items():
+                seeds[label] = sorted(set(seeds[label]) | set((row.get("identity") or {}).get("pids", [])))
+        publisher = _pg_q_publisher_cohort(record, seeds,
+            recovery_context=(request, receipt, old) if not capture else None)
+        if not capture:
+            observer = _pg_q_recovery_observer(request, receipt, old, record)
+    except PromotionError as error:
+        # 分類 UNKNOWN 也必須耐久；不能下次以新的 seed 洗掉未解血緣。
+        record.update(status="UNKNOWN_OR_FAILED", error=str(error))
+        activation._write_private_json(journal, record)
+        raise
+    active = sorted(publisher.intersection(result["active"]))
+    if capture:
+        q.update(publisher_cohort=cohort, publisher_cohort_digest=_json_digest(cohort))
+    else:
+        _pg_require(not active, "publisher cohort active parent/descendant; preserve")
+    if observer and observer["current"]:
+        # child 只更新原 journal；parent 日後核 terminal 時仍有原始身份可追溯。
+        source = observer["current"]
+        record.setdefault("recovery_observers", {})[str(source["command"]["pid"])] = source
+        activation._write_private_json(journal, record)
+    facts = {"active": active, "resample_required": False,
+        "publisher_pids": sorted(publisher), "cohort_digest": q["publisher_cohort_digest"],
+        "journal_digest": _json_digest(record), "observation": record, "seeds": seeds,
+        "foreign_services": foreign_after if not capture else {}, "recovery_observer": observer}
+    if record_event:
+        _pg_finish(request, receipt, event, result=facts)
+        return event
+    return facts
+
+
+def _pg_q_wait_publisher_bootout(request, receipt, commands, event, after):
+    """只等同 owned publisher 的 SIGTERMed；不重送控制，不將未知當作退出。"""
+    _pg_require(event.get("phase") == "pre-ex-publisher" and event.get("label") == PUBGUARD_LABELS[0]
+                and request.admission_mode == "supervised_pause", "publisher bootout pending phase invalid")
+    before = event["before"]
+    identity = before.get("identity") or {}
+    pids = identity.get("pids", [])
+    q = receipt["quiesce"]
+    cohort = q["publisher_cohort"]
+    _pg_require(len(pids) == 1 and type(pids[0]) is int and pids[0] > 1
+                and q["publisher_cohort_digest"] == _json_digest(cohort)
+                and cohort["authority_digest"] == q["authority_digest"]
+                and cohort["seeds"][PUBGUARD_LABELS[0]] == pids,
+                "publisher bootout pending cohort UNKNOWN")
+    pid = pids[0]
+    journal = request.transaction_root / "supervised-publisher.processes.json"
+    _pg_require(cohort["journal"] == str(journal), "publisher bootout pending journal drift")
+    while after["topology"] != "ABSENT":
+        event.update(returncode=0, after=after)
+        _pg_save(request, receipt)
+        current = after.get("identity") or {}
+        _pg_require(after["topology"] == "LOADED" and after.get("label") == before.get("label")
+                    and after.get("target") == before.get("target") and current.get("states") == ["SIGTERMed"]
+                    and all(current.get(key) == identity.get(key) for key in ("paths", "runs", "pids")),
+                    "publisher bootout pending identity UNKNOWN")
+        record = _pg_activation()._load_boundary_record(journal)
+        row = record["processes"].get(str(pid), {})
+        birth = cohort["births"].get(str(pid))
+        _pg_require(record.get("status") == "OBSERVED" and record["resample_required"] is False
+                    and isinstance(birth, list) and len(birth) == 2
+                    and all(type(value) is int for value in birth) and birth[0] > 0 and 0 <= birth[1] < 1000000
+                    and row.get("birth") == birth, "publisher bootout pending birth/resample UNKNOWN")
+        probe = {"processes": {str(pid): dict(row)}, "resample_required": False}
+        try:
+            observed_birth = _pg_activation()._process_birth_identity(pid, row, probe)
+        except (OSError, _pg_activation().RuntimeActivationError) as error:
+            raise PromotionError(f"publisher bootout pending birth UNKNOWN: {error}") from error
+        # helper 的 None 僅代表 libproc＋kill0 已證舊 PID 消失；仍須等 launchd 真 ABSENT。
+        _pg_require((observed_birth == birth and probe["resample_required"] is False)
+                    or (observed_birth is None and probe["resample_required"] is True),
+                    "publisher bootout pending birth/resample UNKNOWN")
+        event.setdefault("pending_observations", []).append({"after": after,
+            "birth": observed_birth, "known_old_pid_absent": observed_birth is None})
+        _pg_save(request, receipt)
+        remaining = commands.deadline - time.monotonic()
+        _pg_require(remaining > 0, "publisher bootout pending deadline exceeded")
+        time.sleep(min(0.1, remaining))
+        after = _pg_observe(request, commands, (PUBGUARD_LABELS[0],))[PUBGUARD_LABELS[0]]
+    return after
+
+
+def _pg_q_stop(request, receipt, commands, label, *, phase):
+    """兩個真控制事件；只有明示 publisher 模式允許 pre-EX 中斷。"""
+    _pg_require(phase == "ex" or (phase == "pre-ex-publisher" and label == PUBGUARD_LABELS[0]
+                and request.admission_mode == "supervised_pause"), "quiesce control phase invalid")
+    if phase == "ex":
+        runtime_manifest.assert_runtime_shutdown_lease(Path(receipt["quiesce"]["authority"]["files"]["shutdown_lease"]["path"]).parent)
+    event = _pg_event(request, receipt, "quiesce-disable", label=label, phase=phase)
+    result = commands(["launchctl", "disable", f"gui/{os.getuid()}/{label}"])
+    after = _pg_activation().read_disabled_service_labels(runtime_manifest.SERVICE_LABELS, runner=commands)
+    _pg_finish(request, receipt, event, returncode=result.returncode, disabled_after=sorted(after))
+    _pg_require(result.returncode == 0 and label in after, "quiesce disable outcome UNKNOWN")
+    latest = _pg_observe(request, commands, (label,))
+    if phase == "ex":
+        _pg_require(_pg_q_idle(latest), "active parent before bootout; not stopped")
+    else:
+        cohort = receipt["quiesce"]["publisher_cohort"]
+        _pg_require(_pg_activation()._same_launchctl_root_identity(cohort["publisher_service"], latest[label]),
+                    "publisher root changed after cohort capture; preserve")
+    event = _pg_event(request, receipt, "quiesce-bootout", label=label, before=latest[label], phase=phase)
+    previous_deadline = commands.deadline
+    if phase == "pre-ex-publisher":
+        commands.deadline = min(previous_deadline, time.monotonic() + min(10, request.command_timeout_seconds))
+    try:
+        result = commands(["launchctl", "bootout", f"gui/{os.getuid()}/{label}"])
+        after = _pg_observe(request, commands, (label,))[label]
+        if phase == "pre-ex-publisher" and result.returncode == 0 and after["topology"] != "ABSENT":
+            after = _pg_q_wait_publisher_bootout(request, receipt, commands, event, after)
+    finally:
+        commands.deadline = previous_deadline
+    _pg_finish(request, receipt, event, returncode=result.returncode, after=after)
+    _pg_require(result.returncode == 0 and after["topology"] == "ABSENT", "quiesce bootout outcome UNKNOWN")
+
+
+def _pg_q_proof(request, commands, *, paused=True, capacity_stop_target=None, restoring=False):
+    receipt = _pg_activation().load_action_receipt(_pg_receipt_path(request))
+    qrequest = _pg_q_request(request)
+    if qrequest.capacity_stop_handoff:
+        _pg_require(qrequest.admission_mode == "passive", "capacity stop handoff requires passive quiesce")
+    old, authority = _pg_q_authority(qrequest, receipt, commands, current_old=paused,
+                                     capacity_stop_target=capacity_stop_target, restoring=restoring)
+    q = receipt["quiesce"]
+    proof = q.get("proof", {})
+    labels = runtime_manifest.SERVICE_LABELS
+    _pg_require(q.get("proof_digest") == _json_digest(proof)
+                and proof.get("authority_digest") == q["authority_digest"]
+                and bool(SHA1_PATTERN.fullmatch(str(proof.get("frozen_before_sha", ""))))
+                and proof.get("ex_released") is True
+                and proof.get("disabled") == sorted(labels)
+                and set(proof.get("observed", {})) == set(labels)
+                and all(row["topology"] == "ABSENT" for row in proof["observed"].values()),
+                "quiesce proof missing or changed")
+    _pg_require(proof.get("lease") == {key: authority["files"]["shutdown_lease"][key]
+                                      for key in ("device", "inode")}, "quiesce EX proof lineage mismatch")
+    events = proof.get("owned_events", [])
+    _pg_require(len(events) == 2 * len(labels) and all(event.get("outcome") == "READBACK"
+                and event.get("returncode") == 0 and event in receipt["events"] for event in events)
+                and {(event["action"], event["label"]) for event in events}
+                == {(action, label) for label in labels for action in ("quiesce-disable", "quiesce-bootout")},
+                "quiesce owned readbacks incomplete")
+    _pg_require(all(event["label"] in event.get("disabled_after", [])
+                    if event["action"] == "quiesce-disable" else event.get("after", {}).get("topology") == "ABSENT"
+                    for event in events), "quiesce owned control readback invalid")
+    mode = qrequest.admission_mode
+    _pg_require(proof.get("admission_mode", "passive") == mode, "quiesce proof mode mismatch")
+    if qrequest.capacity_stop_handoff:
+        _pg_require(all(event.get("phase") == "ex" for event in events),
+                    "capacity stop handoff requires EX-only quiesce controls")
+    if mode == "supervised_pause":
+        actual = [e for e in receipt["events"] if e["action"] in {"quiesce-disable", "quiesce-bootout"}]
+        _pg_require(events == actual and [(e["action"], e["label"], e.get("phase")) for e in events[:2]] == [
+            ("quiesce-disable", PUBGUARD_LABELS[0], "pre-ex-publisher"),
+            ("quiesce-bootout", PUBGUARD_LABELS[0], "pre-ex-publisher")]
+            and all(e.get("phase") == "ex" and e["label"] != PUBGUARD_LABELS[0] for e in events[2:]),
+            "quiesce mode-aware control phases changed")
+        terminal = proof.get("publisher_terminal", {})
+        cohort = q.get("publisher_cohort", {})
+        _pg_require(q.get("publisher_cohort_digest") == _json_digest(cohort)
+                    and cohort.get("authority_digest") == q["authority_digest"]
+                    and terminal.get("action") == "publisher-cohort-terminal" and terminal in receipt["events"]
+                    and terminal.get("outcome") == "READBACK"
+                    and terminal.get("result", {}).get("active") == []
+                    and terminal["result"].get("resample_required") is False
+                    and terminal["result"].get("cohort_digest") == q["publisher_cohort_digest"],
+                    "quiesce publisher terminal proof missing or changed")
+        facts = terminal["result"]
+        observation = facts.get("observation", {})
+        _pg_require(facts.get("journal_digest") == _json_digest(observation)
+                    and observation.get("status") != "UNKNOWN_OR_FAILED"
+                    and observation.get("resample_required") is False
+                    and all(observation.get("processes", {}).get(pid, {}).get("birth") == birth
+                            for pid, birth in cohort["births"].items()),
+                    "quiesce publisher observation changed")
+        expected_seeds = {label: list(pids) for label, pids in cohort["seeds"].items()}
+        foreign = facts.get("foreign_services", {})
+        _pg_require(set(foreign) == set(labels) - {PUBGUARD_LABELS[0]}
+                    and facts.get("recovery_observer") is None, "quiesce foreign/observer proof invalid")
+        for label, row in foreign.items():
+            _pg_require(row.get("topology") in {"LOADED", "ABSENT"}, "quiesce foreign topology UNKNOWN")
+            expected_seeds[label] = sorted(set(expected_seeds[label]) | set((row.get("identity") or {}).get("pids", [])))
+        _pg_require(facts.get("seeds") == expected_seeds, "quiesce publisher/foreign seeds changed")
+        publisher = _pg_q_publisher_cohort(observation, expected_seeds)
+        _pg_require(facts.get("publisher_pids") == sorted(publisher)
+                    and not publisher.intersection(observation.get("active", [])),
+                    "quiesce publisher terminal evidence invalid")
+        timeline = receipt["events"]
+        ex = [e for e in timeline if e["action"] == "quiesce-acquire-ex" and e.get("outcome") == "READBACK"]
+        _pg_require(len(ex) == 1 and ex[0].get("timeout_seconds") == 5 and ex[0].get("lease") == proof["lease"]
+                    and timeline.index(events[1]) < timeline.index(terminal) < timeline.index(ex[0])
+                    < timeline.index(events[2]), "quiesce phase order invalid")
+    _pg_require(receipt.get("status") not in {"CANCELLED", "RESUMING"},
+                "quiesce receipt no longer paused")
+    if isinstance(request, PublisherGuardRequest):
+        _pg_require(request.before_sha == proof["frozen_before_sha"] and request.remote_ref == qrequest.remote_ref,
+                    "candidate does not descend from frozen quiesce remote")
+    if paused:
+        _pg_require(receipt.get("status") == "QUIESCED" and "plan" not in receipt,
+                    "initial admission requires fresh quiesced transaction")
+        _pg_require(_pg_q_remote(qrequest, commands) == proof["frozen_before_sha"], "quiesce remote drift")
+        observed = _pg_observe(qrequest, commands, labels)
+        _pg_require(all(row["topology"] == "ABSENT" for row in observed.values())
+                    and _pg_activation().read_disabled_service_labels(labels, runner=commands) == set(labels),
+                    "quiesce requires all ABSENT and disabled")
+    # 只封不可變事實；不把 lifecycle events／updated_at 帶進 plan digest。
+    return {"authority": authority, "authority_digest": q["authority_digest"],
+            "proof": proof, "proof_digest": q["proof_digest"]}
+
+
+def _pg_cancel_quiesce_locked(request, receipt, commands):
+    """只恢復本操作的 disable／bootout；UNKNOWN 不猜，原 actor／資料不寫。"""
+    _pg_require("plan" not in receipt or not _pg_handoff_published(receipt),
+                "barrier published; only same-receipt forward recover")
+    attempted_push = any(event["action"] == "source-push" for event in receipt["events"])
+    # 尚未推送時，即使容量已轉低，也只恢復仍受原事故圍欄保護的服務。
+    old, authority = _pg_q_authority(request, receipt, commands, require_capacity=attempted_push, restoring=True)
+    _pg_resume_commands(request, receipt)
+    if attempted_push:
+        _pg_require(_json_digest(receipt["plan"]) == receipt.get("plan_digest"), "cancel sealed plan digest mismatch")
+        promoted = _pg_promotion_request_payload(receipt["plan"]["request"])
+        _pg_require(receipt["plan"]["quiesce"] == _pg_q_proof(promoted, commands, paused=False, restoring=True),
+                    "cancel push authority mismatch")
+        remote = _pg_remote(promoted, commands, expected_release=receipt["plan"].get("release"))
+        _pg_require(remote["status"] == "OLD" and remote.get("release_tag") is None,
+                    "push OLD/tag absent not proven; only same-receipt forward recover")
+    else:
+        # 無我方 push，當輪自然發文或外部 main 前進不是阻止恢復舊服務的理由。
+        _pg_q_origin(request, commands)
+    labels = runtime_manifest.SERVICE_LABELS
+    if request.admission_mode == "supervised_pause" and any(
+            e["action"] in {"quiesce-disable", "quiesce-bootout"} and e.get("label") == PUBGUARD_LABELS[0]
+            for e in receipt["events"]):
+        # 六服務可以仍忙；只證本次 publisher cohort，不等全 root 清空，也不強殺。
+        _pg_q_publisher_boundary(request, receipt, commands, old)
+    observed = _pg_observe(request, commands, labels)
+    disabled = _pg_activation().read_disabled_service_labels(labels, runner=commands)
+    events = receipt["events"]
+    owns = lambda action, label: any(e["action"] == action and e.get("label") == label for e in events)
+    for label in labels:
+        _pg_require(observed[label]["topology"] != "UNKNOWN", "cancel topology UNKNOWN")
+        _pg_require(label not in disabled or owns("quiesce-disable", label), "cancel foreign disable")
+        if observed[label]["topology"] == "ABSENT":
+            _pg_require(owns("quiesce-bootout", label), "cancel foreign absent service")
+        elif owns("quiesce-bootout", label):
+            # INTENT／失敗回傳不能證明載入權屬；成功 readback 也必須與現役 identity 相符。
+            restored = any(e["action"] == "quiesce-bootstrap" and e.get("label") == label
+                           and e.get("outcome") == "READBACK" and e.get("returncode") == 0
+                           and _pg_activation()._same_launchctl_root_identity(e.get("after", {}), observed[label])
+                           for e in events)
+            stopped = any(e["action"] == "quiesce-bootout" and e.get("label") == label
+                          and e.get("after", {}).get("topology") == "ABSENT" for e in events)
+            _pg_require(restored or (not stopped and _pg_activation()._same_launchctl_root_identity(
+                        authority["original_services"][label], observed[label])), "cancel foreign loaded authority")
+    # 同權威的 publication control 必須先交原 owner 收斂，不能先復活普通 tick。
+    # 放在 cohort／既有身分 gate 之後、任何 enable/bootstrap 之前，涵蓋 native 自動 abort。
+    state = Path(old["publisher_state_root"])
+    try:
+        _pg_require(state.resolve(strict=True) == state and state.is_dir()
+                    and Path(authority["files"]["shutdown_lease"]["path"]).parent == state,
+                    "PUBLICATION_RECOVERY_REQUIRED: publication state authority UNKNOWN")
+        try:
+            (state / "push-outcome-unresolved.json").lstat()
+        except FileNotFoundError:
+            # 無 marker 只沿既有 cancel；不封 no-push 證明、不讀缺檔補空物件。
+            pass
+        else:
+            raise PromotionError("PUBLICATION_RECOVERY_REQUIRED: preserve same-receipt publication control; recover before cancel")
+    except OSError as error:
+        raise PromotionError(f"PUBLICATION_RECOVERY_REQUIRED: publication control UNKNOWN: {error}") from error
+    receipt["status"] = "RESUMING"
+    _pg_save(request, receipt)
+    for label in labels:
+        if label in disabled:
+            event = _pg_event(request, receipt, "quiesce-enable", label=label)
+            result = commands(["launchctl", "enable", f"gui/{os.getuid()}/{label}"])
+            after = _pg_activation().read_disabled_service_labels(labels, runner=commands)
+            _pg_finish(request, receipt, event, returncode=result.returncode, disabled_after=sorted(after))
+            _pg_require(result.returncode == 0 and label not in after, "quiesce enable outcome UNKNOWN")
+        if observed[label]["topology"] == "ABSENT":
+            # 每個 bootstrap 前再次驗舊檔身分，不覆寫外來 authority。
+            _pg_require(_pg_activation().capture_file_identity(request.launch_agents_dir / f"{label}.plist")
+                        == authority["files"]["old_plists"][label], "cancel old plist drift")
+            _pg_require(_pg_observe(request, commands, (label,))[label]["topology"] == "ABSENT",
+                        "cancel foreign load before bootstrap")
+            event = _pg_event(request, receipt, "quiesce-bootstrap", label=label)
+            result = commands(["launchctl", "bootstrap", f"gui/{os.getuid()}",
+                               str(request.launch_agents_dir / f"{label}.plist")])
+            after = _pg_observe(request, commands, (label,))[label]
+            _pg_finish(request, receipt, event, returncode=result.returncode, after=after)
+            _pg_require(result.returncode == 0 and after["topology"] == "LOADED", "quiesce bootstrap outcome UNKNOWN")
+    _pg_require(all(row["topology"] == "LOADED" for row in _pg_observe(request, commands, labels).values())
+                and not _pg_activation().read_disabled_service_labels(labels, runner=commands), "resume readback UNKNOWN")
+    if request.capacity_stop_handoff:
+        _pg_capacity_stop_match(old, authority["files"]["guard_stop_authority"], require_capacity=attempted_push)
+    receipt["status"] = "CANCELLED"
+    _pg_save(request, receipt)
+    return receipt
+
+
+def _pg_q_resume_error(request, receipt, runner, original):
+    try:
+        qrequest = _pg_q_request(request)
+        commands = _PublisherGuardCommands(qrequest, receipt, runner)
+        with _pg_watchdog(60):
+            _pg_cancel_quiesce_locked(qrequest, receipt, commands)
+    except BaseException as resume:
+        receipt["status"] = "RESUME_REQUIRED"
+        receipt.setdefault("errors", []).append({"phase": "resume", "error": str(resume), "original_error": str(original)})
+        _pg_save(request, receipt)
+        raise PromotionError(f"RESUME_REQUIRED: {original}; resume: {resume}") from original
+
+
+def cancel_quiesce_publisher_guard(request: PublisherGuardQuiesceRequest, *, runner=None):
+    """跨 candidate build／test 命令的 operator finally 必須明確呼叫；斷電後也用此入口。
+
+    CLI 來源須固定且與 candidate source clone 分離。SIGKILL／斷電沒有自動恢復服務。
+    push UNKNOWN／TARGET 只允許原 receipt forward recover，禁止第二次 push。
+    """
+    _pg_q_roots(request)
+    with _pg_controller_lock(request):
+        receipt = _pg_activation().load_action_receipt(_pg_receipt_path(request))
+        try:
+            with _pg_watchdog(60):
+                return _pg_cancel_quiesce_locked(request, receipt, _PublisherGuardCommands(request, receipt, runner))
+        except BaseException as error:
+            receipt["status"] = "RESUME_REQUIRED"
+            receipt.setdefault("errors", []).append({"phase": "cancel", "error": str(error)})
+            _pg_save(request, receipt)
+            raise PromotionError(f"RESUME_REQUIRED: {error}") from error
+
+
+def quiesce_publisher_guard(request: PublisherGuardQuiesceRequest, *, runner=None):
+    """預設自然等候；明示模式只在 pre-EX owned 中斷 publisher，不虛構 ACK／barrier。"""
+    _pg_q_roots(request)
+    _pg_require(not request.transaction_root.exists(), "quiesce requires fresh transaction")
+    commands = _PublisherGuardCommands(request, runner=runner)
+    with _pg_watchdog(300):
+        old, files = _pg_q_files(request, commands)
+        before = _pg_q_remote(request, commands)
+        labels = runtime_manifest.SERVICE_LABELS
+        observed = _pg_observe(request, commands, labels)
+        _pg_require(all(row["topology"] == "LOADED" for row in observed.values()), "quiesce requires LOADED old services")
+        disabled = sorted(_pg_activation().read_disabled_service_labels(labels, runner=commands))
+        _pg_require(not disabled, "quiesce requires enabled old services")
+    request.transaction_root.mkdir(mode=0o700)
+    _pg_activation()._fsync_directory(request.transaction_root.parent)
+    with _pg_controller_lock(request), _pg_watchdog(request.wait_timeout_seconds):
+        if request.admission_mode == "supervised_pause":
+            # entry 讀取與全域 flock 之間可能有另一 receipt；控制前重驗全部原權威。
+            fresh_old, fresh_files = _pg_q_files(request, commands)
+            fresh_observed = _pg_observe(request, commands, labels)
+            _pg_require(fresh_files == files and fresh_old == old
+                        and all(row["topology"] == "LOADED" for row in fresh_observed.values())
+                        and not _pg_activation().read_disabled_service_labels(labels, runner=commands),
+                        "quiesce entry authority changed before control")
+            observed, before = fresh_observed, _pg_q_remote(request, commands)
+        authority = {"request": _pg_request_payload(request), "remote_ref": request.remote_ref, "entry_remote_sha": before,
+                     "files": files, "original_services": observed, "original_disabled": disabled,
+                     "injected_runner": runner is not None}
+        receipt = {"status": "QUIESCING", "quiesce": {"authority": authority, "authority_digest": _json_digest(authority)},
+                   "events": [], "errors": [], "attempts": []}
+        _pg_save(request, receipt)
+        commands.receipt = receipt
+        acquired = False
+        try:
+            commands.deadline = time.monotonic() + request.wait_timeout_seconds
+            supervised = request.admission_mode == "supervised_pause"
+            publisher_terminal = None
+            if supervised:
+                _pg_q_publisher_boundary(request, receipt, commands, old, capture=True)
+                _pg_q_stop(request, receipt, commands, PUBGUARD_LABELS[0], phase="pre-ex-publisher")
+                publisher_terminal = _pg_q_publisher_boundary(request, receipt, commands, old)
+            else:
+                while not _pg_q_idle(_pg_observe(request, commands, labels)):
+                    _pg_require(time.monotonic() < commands.deadline, "natural publisher round wait timeout")
+                    time.sleep(min(0.1, max(0, commands.deadline - time.monotonic())))
+            commands.deadline = time.monotonic() + 60
+            # 同一 watchdog 延續至 proof 與例外復原，不能在 EX 釋放後留下預設 signal 空窗。
+            signal.setitimer(signal.ITIMER_REAL, 60)
+            stop_authority = _pg_q_clear(request, old)
+            if request.capacity_stop_handoff:
+                _pg_require(stop_authority == files["guard_stop_authority"],
+                            "capacity stop handoff authority changed before EX")
+            ex_event = _pg_event(request, receipt, "quiesce-acquire-ex", timeout_seconds=5) if supervised else None
+            with runtime_manifest.runtime_shutdown_lease(Path(old["publisher_state_root"]), timeout_seconds=5) as fd:
+                acquired = True
+                held = os.fstat(fd)
+                lease = {key: files["shutdown_lease"][key] for key in ("device", "inode")}
+                _pg_require((held.st_dev, held.st_ino) == (lease["device"], lease["inode"]),
+                            "quiesce held EX lineage drift")
+                if ex_event is not None:
+                    _pg_finish(request, receipt, ex_event, lease=lease)
+                _pg_q_authority(request, receipt, commands)
+                _pg_require(_pg_activation().read_disabled_service_labels(labels, runner=commands)
+                            == ({PUBGUARD_LABELS[0]} if supervised else set()),
+                            "quiesce disabled drift under EX")
+                ex_observed = _pg_observe(request, commands, labels)
+                if supervised:
+                    _pg_require(ex_observed[PUBGUARD_LABELS[0]]["topology"] == "ABSENT",
+                                "publisher foreign load under EX")
+                remaining = tuple(label for label in labels if not supervised or label != PUBGUARD_LABELS[0])
+                _pg_require(_pg_q_idle({label: ex_observed[label] for label in remaining}),
+                            "active parent under EX; not stopped")
+                _pg_q_no_processes(request, receipt, commands, old)
+                if request.capacity_stop_handoff:
+                    _pg_capacity_stop().verify_old(request, old, commands)
+                for label in remaining:
+                    _pg_q_stop(request, receipt, commands, label, phase="ex")
+                observed = _pg_observe(request, commands, labels)
+                disabled = sorted(_pg_activation().read_disabled_service_labels(labels, runner=commands))
+                _pg_require(all(row["topology"] == "ABSENT" for row in observed.values())
+                            and disabled == sorted(labels), "quiesce readback not ABSENT+disabled")
+                _pg_q_no_processes(request, receipt, commands, old)
+                frozen_before = _pg_q_remote(request, commands)
+            # 離開真 lease context 並證明 FD 已關閉後，才封成 QUIESCED。
+            try:
+                os.fstat(fd)
+            except OSError as error:
+                _pg_require(error.errno == 9, "quiesce EX release UNKNOWN")
+            else:
+                raise PromotionError("quiesce EX still held")
+            proof = {"authority_digest": receipt["quiesce"]["authority_digest"], "ex_released": True, "lease": lease,
+                     "frozen_before_sha": frozen_before,
+                     "observed": observed, "disabled": disabled,
+                     "owned_events": [dict(e) for e in receipt["events"]
+                                      if e["action"] in {"quiesce-disable", "quiesce-bootout"}]}
+            if supervised:
+                proof.update(admission_mode=request.admission_mode, publisher_terminal=dict(publisher_terminal))
+            receipt["quiesce"].update(proof=proof, proof_digest=_json_digest(proof))
+            receipt["status"] = "QUIESCED"
+            _pg_save(request, receipt)
+            return receipt
+        except BaseException as error:
+            # 原 handler 仍在；復原有自己的 60 秒 watchdog，先交還 alarm 所有權。
+            signal.setitimer(signal.ITIMER_REAL, 0)
+            try:
+                receipt["errors"].append({"phase": "quiesce", "error": str(error), "ex_acquired": acquired})
+                _pg_save(request, receipt)
+            finally:
+                # error-save 本身收到 signal 時，原 handler 會再設五秒收尾 timer。
+                signal.setitimer(signal.ITIMER_REAL, 0)
+                _pg_q_resume_error(request, receipt, runner, error)
+            raise PromotionError(str(error)) from error
+
+
 def plan_publisher_guard(request: PublisherGuardRequest, *, runner=None) -> dict[str, Any]:
     """預設唯讀；封印實際入口、controller 與全部 staged authority。"""
     commands = _PublisherGuardCommands(request, runner=runner)
     plan = _pg_spec(request, commands)
-    _pg_require(_pg_remote(request, commands)["status"] == "OLD", "prepare requires observed remote OLD")
+    if request.controlled_quiesce:
+        _pg_require(plan["quiesce"] == _pg_q_proof(request, commands), "quiesce plan authority mismatch")
+    _pg_require(_pg_remote(request, commands, expected_release=plan.get("release"))["status"] == "OLD",
+                "prepare requires observed remote OLD")
     _pg_check_five(request, commands, plan)
     _pg_require(not Path(plan["barrier"]).exists() and not Path(plan["ready_root"]).exists(),
                 "new generation readiness must not exist before prepare")
@@ -2362,12 +3470,14 @@ def plan_publisher_guard(request: PublisherGuardRequest, *, runner=None) -> dict
     plan["old_plists"] = {label: _pg_activation().capture_file_identity(
                             request.launch_agents_dir / f"{label}.plist") for label in labels}
     if labels != PUBGUARD_LABELS:
+        current = _pg_load_manifest(request.old_manifest_path, commands)
+        current_full = runtime_manifest.activation_service_labels(current) == runtime_manifest.SERVICE_LABELS
         # 接受已停止但權威完整的 publisher；ABSENT 不取代後續 EX／後代程序檢查。
         _pg_require(all(previous[label]["topology"] in (
+                        {"ABSENT"} if request.controlled_quiesce else {"LOADED"} if current_full else
                         {"LOADED", "ABSENT"} if label == PUBGUARD_LABELS[0] else
                         {"LOADED"} if label == PUBGUARD_LABELS[1] else {"ABSENT"})
                         for label in labels), "mixed previous topology mismatch")
-        current = _pg_load_manifest(request.old_manifest_path, commands)
         plan["previous_authorities"] = _pg_previous_authorities(request, commands, current)
         plan["startup_semantics"] = {
             label: {"previous": _pg_startup_semantics(plistlib.loads(
@@ -2376,21 +3486,49 @@ def plan_publisher_guard(request: PublisherGuardRequest, *, runner=None) -> dict
                         Path(plan["staged_plists"][label]["path"]).read_bytes()))}
             for label in labels}
         plan["previous_disabled"] = sorted(_pg_activation().read_disabled_service_labels(labels, runner=commands))
-        _pg_require(not set(plan["previous_disabled"]) & set(PUBGUARD_LABELS),
-                    "current pair must remain enabled")
+        if request.controlled_quiesce:
+            _pg_require(set(plan["previous_disabled"]) == set(labels), "quiesced labels must stay disabled")
+        else:
+            _pg_require(not set(plan["previous_disabled"]) & set(labels if current_full else PUBGUARD_LABELS),
+                        "current pair must remain enabled")
+        if current_full:
+            _pg_require(all(item["previous"] == item["target"] for item in plan["startup_semantics"].values()),
+                        "current full startup semantics changed")
+            target = _pg_load_manifest(request.new_manifest_path, commands)
+            for label in labels:
+                if label in PUBGUARD_LABELS:
+                    continue
+                previous_payload = plistlib.loads((request.launch_agents_dir / f"{label}.plist").read_bytes())
+                target_payload = plistlib.loads(Path(plan["staged_plists"][label]["path"]).read_bytes())
+                rebound = [value.replace(current["actor_root"], target["actor_root"])
+                           for value in previous_payload["ProgramArguments"][17:]]
+                environment = {key: value.replace(current["actor_root"], target["actor_root"])
+                               for key, value in previous_payload["EnvironmentVariables"].items()
+                               if not key.startswith("PANTHEON_RUNTIME_")}
+                _pg_require(rebound == target_payload["ProgramArguments"][17:]
+                            and environment == {key: value for key, value in target_payload["EnvironmentVariables"].items()
+                                                if not key.startswith("PANTHEON_RUNTIME_")},
+                            "current full producer parameters changed")
     return {"status": "PLANNED", "plan_digest": _json_digest(plan), "plan": plan}
 
 
-def prepare_publisher_guard(request: PublisherGuardRequest, *, expected_plan_digest: str, runner=None):
+def _pg_prepare(request: PublisherGuardRequest, *, expected_plan_digest: str, runner=None):
     """任何 source 推送前封存恢復資料及 explicit push_source；prepare 本身不推送。"""
     activation = _pg_activation()
     result = plan_publisher_guard(request, runner=runner)
     _pg_require(result["plan_digest"] == expected_plan_digest, "expected plan digest mismatch")
-    _pg_require(not request.transaction_root.exists(), "transaction already exists; use recover")
-    request.transaction_root.mkdir(mode=0o700)
-    _pg_activation()._fsync_directory(request.transaction_root.parent)
-    receipt = {**result, "status": "PREPARING", "events": [], "errors": [], "attempts": [],
-               "remote": {"status": "OLD"}, "touched_labels": [], "permit": None, "lease": None}
+    if request.controlled_quiesce:
+        receipt = activation.load_action_receipt(_pg_receipt_path(request))
+        _pg_require(receipt.get("status") == "QUIESCED" and "plan" not in receipt,
+                    "prepare must adopt fresh quiesced transaction")
+        receipt.update(result)
+        receipt.update(status="PREPARING", remote={"status": "OLD"}, touched_labels=[], permit=None, lease=None)
+    else:
+        _pg_require(not request.transaction_root.exists(), "transaction already exists; use recover")
+        request.transaction_root.mkdir(mode=0o700)
+        _pg_activation()._fsync_directory(request.transaction_root.parent)
+        receipt = {**result, "status": "PREPARING", "events": [], "errors": [], "attempts": [],
+                   "remote": {"status": "OLD"}, "touched_labels": [], "permit": None, "lease": None}
     _pg_save(request, receipt)
     event = _pg_event(request, receipt, "prepare-recovery-material")
     # 恢復只向前；舊 bytes 仍留存作檢核，絕不自動還原舊 actor。
@@ -2417,6 +3555,19 @@ def prepare_publisher_guard(request: PublisherGuardRequest, *, expected_plan_dig
     receipt["status"] = "PREPARED"
     _pg_save(request, receipt)
     return receipt
+
+
+def prepare_publisher_guard(request: PublisherGuardRequest, *, expected_plan_digest: str, runner=None):
+    if not request.controlled_quiesce:
+        return _pg_prepare(request, expected_plan_digest=expected_plan_digest, runner=runner)
+    with _pg_controller_lock(request):
+        try:
+            with _pg_watchdog(300):
+                return _pg_prepare(request, expected_plan_digest=expected_plan_digest, runner=runner)
+        except BaseException as error:
+            receipt = _pg_activation().load_action_receipt(_pg_receipt_path(request))
+            _pg_q_resume_error(request, receipt, runner, error)
+            raise
 
 
 @contextmanager
@@ -2505,6 +3656,9 @@ def _pg_enable_target(request, receipt, commands, label):
     plan = receipt["plan"]
     if label not in plan.get("previous_disabled", []):
         return
+    if request.controlled_quiesce:
+        _pg_require(any(event["action"] == "quiesce-disable" and event.get("label") == label
+                        for event in plan["quiesce"]["proof"]["owned_events"]), "enable label not owned by quiesce")
     path = request.launch_agents_dir / f"{label}.plist"
     _pg_require(file_sha256(path) == plan["staged_plists"][label]["sha256"], "enable requires installed target")
     disabled = _pg_activation().read_disabled_service_labels(_pg_target_labels(plan), runner=commands)
@@ -2561,20 +3715,26 @@ def _pg_forward(request, receipt, commands, *, allow_source_push=False):
                             "shutdown lease lineage changed")
                 receipt["lease"] = identity
                 _pg_finish(request, receipt, event, lease=identity)
+                if request.capacity_stop_handoff:
+                    _pg_capacity_stop_match(manifest, plan["guard_stop_authority"])
                 try:
                     _pg_require(_pg_capacity_receipt_identity(request) == plan["capacity_receipt"],
                                 "capacity receipt sealed identity drift")
                     _pg_revoke(request, receipt, state)
-                    remote = _pg_remote(request, commands)
+                    remote = _pg_remote(request, commands, expected_release=plan.get("release"))
                     receipt["remote"] = remote
                     _pg_save(request, receipt)
                     _pg_check_five(request, commands, plan)
                     _pg_check_previous(request, receipt, commands)
-                    receipt.setdefault("guard_observations", []).append(_pg_guard_clear(manifest))
+                    observed = (_pg_capacity_stop_match(manifest, plan["guard_stop_authority"])
+                                if request.capacity_stop_handoff else _pg_guard_clear(manifest, request.attended_capacity_window))
+                    receipt.setdefault("guard_observations", []).append(observed)
                     _pg_save(request, receipt)
                     if remote["status"] == "OLD" and allow_source_push:
                         remote = _pg_push_source(request, receipt, commands)
                     _pg_require(remote["status"] == "TARGET", "remote not TARGET; no control mutation")
+                    if request.capacity_stop_handoff:
+                        _pg_capacity_stop_source_proof(request, receipt, remote)
                     # 舊 actor 與新 actor 都取樣；既有 lineage journal 按同一 manifest 保留。
                     old = _pg_load_manifest(request.old_manifest_path, commands)
                     # EX 已排除 protected payload；先記錄 wrapper/後代，再 bootout，最後證明終態。
@@ -2602,6 +3762,10 @@ def _pg_forward(request, receipt, commands, *, allow_source_push=False):
                             latest = _pg_observe(request, commands, (label,))[label]
                             _pg_require(activation._same_launchctl_root_identity(current, latest),
                                         "service identity drift before bootout")
+                            if request.capacity_stop_handoff:
+                                _pg_require(digest == plan["staged_plists"][label]["sha256"],
+                                            f"capacity stop cannot bootout an unowned old service: {label}")
+                                _pg_capacity_stop_target_service(request, receipt, commands, label)
                             event = _pg_event(request, receipt, "bootout", label=label, before=current)
                             if label not in receipt["touched_labels"]:
                                 receipt["touched_labels"].append(label)
@@ -2620,9 +3784,17 @@ def _pg_forward(request, receipt, commands, *, allow_source_push=False):
                     if barrier.exists():
                         runtime_manifest.validate_barrier(barrier, manifest)
                     event = _pg_event(request, receipt, "create-permit")
+
+                    def seal_permit(payload):
+                        receipt["permit"] = payload
+                        receipt["permit_revoked"] = False
+                        event["permit"] = payload
+                        _pg_save(request, receipt)
+
                     permit = runtime_manifest.create_shutdown_readiness_permit(state, manifest,
                         barrier=barrier, ready_root=ready, labels=list(labels),
-                        timeout_seconds=min(300, max(1, commands.deadline - time.monotonic())), owner_pid=os.getpid())
+                        timeout_seconds=min(300, max(1, commands.deadline - time.monotonic())), owner_pid=os.getpid(),
+                        before_write=seal_permit)
                     receipt["permit"] = permit
                     activation._fsync_directory(state)
                     receipt["permit_revoked"] = False
@@ -2648,7 +3820,14 @@ def _pg_forward(request, receipt, commands, *, allow_source_push=False):
                         event = _pg_event(request, receipt, "bootstrap", label=label)
                         result = commands(["launchctl", "bootstrap", f"gui/{os.getuid()}", str(destination)])
                         after = _pg_observe(request, commands, (label,))[label]
-                        _pg_finish(request, receipt, event, after=after, returncode=result.returncode)
+                        binding = {}
+                        if request.capacity_stop_handoff and result.returncode == 0 and after["topology"] == "LOADED":
+                            target_binding = _pg_capacity_stop().bootstrap_binding(request, label, commands)
+                            _pg_require(isinstance(target_binding, dict) and set(target_binding) == {"resource", "jetsam"}
+                                        and all(type(value) is int and value > 0 for value in target_binding.values()),
+                                        f"capacity stop target coalition UNKNOWN: {label}")
+                            binding["capacity_target_binding"] = target_binding
+                        _pg_finish(request, receipt, event, after=after, returncode=result.returncode, **binding)
                         _pg_require(result.returncode == 0 and after["topology"] == "LOADED", "bootstrap outcome UNKNOWN")
                     while True:
                         try:
@@ -2665,6 +3844,8 @@ def _pg_forward(request, receipt, commands, *, allow_source_push=False):
                     activation._fsync_directory(ready)
                     activation._fsync_directory(ready.parent)
                     event = _pg_event(request, receipt, "activate-barrier", acknowledgements=acks, ack_files=fresh)
+                    if request.attended_capacity_window is not None:
+                        _pg_guard_clear(manifest, request.attended_capacity_window)
                     result = runtime_manifest.activate_barrier(barrier, ready, manifest)
                     activation._fsync_directory(state)
                     runtime_manifest.validate_barrier(barrier, manifest)
@@ -2709,12 +3890,45 @@ def _pg_handoff_published(receipt):
         for event in receipt["events"])
 
 
+def _pg_capacity_stop_barrier(receipt, manifest):
+    """以已持久化的 ACK intent 認定已發布的 barrier，涵蓋 rename 後中斷。"""
+    plan = receipt["plan"]
+    path = Path(plan["barrier"])
+    result = runtime_manifest.validate_barrier(path, manifest)
+    payload = _pg_activation().load_action_receipt(path)
+    event = next((row for row in reversed(receipt["events"]) if row["action"] == "activate-barrier"), {})
+    labels = _pg_target_labels(plan)
+    acks = event.get("acknowledgements", [])
+    _pg_require(event.get("outcome") in {"INTENT", "READBACK"}
+                and set(event.get("ack_files", {})) == set(labels)
+                and [ack.get("service_label") for ack in acks] == list(labels)
+                and payload["ack_digests"] == [ack.get("ack_digest") for ack in acks],
+                "capacity stop handoff barrier lacks owned ACK intent")
+    readback = {**result, "barrier": str(path), "acknowledgements": acks}
+    if event["outcome"] == "READBACK":
+        _pg_require(event.get("result") == readback, "capacity stop handoff barrier readback changed")
+    return event, readback
+
+
 def _pg_reconcile_published_cleanup(request, receipt, commands):
     """交接後只補 owned 控制面收尾；同 inode 重新取得 EX 證明舊 exclusion 已釋放。"""
     plan = receipt["plan"]
     state = Path(plan["state_root"])
     manifest = _pg_load_manifest(request.new_manifest_path, commands, plan["manifest_digest"])
-    runtime_manifest.validate_barrier(Path(plan["barrier"]), manifest)
+    if request.capacity_stop_handoff or request.attended_capacity_window is not None:
+        barrier_event, result = _pg_capacity_stop_barrier(receipt, manifest)
+        if barrier_event["outcome"] == "INTENT":
+            ready = Path(plan["ready_root"])
+            for ack in result["acknowledgements"]:
+                label = ack["service_label"]
+                path = ready / f"{label}.json"
+                _pg_require(runtime_manifest._load_readiness_ack(path, manifest, label) == ack
+                            and file_sha256(path) == barrier_event["ack_files"][label]["sha256"],
+                            "capacity stop handoff barrier ACK bytes changed")
+            _pg_activation()._fsync_directory(state)
+            _pg_finish(request, receipt, barrier_event, result=result)
+    else:
+        runtime_manifest.validate_barrier(Path(plan["barrier"]), manifest)
     permit = runtime_manifest.shutdown_readiness_permit_path(state)
     releases = receipt.get("ex_releases", [])
     if releases and releases[-1].get("fd_closed") is True and receipt.get("permit_revoked") is True and not os.path.lexists(permit):
@@ -2729,6 +3943,8 @@ def _pg_reconcile_published_cleanup(request, receipt, commands):
                 _pg_require({"device": info.st_dev, "inode": info.st_ino}
                             == {key: plan["shutdown_lease"][key] for key in ("device", "inode")},
                             "published cleanup lease lineage changed")
+                if request.capacity_stop_handoff:
+                    _pg_capacity_stop_match(manifest, plan["guard_stop_authority"], allow_closed=True)
                 _pg_revoke(request, receipt, state)
                 _pg_finish(request, receipt, event, prior_ex_proven_released=True, no_service_restart=True)
     finally:
@@ -2744,7 +3960,7 @@ def _pg_reconcile_published_cleanup(request, receipt, commands):
         _pg_require(not acquired or closed, "published cleanup EX release UNKNOWN")
 
 
-def _pg_release_tag_proof(request, commands, tag, commit):
+def _pg_release_tag_proof(request, commands, tag, commit, *, allow_absent=False):
     """保留 tag object 身分；annotated tag 以 peeled commit 驗帳，lightweight 維持相容。"""
     peeled_ref = tag + "^{}"
     text = _pg_git(commands, request.source_repo, "ls-remote", request.expected_remote, tag, peeled_ref)
@@ -2755,6 +3971,8 @@ def _pg_release_tag_proof(request, commands, tag, commit):
                     and row[1] in {tag, peeled_ref} and row[1] not in refs,
                     "publication remote tag proof invalid or ambiguous")
         refs[row[1]] = row[0]
+    if not refs and allow_absent:
+        return None
     _pg_require(tag in refs, "publication remote tag proof missing")
     target = refs.get(peeled_ref, refs[tag])
     _pg_require(target == commit, "publication remote tag commit differs")
@@ -2802,7 +4020,7 @@ def _pg_publication_ledger_snapshot(path: Path):
 
 def _pg_published_remote(request, receipt, commands):
     """交接後接受有 ledger/tag/同版 runtime 證據的有界正常前進；push fence 仍只准精確 TARGET。"""
-    remote = _pg_remote(request, commands)
+    remote = _pg_remote(request, commands, expected_release=receipt["plan"].get("release"))
     if remote["status"] in {"OLD", "TARGET"}:
         return remote
     try:
@@ -2847,10 +4065,80 @@ def _pg_published_remote(request, receipt, commands):
             proofs.append({"commit_sha": commit, "version": version, "run_ids": [item["run_id"] for item in records],
                            **tag_proof})
         _pg_require(_pg_publication_ledger_snapshot(ledger_path)[0] == identity
-                    and _pg_remote(request, commands).get("sha") == observed, "publication observation changed")
+                    and _pg_remote(request, commands, expected_release=receipt["plan"].get("release")).get("sha") == observed,
+                    "publication observation changed")
         return {"status": "PUBLISHED_DESCENDANT", "sha": observed, "ledger": identity, "proofs": proofs}
     except Exception as error:
         return {**remote, "status": "UNKNOWN", "publication_error": f"{type(error).__name__}: {error}"}
+
+
+def _pg_capacity_stop_target_service(request, receipt, commands, label):
+    """核對本交易載入的 coalition，並讀取其原生 launchd 終態。"""
+    event = next((row for row in reversed(receipt["events"])
+                  if row["action"] == "bootstrap" and row.get("label") == label), {})
+    _pg_require(event.get("outcome") == "READBACK" and event.get("returncode") == 0
+                and isinstance(event.get("capacity_target_binding"), dict),
+                f"capacity stop target bootstrap readback missing: {label}")
+
+    def observe(argv):
+        reply = commands(argv)
+        _pg_require(reply.returncode == 0 and not reply.stderr, f"capacity stop target service UNKNOWN: {label}")
+        for kind in ("resource", "jetsam"):
+            coalition = event["capacity_target_binding"].get(kind)
+            matches = re.findall(r"(?m)^\t" + kind + r" coalition = \{\n((?:\t\t[^\n]*\n)*)\t\}$",
+                                 reply.stdout)
+            _pg_require(type(coalition) is int and coalition > 0 and len(matches) == 1
+                        and [line for line in matches[0].splitlines() if line.startswith("\t\tID = ")]
+                        == [f"\t\tID = {coalition}"] and f"\t\tname = {label}" in matches[0].splitlines(),
+                        f"capacity stop target coalition changed: {label}")
+        exits = re.findall(r"(?m)^\tlast exit code[^\n]*$", reply.stdout)
+        _pg_require(len(exits) <= 1 and all(re.fullmatch(
+            r"\tlast exit code = (?:-?[0-9]+|75: EX_TEMPFAIL|\(never exited\))", row) for row in exits),
+            f"capacity stop target exit UNKNOWN: {label}")
+        stdout = re.sub(r"(?m)^(\tlast exit code = 75): EX_TEMPFAIL$", r"\1", reply.stdout)
+        return subprocess.CompletedProcess(reply.args, reply.returncode, stdout, reply.stderr)
+
+    destination = request.launch_agents_dir / f"{label}.plist"
+    service = _pg_activation().observe_launchctl_service(label, destination, runner=observe)
+    _pg_require(service["topology"] == "LOADED"
+                and _pg_activation().capture_file_identity(destination)["sha256"]
+                == receipt["plan"]["staged_plists"][label]["sha256"],
+                f"capacity stop target plist or topology changed: {label}")
+    return service
+
+
+def _pg_capacity_stop_finalize(request, receipt, commands):
+    plan = receipt["plan"]
+    commands.deadline = time.monotonic() + 60
+    with _pg_watchdog(60):
+        manifest = _pg_load_manifest(request.new_manifest_path, commands, plan["manifest_digest"])
+        _pg_capacity_stop_barrier(receipt, manifest)
+        remote = _pg_published_remote(request, receipt, commands)
+        _pg_require(remote["status"] in {"TARGET", "PUBLISHED_DESCENDANT"},
+                    "capacity stop handoff publication readback UNKNOWN")
+        stop = _pg_capacity_stop_match(manifest, plan["guard_stop_authority"], allow_closed=True)
+        action = "finalize-capacity-stop-handoff"
+        if stop["closed"]:
+            prior = next((row for row in reversed(receipt["events"]) if row["action"] == action), {})
+            runs_before = prior.get("runs_before", {})
+        else:
+            runs_before = {label: _pg_capacity_stop_target_service(request, receipt, commands, label)["identity"]["runs"][0]
+                           for label in PUBGUARD_LABELS}
+        _pg_require(set(runs_before) == set(PUBGUARD_LABELS)
+                    and all(type(count) is int and count >= 0 for count in runs_before.values()),
+                    "capacity stop run baseline UNKNOWN")
+        event = _pg_event(request, receipt, action, runs_before=runs_before)
+        closed = _pg_capacity_stop().finalize(request, receipt, manifest, commands)
+        _pg_require(type(closed) is bool and (closed or not stop["closed"]),
+                    "capacity stop finalizer outcome UNKNOWN")
+        if closed:
+            _pg_require(_pg_capacity_stop_match(manifest, plan["guard_stop_authority"], allow_closed=True)["closed"],
+                        "capacity stop finalizer closure readback UNKNOWN")
+        _pg_finish(request, receipt, event, closed=closed, remote=remote)
+        if not closed:
+            receipt["status"] = "POSTCHECK_PENDING"
+            _pg_save(request, receipt)
+        return closed
 
 
 def _pg_health(request, receipt, commands):
@@ -2865,7 +4153,17 @@ def _pg_health(request, receipt, commands):
                 and not runtime_manifest.shutdown_readiness_permit_path(state).exists(), "permit cleanup incomplete")
     commands.deadline = time.monotonic() + request.health_timeout_seconds
     with _pg_watchdog(request.health_timeout_seconds):
-        observed = _pg_observe(request, commands, _pg_target_labels(plan))
+        labels = _pg_target_labels(plan)
+        runs_before = {}
+        if request.capacity_stop_handoff:
+            closed = next((row for row in reversed(receipt["events"])
+                           if row["action"] == "finalize-capacity-stop-handoff"), {})
+            _pg_require(closed.get("outcome") == "READBACK" and closed.get("closed") is True,
+                        "capacity stop handoff closure is not proven")
+            runs_before = closed["runs_before"]
+            observed = {label: _pg_capacity_stop_target_service(request, receipt, commands, label) for label in labels}
+        else:
+            observed = _pg_observe(request, commands, labels)
         pending = {}
         for label, item in observed.items():
             identity = item.get("identity") or {}
@@ -2873,16 +4171,23 @@ def _pg_health(request, receipt, commands):
             _pg_require(_pg_activation().capture_file_identity(request.launch_agents_dir / f"{label}.plist")["sha256"]
                         == plan["staged_plists"][label]["sha256"], "normal plist readback mismatch")
             exits = identity.get("last_exit_codes", [])
-            _pg_require(not exits or exits == [0], f"normal payload last exit nonzero: {label}")
+            fenced_exit = request.capacity_stop_handoff and exits == [os.EX_TEMPFAIL]
+            stopped_guard_exit = request.capacity_stop_handoff and label == PUBGUARD_LABELS[1] and exits == [1]
+            _pg_require(not exits or exits == [0] or fenced_exit or stopped_guard_exit,
+                        f"normal payload last exit nonzero: {label}")
             runs = identity.get("runs", [])
             pids = identity.get("pids", [])
             states = identity.get("states", [])
             _pg_require(len(runs) == 1 and runs[0] >= 0 and len(states) == 1,
                         "normal payload identity UNKNOWN")
+            if label in runs_before:
+                _pg_require(runs[0] >= runs_before[label], f"capacity stop target run count regressed: {label}")
             if len(pids) == 1 and pids[0] > 1 and states == ["running"]:
                 pending[label] = "RUNNING_NATURAL_TICK"
             elif not pids and states[0] in _pg_activation().TERMINAL_SERVICE_STATES:
-                if runs[0] < 1 or not exits:
+                if fenced_exit or stopped_guard_exit:
+                    pending[label] = "CAPACITY_STOP_EXIT_PENDING_NATURAL_TICK"
+                elif runs[0] < 1 or not exits or runs[0] == runs_before.get(label):
                     pending[label] = "READY_PENDING_NATURAL_TICK"
             else:
                 raise PromotionError(f"normal payload process state UNKNOWN: {label}")
@@ -2892,16 +4197,27 @@ def _pg_health(request, receipt, commands):
             _pg_require(not _pg_activation().read_disabled_service_labels(_pg_target_labels(plan), runner=commands),
                         "admitted target service disabled; readback only")
         five = _pg_check_five(request, commands, plan)
-        receipt.setdefault("guard_observations", []).append(_pg_guard_clear(manifest))
+        if request.capacity_stop_handoff:
+            stop = _pg_capacity_stop_match(manifest, plan["guard_stop_authority"], allow_closed=True)
+            _pg_require(stop["closed"], "capacity stop handoff reopened; preserve")
+        else:
+            stop = _pg_guard_clear(manifest, request.attended_capacity_window)
+        receipt.setdefault("guard_observations", []).append(stop)
         remote = _pg_published_remote(request, receipt, commands)
         _pg_require(remote["status"] in {"TARGET", "PUBLISHED_DESCENDANT"}, "remote health readback UNKNOWN")
+        if (request.capacity_stop_handoff or request.attended_capacity_window is not None
+                ) and remote["status"] == "TARGET":
+            pending.setdefault(PUBGUARD_LABELS[0], "READY_PENDING_NATURAL_PUBLICATION")
         if "health" in receipt:
             receipt.setdefault("health_history", []).append(receipt["health"])
         receipt["health"] = {"services": observed, "five_services": five, "remote": remote,
                              "at": _utc_now(), "after_ex_release": True,
                              "pending_services": pending, "payload_completed": not pending,
                              "normal_natural_tick_completed": not pending}
-        receipt["status"] = "POSTCHECK_PENDING" if pending else "HEALTHY"
+        receipt["status"] = (
+            "POSTCHECK_PENDING" if pending else
+            "ATTENDED_PUBLICATION_VERIFIED" if request.attended_capacity_window is not None else "HEALTHY"
+        )
         _pg_save(request, receipt)
 
 
@@ -2918,7 +4234,12 @@ def _pg_run_locked(request, *, expected_plan_digest, runner, recovering):
     try:
         with _pg_watchdog(300):
             # 靜態 authority 重驗；不以一次 plan 或舊 status 取代實測。
-            static = _pg_spec(request, commands)
+            published = _pg_handoff_published(receipt)
+            # 已發布只讀回與撤 permit，逾期不能阻斷排空後的收尾。
+            restoring = recovering and published and request.attended_capacity_window is not None
+            static = _pg_spec(request, commands,
+                              receipt=receipt if request.capacity_stop_handoff else None,
+                              restoring=restoring)
             sealed = {key: value for key, value in receipt["plan"].items()
                       if key not in {"old_plists", "initial_services", "previous_authorities", "previous_disabled", "startup_semantics"}}
             _pg_require(static == sealed, "sealed actor/manifest/controller/input drift")
@@ -2927,9 +4248,8 @@ def _pg_run_locked(request, *, expected_plan_digest, runner, recovering):
             for label in _pg_target_labels(receipt["plan"]):
                 path = request.transaction_root / f"{label}.target.plist"
                 _pg_require(file_sha256(path) == sealed["staged_plists"][label]["sha256"], "recovery payload missing")
-            published = _pg_handoff_published(receipt)
             remote = (_pg_published_remote(request, receipt, commands) if published
-                      else _pg_remote(request, commands))
+                      else _pg_remote(request, commands, expected_release=receipt["plan"].get("release")))
             receipt["remote"] = remote
             _pg_save(request, receipt)
             allow_source_push = request.push_source and not recovering and not any(
@@ -2943,7 +4263,12 @@ def _pg_run_locked(request, *, expected_plan_digest, runner, recovering):
             _pg_forward(request, receipt, commands, allow_source_push=allow_source_push)
         else:
             _pg_reconcile_published_cleanup(request, receipt, commands)
-        _pg_health(request, receipt, commands)
+        window = request.attended_capacity_window
+        if restoring and window is not None and not runtime_manifest.attended_capacity_window_open(
+                window, Path(receipt["plan"]["state_root"])):
+            receipt["status"] = "ATTENDED_WINDOW_CLOSED"
+        elif not request.capacity_stop_handoff or _pg_capacity_stop_finalize(request, receipt, commands):
+            _pg_health(request, receipt, commands)
         attempt["outcome"] = receipt["status"]
         _pg_save(request, receipt)
         return receipt
@@ -2973,34 +4298,24 @@ def _pg_run_locked(request, *, expected_plan_digest, runner, recovering):
 
 def _pg_run(request, *, expected_plan_digest, runner, recovering):
     """只序列化本 receipt 的 writer；正式 runtime 排他仍由原 shutdown lease 負責。"""
-    _pg_require(isinstance(expected_plan_digest, str) and bool(SHA256_PATTERN.fullmatch(expected_plan_digest)),
-                "explicit expected plan digest required")
-    prior = _pg_activation().load_action_receipt(_pg_receipt_path(request))
-    _pg_require(prior.get("plan_digest") == expected_plan_digest
-                and _json_digest(prior["plan"]) == expected_plan_digest,
-                "receipt plan digest mismatch")
-    request_payload = {key: [str(item) for item in value] if key == "staged_plists" else str(value)
-                       if isinstance(value, Path) else value for key, value in vars(request).items()}
-    _pg_require(prior["plan"]["request"] == request_payload, "sealed request mismatch")
-    path = request.transaction_root / ".publisher-guard-controller.lock"
-    _pg_require(request.transaction_root.resolve(strict=True) == request.transaction_root
-                and stat.S_IMODE(request.transaction_root.stat().st_mode) == 0o700,
-                "transaction directory identity changed")
-    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-    try:
-        metadata = os.fstat(fd)
-        _pg_require(metadata.st_uid == os.getuid() and stat.S_ISREG(metadata.st_mode)
-                    and metadata.st_nlink == 1 and stat.S_IMODE(metadata.st_mode) == 0o600,
-                    "controller writer lock invalid")
+    with _pg_controller_lock(request):
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as error:
-            raise PromotionError("controller receipt writer busy") from error
-        _pg_require((path.stat().st_dev, path.stat().st_ino) == (metadata.st_dev, metadata.st_ino),
-                    "controller writer lock replaced")
-        return _pg_run_locked(request, expected_plan_digest=expected_plan_digest, runner=runner, recovering=recovering)
-    finally:
-        os.close(fd)
+            _pg_require(isinstance(expected_plan_digest, str) and bool(SHA256_PATTERN.fullmatch(expected_plan_digest)),
+                        "explicit expected plan digest required")
+            prior = _pg_activation().load_action_receipt(_pg_receipt_path(request))
+            _pg_require(prior.get("plan_digest") == expected_plan_digest
+                        and _json_digest(prior["plan"]) == expected_plan_digest, "receipt plan digest mismatch")
+            _pg_require(prior["plan"]["request"] == _pg_request_payload(request), "sealed request mismatch")
+            return _pg_run_locked(request, expected_plan_digest=expected_plan_digest, runner=runner, recovering=recovering)
+        except BaseException as error:
+            if request.controlled_quiesce:
+                receipt = _pg_activation().load_action_receipt(_pg_receipt_path(request))
+                pushed = any(event["action"] == "source-push" for event in receipt["events"])
+                if ("plan" not in receipt or not _pg_handoff_published(receipt)) and (not pushed or (
+                        receipt.get("remote", {}).get("status") == "OLD"
+                        and receipt["remote"].get("release_tag") is None)):
+                    _pg_q_resume_error(request, receipt, runner, error)
+            raise
 
 
 def apply_publisher_guard(request: PublisherGuardRequest, *, expected_plan_digest: str, runner=None):
@@ -3013,13 +4328,17 @@ def recover_publisher_guard(request: PublisherGuardRequest, *, expected_plan_dig
     return _pg_run(request, expected_plan_digest=expected_plan_digest, runner=runner, recovering=True)
 
 
-def _pg_request_from_file(path):
-    payload = _read_json(path)
+def _pg_promotion_request_payload(payload):
+    payload = dict(payload)
     for field in ("source_repo", "old_manifest_path", "new_manifest_path", "launch_agents_dir", "transaction_root",
                   "capacity_receipt_path"):
         payload[field] = Path(payload[field])
     payload["staged_plists"] = tuple(Path(item) for item in payload["staged_plists"])
     return PublisherGuardRequest(**payload)
+
+
+def _pg_request_from_file(path):
+    return _pg_promotion_request_payload(_read_json(path))
 
 
 def _add_common_arguments(parser: argparse.ArgumentParser) -> None:
@@ -3093,6 +4412,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         command.add_argument("--request-json", type=Path, required=True)
         if name != "plan-publisher-guard":
             command.add_argument("--expected-plan-digest", required=True)
+    for name in ("quiesce-publisher-guard", "cancel-quiesce-publisher-guard"):
+        command = subparsers.add_parser(name)
+        command.add_argument("--request-json", type=Path, required=True)
     return parser.parse_args(argv)
 
 
@@ -3100,6 +4422,13 @@ def main() -> int:
     args = parse_args()
     if args.command.endswith("-publisher-guard"):
         try:
+            if args.command in {"quiesce-publisher-guard", "cancel-quiesce-publisher-guard"}:
+                request = _pg_quiesce_request_payload(_read_json(args.request_json))
+                function = (quiesce_publisher_guard if args.command == "quiesce-publisher-guard"
+                            else cancel_quiesce_publisher_guard)
+                result = function(request)
+                print(json.dumps(result, ensure_ascii=False, sort_keys=True))
+                return 0
             request = _pg_request_from_file(args.request_json)
             functions = {"plan-publisher-guard": plan_publisher_guard,
                          "prepare-publisher-guard": prepare_publisher_guard,

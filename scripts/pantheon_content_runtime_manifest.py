@@ -7,6 +7,7 @@ import argparse
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
+import errno
 import fcntl
 from functools import wraps
 import hashlib
@@ -160,11 +161,158 @@ def _sync_attended_capacity_recovery(
         os.close(directory)
 
 
+ATTENDED_CAPACITY_INCIDENT = "capacity-d648a1fae8121bce88a8"
+
+
+def _attended_window_fields(window: str) -> tuple[int, int, str, int, int]:
+    if not isinstance(window, str) or not re.fullmatch(
+        r"[0-9]{1,20}:[0-9]{1,20}:[0-9a-f]{64}:[0-9]{10}:[0-9]{10}", window
+    ):
+        raise RuntimeManifestError("attended capacity window is invalid")
+    device, inode, digest, start, end = window.split(":")
+    opened, expires = int(start), int(end)
+    if not 0 < expires - opened <= 3600:
+        raise RuntimeManifestError("attended capacity window duration is invalid")
+    return int(device), int(inode), digest, opened, expires
+
+
+@contextmanager
+def _attended_lock_file(window: str, state_root: Path, *, create: bool) -> Iterator[int]:
+    """固定目錄與私有鎖檔的 inode。讀者只開既有檔，永不取得獨占鎖。"""
+    _canonical_directory(state_root, "attended capacity state root")
+    directory = os.open(state_root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        parent = os.fstat(directory)
+        if parent.st_uid != os.getuid() or parent.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+            raise RuntimeManifestError("attended capacity state root ownership or permissions are unsafe")
+        name = ".attended-capacity-" + hashlib.sha256(window.encode("ascii")).hexdigest() + ".lock"
+        flags = os.O_RDWR | os.O_CREAT | os.O_EXCL if create else os.O_RDONLY
+        fd = os.open(name, flags | os.O_NONBLOCK | os.O_NOFOLLOW, 0o600, dir_fd=directory)
+        try:
+            _verify_work_lease(fd, state_root / name)
+            if (stat.S_IMODE(os.fstat(fd).st_mode) != 0o600
+                    or not os.path.samestat(parent, state_root.lstat())):
+                raise RuntimeManifestError("attended capacity lock identity changed")
+            if create:
+                os.fsync(fd)
+                os.fsync(directory)
+            yield fd
+        finally:
+            os.close(fd)
+    finally:
+        os.close(directory)
+
+
+@contextmanager
+def hold_attended_capacity_window(window: str, state_root: Path) -> Iterator[None]:
+    """每個完整窗口只可認領一次。離開時關閉描述符，保留已用窗口。"""
+    _, _, _, opened, expires = _attended_window_fields(window)
+    if not opened <= time.time() < expires:
+        raise RuntimeWorkBusy("attended capacity window is closed")
+    with _attended_lock_file(window, state_root, create=True) as fd:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+
+
+def attended_capacity_window_open(window: str, state_root: Path) -> bool:
+    _, _, _, opened, expires = _attended_window_fields(window)
+    try:
+        with _attended_lock_file(window, state_root, create=False) as fd:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except OSError as error:
+                return error.errno == errno.EWOULDBLOCK and opened <= time.time() < expires
+    except (OSError, RuntimeManifestError):
+        pass
+    return False
+
+
+def validate_attended_capacity_window(
+    window: str, queue_root: Path, state_root: Path, *, require_open: bool = True
+) -> dict[str, Any]:
+    """只認領封定的 d648，不改原收據或解除其他停點。"""
+    device, inode, digest, opened, expires = _attended_window_fields(window)
+    if require_open and not opened <= time.time() < expires:
+        raise RuntimeWorkBusy("attended capacity window is closed")
+    if not queue_root.is_absolute() or not state_root.is_absolute():
+        raise RuntimeManifestError("attended capacity paths are invalid")
+    path = queue_root / "capacity-guard-state.json"
+    try:
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
+            before = os.fstat(stream.fileno())
+            if (not stat.S_ISREG(before.st_mode) or before.st_uid != os.getuid()
+                    or before.st_nlink != 1 or stat.S_IMODE(before.st_mode) != 0o600
+                    or (before.st_dev, before.st_ino) != (device, inode)):
+                raise RuntimeWorkBusy("attended capacity receipt identity changed")
+            raw = stream.read(1024 * 1024 + 1)
+            if len(raw) > 1024 * 1024 or hashlib.sha256(raw).hexdigest() != digest:
+                raise RuntimeWorkBusy("attended capacity receipt bytes changed")
+            receipt = json.loads(raw)
+            after = path.lstat()
+            if (after.st_dev, after.st_ino, after.st_mtime_ns, after.st_ctime_ns) != (
+                device, inode, before.st_mtime_ns, before.st_ctime_ns
+            ):
+                raise RuntimeWorkBusy("attended capacity receipt changed during read")
+    except RuntimeWorkBusy:
+        raise
+    except (OSError, ValueError) as error:
+        raise RuntimeManifestError("attended capacity receipt is unreadable") from error
+    incident = receipt.get("recovery_incident") if isinstance(receipt, dict) else None
+    if (not isinstance(incident, dict) or receipt.get("status") != "OPERATOR_REQUIRED"
+            or receipt.get("reasons") != [] or receipt.get("growth_streak") != 0
+            or receipt.get("high_growth_streak") != 0
+            or incident.get("incident_id") != ATTENDED_CAPACITY_INCIDENT
+            or incident.get("status") != "OPERATOR_REQUIRED"
+            or incident.get("recovery_failure") != "restart_measurement_outside_reserve"
+            or incident.get("authorization_blocker") != "partial_recovery_rollback_unknown"
+            or incident.get("automatic_recovery_authorized") is not False
+            or incident.get("rollback_action_receipt") is not None
+            or incident.get("rollback") != {"status": "ROLLBACK_UNKNOWN",
+                "reason": "runtime_shutdown_lease_unavailable", "services": {}}
+            or os.path.lexists(state_root / "push-outcome-unresolved.json")):
+        raise RuntimeWorkBusy("attended capacity incident is not eligible")
+    if require_open and not attended_capacity_window_open(window, state_root):
+        raise RuntimeWorkBusy("attended capacity window is closed")
+    return {"status": "ATTENDED_CAPACITY_WINDOW", "incident_id": ATTENDED_CAPACITY_INCIDENT,
+            "incident_status": "OPERATOR_REQUIRED", "expires_epoch": expires, "sha256": digest}
+
+
+def _configured_attended_capacity_manifest() -> dict[str, Any] | None:
+    """只有既有正式 manifest 宣告的窗口可成為 admission 權威。"""
+    path = Path(os.environ.get("PANTHEON_RUNTIME_MANIFEST", ""))
+    if not path.is_absolute():
+        return None
+    try:
+        declared = json.loads(path.read_bytes())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(declared, dict) or "attended_capacity_window" not in declared:
+        return None
+    expected = os.environ.get("PANTHEON_RUNTIME_MANIFEST_DIGEST", "")
+    if not SHA256_PATTERN.fullmatch(expected):
+        raise RuntimeManifestError("attended capacity manifest digest is missing")
+    manifest = load_manifest(path, expected)
+    if (manifest.get("attended_capacity_window") != declared["attended_capacity_window"]
+            or os.environ.get("PANTHEON_RUNTIME_GENERATION") != manifest["generation"]
+            or os.environ.get("PANTHEON_RUNTIME_IDENTITY_DIGEST") != manifest["runtime_identity_digest"]
+            or os.environ.get("PANTHEON_RUNTIME_QUEUE_ROOT") != manifest["queue_root"]
+            or os.environ.get("PANTHEON_RUNTIME_PUBLISHER_STATE_ROOT") != manifest["publisher_state_root"]):
+        raise RuntimeManifestError("attended capacity manifest authority changed")
+    return manifest
+
+
 def _assert_capacity_stop_not_pending() -> None:
     """Guard 已持久化待停機時，拒絕新的正式工作入口。"""
     if os.environ.get("PANTHEON_FORMAL_RUNTIME") != "1" or os.environ.get(
         "PANTHEON_RUNTIME_SERVICE_LABEL"
     ) == "com.pantheon.content-capacity-guard":
+        return
+    manifest = _configured_attended_capacity_manifest()
+    if manifest is not None:
+        if os.environ.get("PANTHEON_RUNTIME_SERVICE_LABEL") not in SERVICE_LABELS[:-1]:
+            raise RuntimeManifestError("attended capacity service is not registered")
+        validate_attended_capacity_window(manifest["attended_capacity_window"],
+            Path(manifest["queue_root"]), Path(manifest["publisher_state_root"]))
         return
     queue_root = os.environ.get("PANTHEON_RUNTIME_QUEUE_ROOT")
     if not queue_root:
@@ -634,7 +782,7 @@ def _runtime_identity_digest(payload: dict[str, Any]) -> str:
         "generation": payload["generation"],
         **{field: payload[field] for field in PATH_FIELDS},
     }
-    for field in ("actor_head", "python_executable", "uv_executable", "activation_scope"):
+    for field in ("actor_head", "python_executable", "uv_executable", "activation_scope", "attended_capacity_window"):
         if field in payload:
             identity[field] = payload[field]
     return _manifest_digest(identity)
@@ -654,6 +802,7 @@ def build_manifest(
     python_executable: Path | None = None,
     uv_executable: Path | None = None,
     activation_scope: str | None = None,
+    attended_capacity_window: str | None = None,
 ) -> dict[str, Any]:
     if not identity or identity.strip() != identity:
         raise RuntimeManifestError("identity is required")
@@ -685,6 +834,11 @@ def build_manifest(
     if activation_scope is not None:
         payload["activation_scope"] = activation_scope
         activation_service_labels(payload)
+    if attended_capacity_window is not None:
+        _attended_window_fields(attended_capacity_window)
+        if activation_scope is not None or actor_head is None:
+            raise RuntimeManifestError("attended capacity requires a sealed full actor")
+        payload["attended_capacity_window"] = attended_capacity_window
     if actor_head is not None:
         if SHA1_PATTERN.fullmatch(actor_head) is None:
             raise RuntimeManifestError("actor head must be exact git sha")
@@ -741,6 +895,10 @@ def load_manifest(
     if expected_digest is not None and digest != expected_digest:
         raise RuntimeManifestError("runtime manifest expected digest mismatch")
     payload["manifest_digest"] = digest
+    if "attended_capacity_window" in payload:
+        _attended_window_fields(payload["attended_capacity_window"])
+        if "activation_scope" in payload or "actor_head" not in payload:
+            raise RuntimeManifestError("attended capacity requires a sealed full actor")
     for field in PATH_FIELDS:
         if _canonical_directory(Path(str(payload.get(field, ""))), field) != payload[field]:
             raise RuntimeManifestError(f"{field} identity mismatch")
@@ -1162,7 +1320,10 @@ def validate_runtime_tick(
         )
     except pantheon_runtime_activation.RuntimeActivationError as error:
         raise RuntimeManifestError(str(error)) from error
-    return {"status": "PASS", **receipt_for_label(manifest, service_label)}
+    receipt = {"status": "PASS", **receipt_for_label(manifest, service_label)}
+    if service_label == SERVICE_LABELS[0] and "attended_capacity_window" in manifest:
+        receipt["attended_capacity_window"] = manifest["attended_capacity_window"]
+    return receipt
 
 
 def _read_private_json(path: Path, message: str) -> dict[str, Any]:
@@ -1340,6 +1501,7 @@ def parse_args() -> argparse.Namespace:
     create.add_argument("--python-executable", type=Path, required=True)
     create.add_argument("--uv-executable", type=Path)
     create.add_argument("--activation-scope", choices=[PUBLISHER_GUARD_SCOPE])
+    create.add_argument("--attended-capacity-window")
     create.add_argument("--output", type=Path, required=True)
     field = subparsers.add_parser("field")
     field.add_argument("--manifest", type=Path, required=True)
@@ -1544,6 +1706,9 @@ def main() -> int:
 
         def load_and_validate_runtime() -> dict[str, Any]:
             manifest = load_manifest(args.manifest, args.expected_digest)
+            if ("attended_capacity_window" in manifest
+                    and os.environ.get("PANTHEON_FORMAL_RUNTIME") != "1"):
+                raise RuntimeManifestError("attended capacity requires formal service validation")
             if state_root != Path(manifest["publisher_state_root"]):
                 raise RuntimeManifestError("runtime work lease state root mismatch")
             validate_runtime_tick(
@@ -1574,6 +1739,9 @@ def main() -> int:
             validate_execution_python_identity(manifest, command)
 
         def activation_only_result(manifest: dict[str, Any]) -> int:
+            if "attended_capacity_window" in manifest:
+                validate_attended_capacity_window(manifest["attended_capacity_window"],
+                    Path(manifest["queue_root"]), state_root)
             print(
                 json.dumps(
                     {
@@ -1588,7 +1756,11 @@ def main() -> int:
             )
             return 0
 
-        def exec_with_shared_lease(lease_fd: int) -> int:
+        def exec_with_shared_lease(lease_fd: int, manifest: dict[str, Any]) -> int:
+            # Wrapper 等 barrier 期間也可能到期。最後入場前再驗一次。
+            if "attended_capacity_window" in manifest:
+                validate_attended_capacity_window(manifest["attended_capacity_window"],
+                    Path(manifest["queue_root"]), state_root)
             previous_fd = os.environ.get("PANTHEON_RUNTIME_WORK_LEASE_FD")
             os.environ["PANTHEON_RUNTIME_WORK_LEASE_FD"] = str(lease_fd)
             try:
@@ -1602,6 +1774,14 @@ def main() -> int:
             return 70
 
         try:
+            def park_attended_guard(manifest: dict[str, Any]) -> bool:
+                if (args.service_label != SERVICE_LABELS[-1]
+                        or "attended_capacity_window" not in manifest):
+                    return False
+                validate_attended_capacity_window(manifest["attended_capacity_window"],
+                    Path(manifest["queue_root"]), state_root)
+                return True
+
             capacity_guard_ready = False
             try:
                 with runtime_work_lease(state_root) as lease_fd:
@@ -1617,9 +1797,11 @@ def main() -> int:
                             raise RuntimeManifestError(
                                 "capacity guard wrapper inherited a nested work lease"
                             )
+                        if park_attended_guard(manifest):
+                            return 0
                         capacity_guard_ready = True
                     else:
-                        return exec_with_shared_lease(lease_fd)
+                        return exec_with_shared_lease(lease_fd, manifest)
                 if capacity_guard_ready:
                     # Guard payload 自行切換 shared sampling 與 exclusive mutation。
                     os.execv(command[0], command)
@@ -1657,9 +1839,11 @@ def main() -> int:
                                 args.service_label
                                 == "com.pantheon.content-capacity-guard"
                             ):
+                                if park_attended_guard(manifest):
+                                    return 0
                                 capacity_guard_ready = True
                             else:
-                                return exec_with_shared_lease(lease_fd)
+                                return exec_with_shared_lease(lease_fd, manifest)
                         if capacity_guard_ready:
                             os.execv(command[0], command)
                             return 70
@@ -1688,6 +1872,7 @@ def main() -> int:
                 python_executable=args.python_executable,
                 uv_executable=args.uv_executable,
                 activation_scope=getattr(args, "activation_scope", None),
+                attended_capacity_window=args.attended_capacity_window,
             )
             write_manifest(args.output, manifest)
             print(json.dumps(manifest, sort_keys=True))

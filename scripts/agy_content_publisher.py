@@ -3410,13 +3410,15 @@ def _recoverable_publish(phase: str, count_key: str) -> Callable[[Callable[..., 
             **kwargs: Any,
         ) -> dict[str, Any]:
             continuous_day = kwargs.pop("continuous_day", None)
-            _validate_formal_runtime(repo_root, queue_root, state_root)
+            runtime = _validate_formal_runtime(repo_root, queue_root, state_root)
             git = kwargs.get("git", run_git)
             state_root.mkdir(parents=True, exist_ok=True)
             journal = MutationJournal(repo_root, git)
             with journal.state_scope(state_root) as admitted:
                 if not admitted:
                     return {"schema_version": SCHEMA_VERSION, "status": "busy", count_key: 0}
+                if os.environ.get("PANTHEON_FORMAL_RUNTIME") == "1" and (window := runtime.get("attended_capacity_window")):
+                    formal_runtime.validate_attended_capacity_window(window, queue_root, state_root)
                 control_path = _unresolved_push_path(state_root)
                 if control_path.is_file():
                     control = _read_json(control_path)

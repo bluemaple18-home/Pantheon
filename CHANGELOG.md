@@ -2,6 +2,15 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1525] - 2026-12-01
+
+- Release tag：`v0.3.1525`
+- 公開文章總數：1127
+- 發布範圍：沿原發文流程，對既有容量停點啟用一次有時限的復機窗口。
+- 驗證：固定候選的隔離正負案例、controller 與 reader 原有回歸。
+- 證據：`.work/continuous-recovery-20261123/capacity-postboot-repair-20261130/native-admission/controlled-switch/capacity-window-validation/RESULT.md`。
+
+
 ## [0.3.1524] - 2026-12-01
 
 - Release tag：`v0.3.1524`
