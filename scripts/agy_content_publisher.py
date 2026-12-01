@@ -6916,4 +6916,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except formal_runtime.RuntimeWorkBusy:
+        # 與原生 wrapper 的停線退出碼一致；其餘錯誤維持失敗。
+        raise SystemExit(os.EX_TEMPFAIL)

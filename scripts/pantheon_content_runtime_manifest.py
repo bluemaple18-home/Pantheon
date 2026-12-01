@@ -42,7 +42,7 @@ GENERATION_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 PUBLISHER_EXACT_RUN_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 SHUTDOWN_READINESS_PERMIT_NAME = ".runtime-shutdown-readiness-permit.json"
 POSTBOOT_CAPACITY_INCIDENT = "capacity-e6c3fc8f048ccfd65d62"
-FAILED_RESUME_CAPACITY_INCIDENT = "capacity-63cb2d845a6202b62d4e"
+FAILED_RESUME_CAPACITY_INCIDENT = "capacity-9cda989bd741e1446ef5"
 
 
 class RuntimeManifestError(ValueError):

@@ -9037,3 +9037,83 @@ def test_continuous_single_source_reaches_translation_queue(tmp_path_factory, mo
     briefs = [publisher._read_json(Path(item["run_dir"]) / "brief.json") for item in translations]
     assert {brief["articles"][0]["locale"] for brief in briefs} == {"en", "ja", "ko"}
     assert loaded and all(repo == root for repo, _ in loaded)
+
+
+@pytest.mark.parametrize(
+    ("scenario", "expected_exit", "expected_error"),
+    [("outer_stop", os.EX_TEMPFAIL, None), ("nested_stop", os.EX_TEMPFAIL, None),
+     ("manifest_error", 1, "RuntimeManifestError"),
+     ("unknown_push", 1, "PublishBlocked"), ("unexpected_error", 1, "RuntimeError")],
+)
+def test_cli_preserves_capacity_stop_exit_contract(
+    tmp_path: Path, scenario: str, expected_exit: int, expected_error: str | None,
+) -> None:
+    """跑真 main／nested lease／CLI 邊界；僅替換外部前置工作。"""
+    source_root = Path(publisher.__file__).resolve().parents[1]
+    child = r'''
+import ast, os, sys
+from contextlib import contextmanager
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from scripts import agy_content_publisher as p
+base=Path(sys.argv[2]); scenario=sys.argv[3]
+repo,queue,state=(base/name for name in ('repo','queue','state'))
+for path in (repo,queue,state): path.mkdir()
+for key in list(os.environ):
+    if key.startswith('PANTHEON_'): del os.environ[key]
+os.environ.update(PANTHEON_FORMAL_RUNTIME='1',
+    PANTHEON_RUNTIME_QUEUE_ROOT=str(queue),
+    PANTHEON_RUNTIME_PUBLISHER_STATE_ROOT=str(state),
+    PANTHEON_RUNTIME_SERVICE_LABEL='com.pantheon.agy-content-publisher')
+p.capacity_guard._write_state(queue/'capacity-guard-state.json',
+    {'status':'STOPPING' if scenario=='outer_stop' else 'PASS'})
+sys.argv=['publisher','--repo-root',str(repo),'--queue-root',str(queue),
+    '--state-root',str(state),'--continuous-tick','--include-rewrites',
+    '--max-runs','1','--push']
+args=p.parse_args()
+for key in ('repo_root','queue_root','state_root'):
+    setattr(args,'expected_'+key,getattr(args,key))
+args.expected_runtime_sha='f'*40; args.expected_runtime_digest='f'*64
+args.expected_push_mode='fixture'
+p.parse_args=lambda:args
+p._validate_formal_runtime=lambda *a,**kw:{'status':'fixture'}
+p.deployment_preflight=lambda *a,**kw:{}
+p._trim_configured_launchd_logs=lambda:None
+@contextmanager
+def transaction(*a,**kw):
+    try: yield repo
+    finally: (base/'transaction-unwound').write_text('yes')
+p._isolated_transaction_worktree=transaction
+p._continuous_daily_usage=lambda *a,**kw:(0,None)
+def select(*a,**kw):
+    if scenario=='manifest_error': raise p.formal_runtime.RuntimeManifestError('identity drift')
+    if scenario=='unknown_push': raise p.PublishBlocked('push outcome unknown')
+    if scenario=='unexpected_error': raise RuntimeError('unexpected failure')
+    p.capacity_guard._write_state(queue/'capacity-guard-state.json',{'status':'STOPPING'})
+    return ('rewrite','rewrite','isolated-cli-stop')
+p._select_continuous_run=select
+def forbidden(*a,**kw): raise AssertionError('external command forbidden')
+p.subprocess.run=forbidden; p.subprocess.Popen=forbidden
+# 使用真正的 CLI 區塊與 main；不複寫產品的例外處理。
+source=Path(p.__file__); entry=ast.parse(source.read_text()).body[-1]
+assert isinstance(entry,ast.If)
+exec(compile(ast.Module(body=[entry],type_ignores=[]),str(source),'exec'),
+     dict(vars(p),__name__='__main__'))
+'''
+    environment = {key: value for key, value in os.environ.items()
+                   if not key.startswith(("PANTHEON_", "GIT_"))}
+    environment["PYTHONDONTWRITEBYTECODE"] = "1"
+    result = subprocess.run(
+        [sys.executable, "-B", "-c", child, str(source_root), str(tmp_path), scenario],
+        cwd=source_root, env=environment, capture_output=True, text=True, timeout=20,
+    )
+    assert result.returncode == expected_exit, result.stderr
+    assert "external command forbidden" not in result.stderr
+    assert (tmp_path / "transaction-unwound").exists() is (scenario != "outer_stop")
+    if expected_error is None:
+        assert "Traceback" not in result.stderr
+        assert json.loads((tmp_path / "queue/capacity-guard-state.json").read_text())["status"] == "STOPPING"
+    else:
+        assert expected_error in result.stderr
+    with (tmp_path / "state/runtime-work.lock").open("rb") as lease:
+        fcntl.flock(lease.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)

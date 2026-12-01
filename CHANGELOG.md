@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1523] - 2026-12-01
+
+- Release tag：`v0.3.1523`
+- 公開文章總數：1127
+- 發布範圍：publisher CLI 將 RuntimeWorkBusy 對齊 EX_TEMPFAIL；沿原生交接結清9c事故，保留歷史與所有權威檢查。
+- 驗證：固定候選原雙 Reviewer 重驗、CLI 停線與真錯誤回歸；原生交易收據另行保存。未修未來自動復機跨run計時缺陷。
+- 證據：`.work/continuous-recovery-20261123/capacity-postboot-repair-20261130/native-admission/controlled-switch/BOUNDED-SCOPE.md`。
+
 ## [0.3.1522] - 2026-12-01
 
 - Release tag：`v0.3.1522`
