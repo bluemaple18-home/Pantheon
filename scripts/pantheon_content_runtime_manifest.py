@@ -80,7 +80,11 @@ def _sync_attended_capacity_recovery(
     processes = proof.get("process_boundary") if isinstance(proof, dict) else None
     observation = processes.get("observation") if isinstance(processes, dict) else None
     plists = incident.get("plists")
-    current_handoff = incident.get("incident_id") == FAILED_RESUME_CAPACITY_INCIDENT
+    terminal_window = incident.get("incident_id") == ATTENDED_CAPACITY_INCIDENT
+    current_handoff = terminal_window or incident.get("incident_id") == FAILED_RESUME_CAPACITY_INCIDENT
+    expected_result = "ATTENDED_FAILED_RESUME_HANDOFF" if current_handoff else "ATTENDED_POSTBOOT_RECONCILED"
+    if terminal_window:
+        expected_result = "ATTENDED_D648_TERMINAL_HANDOFF"
     if current_handoff:
         # 沿用原 helper 的同事故權威與換版 proof；不另設放行開關。
         try:
@@ -98,8 +102,7 @@ def _sync_attended_capacity_recovery(
         incident.get("status") == "RECOVERED"
         and (incident.get("incident_id") == POSTBOOT_CAPACITY_INCIDENT or current_handoff)
         and incident.get("automatic_recovery_authorized") is False
-        and incident.get("recovery_result") == (
-            "ATTENDED_FAILED_RESUME_HANDOFF" if current_handoff else "ATTENDED_POSTBOOT_RECONCILED")
+        and incident.get("recovery_result") == expected_result
         and isinstance(proof, dict)
         and proof.get("status") == "VERIFIED"
         and isinstance(proof.get("before"), dict)
@@ -162,6 +165,7 @@ def _sync_attended_capacity_recovery(
 
 
 ATTENDED_CAPACITY_INCIDENT = "capacity-d648a1fae8121bce88a8"
+D648_TARGET_NAME = "d648-ordinary-manifest.json"
 
 
 def _attended_window_fields(window: str) -> tuple[int, int, str, int, int]:
@@ -343,8 +347,19 @@ def _assert_capacity_stop_not_pending() -> None:
         if status == "PASS" and isinstance(incident, dict) and (
             incident.get("recovery_result") in {"ATTENDED_POSTBOOT_RECONCILED", "ATTENDED_FAILED_RESUME_HANDOFF"}
             or "attended_recovery" in incident
-            or incident.get("incident_id") in {POSTBOOT_CAPACITY_INCIDENT, FAILED_RESUME_CAPACITY_INCIDENT}
+            or incident.get("incident_id") in {
+                POSTBOOT_CAPACITY_INCIDENT, FAILED_RESUME_CAPACITY_INCIDENT, ATTENDED_CAPACITY_INCIDENT}
         ):
+            if incident.get("incident_id") == ATTENDED_CAPACITY_INCIDENT:
+                try:
+                    plan = incident["attended_recovery"]["handoff"]["plan"]
+                    bound = (plan["manifest"]["path"], plan["manifest_digest"], plan["state_root"])
+                except (KeyError, TypeError) as error:
+                    raise RuntimeWorkBusy("terminal handoff proof is incomplete") from error
+                if bound != (os.environ.get("PANTHEON_RUNTIME_MANIFEST"),
+                             os.environ.get("PANTHEON_RUNTIME_MANIFEST_DIGEST"),
+                             os.environ.get("PANTHEON_RUNTIME_PUBLISHER_STATE_ROOT")):
+                    raise RuntimeWorkBusy("terminal handoff belongs to another installed manifest")
             _sync_attended_capacity_recovery(state_path, descriptor, held, incident)
     except RuntimeWorkBusy:
         raise
@@ -1775,9 +1790,16 @@ def main() -> int:
 
         try:
             def park_attended_guard(manifest: dict[str, Any]) -> bool:
-                if (args.service_label != SERVICE_LABELS[-1]
-                        or "attended_capacity_window" not in manifest):
+                if args.service_label != SERVICE_LABELS[-1]:
                     return False
+                if "attended_capacity_window" not in manifest:
+                    if args.manifest.name != D648_TARGET_NAME:
+                        return False
+                    from scripts import pantheon_capacity_stop_handoff as handoff
+                    try:
+                        return handoff.terminal_guard_pending(args.manifest, manifest)
+                    except (OSError, ValueError, RuntimeError, KeyError, TypeError) as error:
+                        raise RuntimeWorkBusy("terminal guard handoff readback incomplete") from error
                 validate_attended_capacity_window(manifest["attended_capacity_window"],
                     Path(manifest["queue_root"]), state_root)
                 return True

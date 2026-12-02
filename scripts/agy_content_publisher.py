@@ -798,6 +798,7 @@ def formal_capability_preflight(
                     run_tests=False,
                     release_gate=False,
                     git=dry_run_git,
+                    max_runs=1,
                     exact_run_ids=selected,
                     seed_translations=False,
                 )

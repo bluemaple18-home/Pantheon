@@ -10,6 +10,7 @@ import errno
 import os
 from pathlib import Path
 import stat
+import sys
 from typing import Any, Callable
 
 
@@ -369,7 +370,13 @@ class TrustedSandboxDirectoryAuthority:
         finally:
             os.close(fd)
 
-    def remove_tree(self, relative: os.PathLike[str] | str) -> None:
+    def remove_tree(self, relative: os.PathLike[str] | str, *, expected=None,
+                    verify=None, verify_member=None, removal=None) -> None:
+        """選用封定契約時，實際開啟的每個 fd 都先驗證；舊 caller 維持原語意。"""
+        if expected is None and any(x is not None for x in (verify, verify_member, removal)):
+            raise FilesystemAuthorityError("sealed removal requires expected identity")
+        if expected is not None and (verify is None or verify_member is None or removal is None):
+            raise FilesystemAuthorityError("sealed removal requires complete verification")
         parts = self._relative_parts(relative)
         parent_fd = self._open_parent_fd(parts[:-1])
         leaf = parts[-1]
@@ -377,12 +384,36 @@ class TrustedSandboxDirectoryAuthority:
             try:
                 target_fd = self._open_directory_at(parent_fd, leaf)
             except FileNotFoundError:
+                if expected is not None:
+                    raise FilesystemAuthorityError("sealed root missing")
                 return
             try:
-                self._remove_directory_contents(target_fd)
+                if expected is not None:
+                    value = os.fstat(target_fd)
+                    identity = DirectoryIdentity.from_stat(value)
+                    if identity != expected or verify(target_fd) is not True:
+                        raise FilesystemAuthorityError("sealed root identity/content drift")
+                if expected is None:
+                    self._remove_directory_contents(target_fd)
+                else:
+                    self._remove_directory_contents(target_fd, verify_member=verify_member, removal=removal)
+                if expected is not None:
+                    self._sealed_name(parent_fd, leaf, target_fd)
+                    if verify_member("", target_fd) is not True:
+                        raise FilesystemAuthorityError("sealed root drift before rmdir")
+                    removal("INTENT", "", target_fd)
+                    self._sealed_name(parent_fd, leaf, target_fd)
+                os.rmdir(leaf, dir_fd=parent_fd)
+                if expected is not None:
+                    os.fsync(parent_fd)
+                    try:
+                        os.stat(leaf, dir_fd=parent_fd, follow_symlinks=False)
+                    except FileNotFoundError:
+                        removal("READBACK", "", target_fd)
+                    else:
+                        raise FilesystemAuthorityError("sealed root reappeared")
             finally:
                 os.close(target_fd)
-            os.rmdir(leaf, dir_fd=parent_fd)
         except OSError as error:
             raise FilesystemAuthorityError(
                 "sandbox relative tree cannot be removed"
@@ -431,8 +462,19 @@ class TrustedSandboxDirectoryAuthority:
             os.close(parent_fd)
             raise
 
-    def _remove_directory_contents(self, directory_fd: int) -> None:
-        for name in os.listdir(directory_fd):
+    @staticmethod
+    def _sealed_name(parent_fd, name, fd):
+        before = os.fstat(fd)
+        current = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+        if (before.st_dev, before.st_ino, before.st_mode) != (current.st_dev, current.st_ino, current.st_mode):
+            raise FilesystemAuthorityError("sealed child replaced at actual operand")
+
+    def _remove_directory_contents(self, directory_fd: int, *, prefix="",
+                                   verify_member=None, removal=None) -> None:
+        names = os.listdir(directory_fd)
+        if verify_member is not None:
+            names.sort(key=os.fsencode)
+        for name in names:
             try:
                 entry_stat = os.stat(
                     name,
@@ -446,12 +488,58 @@ class TrustedSandboxDirectoryAuthority:
             if stat.S_ISDIR(entry_stat.st_mode):
                 child_fd = self._open_directory_at(directory_fd, name)
                 try:
-                    self._remove_directory_contents(child_fd)
+                    relative = f"{prefix}/{name}" if prefix else name
+                    if verify_member is not None:
+                        self._sealed_name(directory_fd, name, child_fd)
+                        if verify_member(relative, child_fd) is not True:
+                            raise FilesystemAuthorityError("sealed directory identity/content drift")
+                    if verify_member is None:
+                        self._remove_directory_contents(child_fd)
+                    else:
+                        self._remove_directory_contents(child_fd, prefix=relative,
+                                                        verify_member=verify_member, removal=removal)
+                    if verify_member is not None:
+                        self._sealed_name(directory_fd, name, child_fd)
+                        if verify_member(relative, child_fd) is not True:
+                            raise FilesystemAuthorityError("sealed directory drift before rmdir")
+                        removal("INTENT", relative, child_fd)
+                        self._sealed_name(directory_fd, name, child_fd)
+                    os.rmdir(name, dir_fd=directory_fd)
+                    if removal is not None:
+                        os.fsync(directory_fd)
+                        removal("READBACK", relative, child_fd)
                 finally:
                     os.close(child_fd)
-                os.rmdir(name, dir_fd=directory_fd)
             else:
-                os.unlink(name, dir_fd=directory_fd)
+                if verify_member is None:
+                    os.unlink(name, dir_fd=directory_fd)
+                    continue
+                relative = f"{prefix}/{name}" if prefix else name
+                flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+                if stat.S_ISLNK(entry_stat.st_mode):
+                    if sys.platform != "darwin":
+                        raise FilesystemAuthorityError("sealed symlink fd unsupported")
+                    # O_SYMLINK 本身開 link inode；與 O_NOFOLLOW 並用會回 ELOOP。
+                    flags = os.O_RDONLY | os.O_NONBLOCK | 0x00200000
+                elif not stat.S_ISREG(entry_stat.st_mode):
+                    raise FilesystemAuthorityError("sealed special entry forbidden")
+                fd = os.open(name, flags, dir_fd=directory_fd)
+                try:
+                    self._sealed_name(directory_fd, name, fd)
+                    if verify_member(relative, fd) is not True:
+                        raise FilesystemAuthorityError("sealed leaf identity/content drift")
+                    removal("INTENT", relative, fd)
+                    self._sealed_name(directory_fd, name, fd)
+                    os.unlink(name, dir_fd=directory_fd)
+                    os.fsync(directory_fd)
+                    try:
+                        os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+                    except FileNotFoundError:
+                        removal("READBACK", relative, fd)
+                    else:
+                        raise FilesystemAuthorityError("sealed leaf reappeared")
+                finally:
+                    os.close(fd)
 
     @staticmethod
     def _relative_parts(relative: os.PathLike[str] | str) -> tuple[str, ...]:

@@ -303,6 +303,300 @@ def maintenance_binding(binding_path: Path) -> tuple[dict, dict, str]:
     return binding, manifest, token
 
 
+RETIRED_MAINTENANCE_KIND = 'retired-actor-preservation'
+RETIRED_MAINTENANCE_CODE = (
+    'scripts/pantheon_content_runtime_promotion.py',
+    'scripts/pantheon_runtime_fs_authority.py',
+    'scripts/pantheon_runtime_activation.py',
+)
+RETIRED_MAINTENANCE_CALLERS = (
+    'legacy-apply', 'legacy-rollback', 'legacy-finalize', 'publisher-guard',
+    'restart-retry', 'queued-dispatch', 'other-runtime', 'other-operator',
+)
+
+
+def _retired_file_stamp(path):
+    s = path.lstat()
+    return (s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid, s.st_nlink,
+            s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+
+
+def retired_historical_coverage(binding, observed_head):
+    """只承接原生 Owner 具名 6dad 歷史缺口；不替代當前依賴／窗口權威。"""
+    scope = binding.get('historical_coverage')
+    if scope is None:
+        return None
+    subject = {'root': '/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/actors/article-sidecar-6dadfd72eead-20261124',
+               'head': '8e77acf077c15b2d806d868d74becf3818457eab', 'inode': 295014599}
+    call = 'call_3e4ca25b93f14b0f95dd7ad16055dfa6'
+    _require(scope.get('exception') == '6dad-historical-coverage' and scope.get('subject') == subject
+             and scope.get('native_call') == call, 'historical exception is only the named 6dad subject')
+    fixture = binding['purpose'] == 'fixture'
+    allowed = {'exception', 'subject', 'native_call', 'owner_approval', 'frontier'} | ({'fixture_head'} if fixture else set())
+    _require(set(scope) == allowed, 'historical exception scope fields mismatch')
+    if fixture:
+        _require(Path(binding['root']).is_relative_to(Path(binding['fixture_root']))
+                 and observed_head == scope['fixture_head'], 'historical fixture HEAD/root drift')
+        evidence_root = Path(binding['fixture_root'])
+    else:
+        _require(binding['root'] == subject['root'] and observed_head == subject['head']
+                 and binding['root_identity']['inode'] == subject['inode'], 'historical exact root/HEAD/inode mismatch')
+        evidence_root = Path(binding['source_root']).parents[3]
+    stamps = {}
+    def read(descriptor):
+        path = Path(descriptor['path'])
+        if not path.is_absolute():
+            path = evidence_root / path
+        _require(path.is_relative_to(evidence_root) and path.resolve(strict=True) == path,
+                 'historical evidence canonical root mismatch')
+        stamp = _retired_file_stamp(path); raw = _exact_bytes(path)
+        _require(_digest(raw) == descriptor['sha256'] and _retired_file_stamp(path) == stamp,
+                 'historical evidence drift')
+        stamps[str(path)] = stamp
+        return raw
+    owner_raw = read(scope['owner_approval'])
+    frontier_raw = read(scope['frontier'])
+    if fixture:
+        owner = json.loads(owner_raw)
+        _require(owner == {'native_call': call, 'subject': subject}, 'historical fixture approval mismatch')
+    else:
+        _require(scope['owner_approval']['sha256'] == 'b68eef9af15b5b938207d731194b33d35aefe64358488f66ddeeaf80d281f15d'
+                 and scope['frontier']['sha256'] == '2083872dc9a38634c8d09d9f7527f7fb8fcb60c80286f3a7b2c677484bfcfb9b',
+                 'historical native approval/frontier pin mismatch')
+    frontier = json.loads(frontier_raw); rows = frontier.get('records', [])
+    _require(frontier.get('candidate') == Path(subject['root']).name and len(rows) == 20
+             and len({r['path'] for r in rows}) == 20, 'historical named frontier incomplete')
+    for row in rows:
+        raw = read(row)
+        _require(row.get('candidate_path_reference') is False and row.get('unchanged_from_named_frontier') is True
+                 and os.fsencode(Path(subject['root']).name) not in raw and os.fsencode(binding['root']) not in raw,
+                 'historical known consumer retains candidate')
+    binding['_checked_historical'] = stamps
+    return {'historical_coverage': 'OWNER_ACCEPTED_GAP', 'subject': subject,
+            'native_call': call, 'frontier': scope['frontier'],
+            'unknown_old_recovery': 'MANUAL_RESTORE_AND_OWNER_DECISION',
+            'known_frontier_records': 20, 'historical_dependencies_proven_zero': False}
+
+
+def retired_operator_identity(pid: int | None = None) -> dict:
+    """沿原 libproc birth 身分，不以 uid 或 PID 單獨認定 operator。"""
+    pid = os.getpid() if pid is None else pid
+    _require(type(pid) is int and pid > 1, 'maintenance operator PID invalid')
+    value = ProcessBirth()
+    library = ctypes.CDLL('/usr/lib/libproc.dylib', use_errno=True)
+    library.proc_pidinfo.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_int]
+    count = library.proc_pidinfo(pid, 3, 0, ctypes.byref(value), ctypes.sizeof(value))
+    _require(count == ctypes.sizeof(value) and value.pid == pid and value.uid == os.getuid(),
+             'maintenance operator process/owner UNKNOWN')
+    record = {'processes': {}, 'resample_required': False}
+    birth = _process_birth_identity(pid, {'ppid': value.ppid, 'pgid': value.pgid}, record)
+    _require(birth is not None and not record['resample_required'], 'maintenance operator birth UNKNOWN')
+    return {'pid': pid, 'uid': os.getuid(), 'birth': birth}
+
+
+def retired_maintenance_binding(binding_path: Path, expected_digest: str, *, recovering=False):
+    """新操作的唯讀接點；不接受舊 rollback binding，也不改普通服務准入。
+
+    expected_digest 是原生 Owner go／Mainline 交付的固定 binding 身分；fixture
+    的 go 只能用於隔離合成根。原生批准的真實性仍由值守 operator 的交付負責。
+    """
+    binding_stamp = _retired_file_stamp(binding_path)
+    raw = _exact_bytes(binding_path)
+    _require(re.fullmatch(r'[0-9a-f]{64}', expected_digest or '') is not None
+             and _digest(raw) == expected_digest, 'maintenance binding digest mismatch')
+    b = json.loads(raw)
+    _require(b.get('kind') == RETIRED_MAINTENANCE_KIND and b.get('schema_version') == 1,
+             'maintenance kind mismatch')
+    _require(stat.S_IMODE(binding_path.stat().st_mode) == 0o600, 'maintenance binding not private')
+    purpose = b.get('purpose')
+    _require(purpose in ('fixture', 'production'), 'maintenance purpose invalid')
+    source = Path(__file__).resolve().parents[1]
+    _require(b['source_root'] == str(source) and _head(source) == b['source_head'],
+             'maintenance source HEAD/root drift')
+    _require(set(b['source_files']) == set(RETIRED_MAINTENANCE_CODE), 'maintenance code set mismatch')
+    code_stamps = {}
+    for name, digest in b['source_files'].items():
+        code_stamps[name] = _retired_file_stamp(source / name)
+        _require(_digest(_exact_bytes(source / name)) == digest
+                 and _retired_file_stamp(source / name) == code_stamps[name], f'maintenance code drift: {name}')
+    approval_stamp = _retired_file_stamp(Path(b['approval']['path']))
+    approval_raw = _exact_bytes(Path(b['approval']['path']))
+    _require(_digest(approval_raw) == b['approval']['sha256'], 'maintenance Owner go changed')
+    go = json.loads(approval_raw)
+    _require(go.get('kind') == RETIRED_MAINTENANCE_KIND and go.get('purpose') == purpose
+             and go.get('authorization_status') == 'AUTHORIZED' and go.get('revoked') is False,
+             'maintenance Owner go scope/revoked mismatch')
+    expected = {key: value for key, value in b.items() if key not in ('schema_version', 'kind', 'purpose', 'approval')}
+    _require(all(go.get(key) == value for key, value in expected.items()), 'maintenance Owner go binding mismatch')
+    _require(go.get('operations') == ['preserve-retired-actor', 'recover-retired-actor'],
+             'maintenance operation scope mismatch')
+    import time
+    window = b['window']
+    now = time.time()
+    _require(isinstance(window.get('nonce'), str) and len(window['nonce']) >= 16
+             and all(type(window.get(k)) in (int, float) for k in ('start', 'expires'))
+             and window['start'] <= now < window['expires']
+             and 0 < window['expires'] - window['start'] <= 600, 'maintenance window expired/invalid')
+    _require(go.get('dispatch_closed') == {name: 'NOT_AUTHORIZED_DURING_WINDOW'
+                                         for name in RETIRED_MAINTENANCE_CALLERS},
+             'maintenance parallel legal caller not closed')
+    _require(go.get('pending_requests') == [] and go.get('other_operators') == []
+             and go.get('other_runtimes') == [], 'maintenance pending/parallel consumer')
+    _require(b['operator'] == retired_operator_identity(b['operator']['pid']), 'maintenance operator drift')
+    if purpose == 'production':
+        event = go.get('native_owner_event', {})
+        _require(go.get('origin') == 'native-owner-interaction'
+                 and all(isinstance(event.get(k), str) and event[k] for k in ('thread_id', 'event_id'))
+                 and re.fullmatch(r'[0-9a-f]{64}', event.get('owner_message_sha256', '')) is not None,
+                 'maintenance native Owner go missing')
+    else:
+        _require(go.get('origin') == 'fixture', 'fixture cannot authorize production')
+    mp = Path(b['manifest_path'])
+    _require(_digest(_exact_bytes(mp)) == b['manifest_sha256'], 'maintenance manifest changed')
+    manifest = formal_runtime.load_manifest(mp, b['manifest_digest'])
+    root = Path(b['root'])
+    parent = root.parent
+    parent_now = _file_identity(parent)
+    _require(parent.resolve(strict=True) == parent
+             and all(parent_now[k] == b['parent_identity'][k] for k in parent_now if k != 'nlink')
+             and (parent_now['nlink'] == b['parent_identity']['nlink'] or
+                  (recovering and not os.path.lexists(root)
+                   and parent_now['nlink'] == b['parent_identity']['nlink'] - 1)),
+             'maintenance canonical parent drift')
+    if not recovering or os.path.lexists(root):
+        _require(root.resolve(strict=True) == root and _file_identity(root) == b['root_identity'],
+                 'maintenance exact root identity drift')
+    actor = Path(manifest['actor_root'])
+    _require(root != actor and root not in actor.parents and actor not in root.parents,
+             'maintenance installed actor overlap')
+    for path in (Path(b['transaction_root']), Path(manifest['publisher_state_root'])):
+        _require(path.resolve(strict=True) == path and path.stat().st_uid == os.getuid(),
+                 'maintenance controller root invalid')
+        lock = path / '.publisher-guard-controller.lock'
+        _require(_file_identity(lock) == b['controller_locks'][str(lock)]
+                 and not lock.is_symlink(), 'maintenance controller lock changed/missing')
+    _require(stat.S_IMODE(Path(b['transaction_root']).stat().st_mode) == 0o700,
+             'maintenance transaction not private')
+    _require(b['lease'] == _file_identity(Path(manifest['publisher_state_root']) / 'runtime-work.lock'),
+             'maintenance lease changed/missing')
+    _require(set(b['installed']) == set(formal_runtime.SERVICE_LABELS), 'maintenance installed set incomplete')
+    for label, descriptor in b['installed'].items():
+        path = Path(descriptor['path'])
+        body = _exact_bytes(path)
+        _require(_digest(body) == descriptor['sha256'], 'maintenance installed plist drift')
+        plist = plistlib.loads(body)
+        _require(plist.get('Label') == label and plist.get('WorkingDirectory') == str(actor),
+                 'maintenance installed actor/label mismatch')
+    formal_runtime.aggregate_plist_preflight(manifest, [Path(x['path']) for x in b['installed'].values()],
+                                           expected_activation_mode='normal')
+    barrier = Path(manifest['publisher_state_root']) / f"four-lane-activation-{manifest['generation']}.barrier"
+    _require(b['barrier'] == str(barrier) and not os.path.lexists(barrier), 'maintenance barrier not fenced')
+    maintenance_control_identity(b['control'], purpose)
+    if purpose == 'fixture':
+        sandbox = Path(b['fixture_root'])
+        _require(sandbox.resolve(strict=True) == sandbox and manifest['identity'].startswith('synthetic-')
+                 and root.is_relative_to(sandbox)
+                 and all(Path(manifest[k]).is_relative_to(sandbox) for k in OWNED_ROOT_FIELDS)
+                 and Path(b['transaction_root']).is_relative_to(sandbox), 'fixture root cannot authorize production')
+    # 只作本次呼叫的唯讀 cache，原 go/binding bytes 不新增欄位。
+    _require(_retired_file_stamp(binding_path) == binding_stamp
+             and _retired_file_stamp(Path(b['approval']['path'])) == approval_stamp, 'maintenance authority changed while reading')
+    b['_checked_code'] = code_stamps
+    b['_checked_binding'] = (str(binding_path), expected_digest, binding_stamp)
+    b['_checked_approval'] = approval_stamp
+    return b, manifest, _digest(raw)
+
+
+def retired_maintenance_control(binding, manifest, fd, *, operand: Path):
+    """同原控制面＋當前 candidate cwd/fd 排空；不賦予新 operator 權限。"""
+    maintenance_control(binding, manifest, fd)
+    _require(binding['operator'] == retired_operator_identity(binding['operator']['pid']),
+             'maintenance operator identity changed')
+    if not os.path.lexists(operand):
+        return
+    result = subprocess.run(['/usr/sbin/lsof', '-nP', '-Fpcn', '+D', str(operand)],
+                            capture_output=True, text=True, timeout=10)
+    _require(result.returncode in (0, 1) and not result.stderr, 'maintenance cwd/fd observation UNKNOWN')
+    pids = {int(line[1:]) for line in result.stdout.splitlines() if line.startswith('p') and line[1:].isdigit()}
+    _require(pids <= {os.getpid(), binding['operator']['pid']}, 'maintenance other consumer cwd/fd active')
+
+
+def retired_maintenance_resources(binding, reference=None):
+    """沿原 guard 的 fresh RSS／swap 感測與限值；UNKNOWN 不等於零。"""
+    import resource
+    from scripts import pantheon_content_capacity_guard as guard
+    def run(argv):
+        command = list(argv)
+        if command[0] == 'launchctl':
+            command[0] = binding['control']['path']
+        elif command[0] == 'sysctl':
+            command[0] = '/usr/sbin/sysctl'
+        elif command[0] == 'ps':
+            command[0] = '/bin/ps'
+        else:
+            raise RuntimeActivationError('maintenance telemetry command outside original guard')
+        return subprocess.run(command, capture_output=True, text=True, timeout=5)
+    rss = guard._service_rss_bytes(runner=run)
+    swap = guard._swap_used_bytes(runner=run)
+    for name, sample in (('RSS', rss), ('swap', swap)):
+        _require(sample.get('available') is True and type(sample.get('value')) is int
+                 and sample['value'] >= 0 and sample.get('error') is None,
+                 f'maintenance {name} telemetry UNKNOWN')
+    _require(rss['value'] == 0, 'maintenance RSS indicates an active service')
+    own = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    _require(type(own) is int and own > 0, 'maintenance controller RSS UNKNOWN')
+    limits = {'rss_growth_bytes': guard.RECOVERY_RSS_GROWTH_LIMIT_BYTES,
+              'swap_growth_bytes': guard.RECOVERY_SWAP_GROWTH_LIMIT_BYTES}
+    if reference is not None:
+        _require(own - reference['controller_rss_bytes'] <= limits['rss_growth_bytes']
+                 and swap['value'] - reference['swap']['value'] <= limits['swap_growth_bytes'],
+                 'maintenance RSS/swap growth stop-loss')
+    return {'rss': rss, 'swap': swap, 'controller_rss_bytes': own,
+            'limits': limits, 'purpose': binding['purpose']}
+
+
+def retired_maintenance_checkpoint(path, digest, binding, manifest, fd, *, resources=None, telemetry_cache=None):
+    """每個 fd 副作用前核值守、撤銷與 lease；全量控制面另於各階段核。"""
+    if '_checked_binding' in binding:
+        checked_path, checked_digest, checked_stamp = binding['_checked_binding']
+        _require(str(path) == checked_path and digest == checked_digest and _retired_file_stamp(path) == checked_stamp,
+                 'maintenance binding changed during window')
+        _require(_retired_file_stamp(Path(binding['approval']['path'])) == binding['_checked_approval'],
+                 'maintenance Owner go revoked/changed during window')
+    else:
+        _require(_digest(_exact_bytes(path)) == digest, 'maintenance binding changed during window')
+        _require(_digest(_exact_bytes(Path(binding['approval']['path']))) == binding['approval']['sha256'],
+                 'maintenance Owner go revoked/changed during window')
+    source = Path(binding['source_root'])
+    for evidence, stamp in binding.get('_checked_historical', {}).items():
+        _require(_retired_file_stamp(Path(evidence)) == stamp, 'historical evidence changed during window')
+    for name, code_digest in binding['source_files'].items():
+        if '_checked_code' in binding:
+            actual = _retired_file_stamp(source / name)
+            _require(actual == binding['_checked_code'][name], 'maintenance code changed during window')
+        else:
+            _require(_digest(_exact_bytes(source / name)) == code_digest, 'maintenance code changed during window')
+    import time
+    _require(binding['window']['start'] <= time.time() < binding['window']['expires'], 'maintenance window expired')
+    identity = binding['operator']
+    record = {'processes': {str(identity['pid']): {'birth': identity['birth']}}, 'resample_required': False}
+    _require(_process_birth_identity(identity['pid'], {}, record) == identity['birth']
+             and not record['resample_required'], 'maintenance operator left/reused')
+    maintenance_lease(binding, manifest, fd)
+    import resource
+    if resources is not None:
+        _require(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - resources['controller_rss_bytes']
+                 <= resources['limits']['rss_growth_bytes'], 'maintenance controller RSS growth stop-loss')
+    now = time.monotonic()
+    if telemetry_cache is None or now - telemetry_cache.get('at', -float('inf')) >= 1:
+        sample = retired_maintenance_resources(binding, resources)
+        sample['sampled_monotonic'] = now
+        if telemetry_cache is not None:
+            telemetry_cache.update(at=now, sample=sample)
+        return sample
+    return telemetry_cache['sample']
+
+
 def maintenance_control_identity(control: dict, purpose: str) -> None:
     """系統 controller 僅允許 canonical /bin/launchctl、root owner；evidence owner 不變。"""
     path = Path(control['path'])
@@ -750,17 +1044,25 @@ def file_identity_matches(
         return False
 
 
-def _write_private_json(path: Path, payload: Mapping[str, Any]) -> None:
+def _write_private_json(path: Path, payload: Mapping[str, Any], *, checkpoint=None) -> None:
     """file fsync → replace → parent fsync → exact readback。"""
     if not path.is_absolute():
         raise RuntimeActivationError("action receipt path must be absolute")
-    path.parent.mkdir(parents=True, exist_ok=True)
+    check = checkpoint or (lambda: None)
+    check()
+    if checkpoint is None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    else:
+        _require(path.parent.is_dir(), 'maintenance receipt parent missing')
+    check()
     descriptor, temporary_name = tempfile.mkstemp(
         dir=path.parent,
         prefix=f".{path.name}.",
     )
     temporary = Path(temporary_name)
+    temporary_identity = os.fstat(descriptor)
     try:
+        check()
         os.fchmod(descriptor, 0o600)
         encoded = (
             json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
@@ -768,15 +1070,21 @@ def _write_private_json(path: Path, payload: Mapping[str, Any]) -> None:
         ).encode("utf-8")
         offset = 0
         while offset < len(encoded):
+            check()
             written = os.write(descriptor, encoded[offset:])
             if written <= 0:
                 raise OSError("action receipt write made no progress")
             offset += written
-        os.fsync(descriptor)
+        check(); os.fsync(descriptor)
         os.close(descriptor)
         descriptor = -1
+        check()
+        if checkpoint is not None:
+            actual = temporary.lstat()
+            _require((actual.st_dev, actual.st_ino) == (temporary_identity.st_dev, temporary_identity.st_ino),
+                     'maintenance receipt temporary inode drift')
         os.replace(temporary, path)
-        _fsync_directory(path.parent)
+        check(); _fsync_directory(path.parent)
         try:
             readback = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as error:
@@ -786,7 +1094,12 @@ def _write_private_json(path: Path, payload: Mapping[str, Any]) -> None:
     finally:
         if descriptor >= 0:
             os.close(descriptor)
-        temporary.unlink(missing_ok=True)
+        if checkpoint is None:
+            temporary.unlink(missing_ok=True)
+        elif os.path.lexists(temporary):
+            current = temporary.lstat()
+            if (current.st_dev, current.st_ino) == (temporary_identity.st_dev, temporary_identity.st_ino):
+                temporary.unlink()
 
 
 def load_action_receipt(path: Path) -> dict[str, Any]:

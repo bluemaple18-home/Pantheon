@@ -1,6 +1,9 @@
 """讓原生換版交易承接一筆仍在保護發文的容量停線收據。"""
 
 from datetime import datetime
+from dataclasses import dataclass
+from contextlib import contextmanager
+from contextvars import ContextVar
 import hashlib
 import json
 import os
@@ -29,6 +32,165 @@ OLD_COALITIONS = dict(zip(runtime.SERVICE_LABELS, (
 ), strict=True))
 OLD_GUARD_PLIST = "9a524e1466f9fff798e045b4809453afd107b8392e8c5c2a8a94774ae777ab04"
 
+D648_OLD_MANIFEST = "2479f1a8b9479a59f2f237a56db2c6e2e82a929ba4271bcedb833b15d65c2b4b"
+D648_RAW = "53c49cb034354745213002d31e5c084a1a371c6512a1a1ae24e5a7d672dd3921"
+D648_INCIDENT_DIGEST = "8c192562d697cb90f32ac78b9e66c07c5dcdf96bd924e20af1c668d62b291762"
+D648_STOP_JOURNAL = "ca85babf337b19a86e132bb4d4a89596f7b93ba18f9d1e623366e260fdb42afc"
+D648_RESUME_JOURNAL = "79288835a3c75a158ea6484754e1f140a308054b0c9381e115f8942987413321"
+D648_MANIFEST_FILE = "89d1a04e443ace7d37057cc115237e62b9ffbcd3d15950fb4cd9f6b461d8519a"
+D648_WINDOW_JOURNAL = "e6d0a3babc8f0cf458cb8b7ca9706efdf9be1625ee4d49fbab967d560d4fb154"
+D648_WINDOW_RESULT = "eae84fe9872be7ba2520b7a7016567bde9b74090fb12c53ec4a6fc00dfb0d540"
+D648_INSTALLED = "b3aca8cd6fcbd806c974c031717abf17265a98094fb277609dcfca1c78524129"
+D648_WINDOW = f"16777231:323877270:{D648_RAW}:1796183804:1796187404"
+D648_HISTORICAL_DEVICE = 16777232
+D648_CURRENT_DEVICE = 16777231
+D648_SUPPLY = "supply-stable-acquisition-repair1/evidence-1796183805601320000"
+_HELD_WRITER = ContextVar("d648_guard_writer", default=None)
+
+
+@contextmanager
+def terminal_writer(path):
+    """沿用 guard 的唯一寫鎖，覆蓋普通 Guard 首次喚醒至 current 提交。"""
+    with guard._state_writer_lock(path):
+        token = _HELD_WRITER.set((os.getpid(), path))
+        try:
+            yield
+        finally:
+            _HELD_WRITER.reset(token)
+
+
+@contextmanager
+def _writer_scope(path):
+    if _HELD_WRITER.get() == (os.getpid(), path):
+        yield
+    else:
+        with guard._state_writer_lock(path):
+            yield
+
+
+@dataclass(frozen=True)
+class _IncidentProof:
+    incident: str
+    original: str
+    stop_journal: str
+    resume_journal: str
+    mode: str
+    result: str
+
+    @property
+    def terminal_window(self):
+        return self.incident == runtime.ATTENDED_CAPACITY_INCIDENT
+
+    @property
+    def reader(self):
+        return guard._file_sha256(Path(runtime.__file__)) if self.terminal_window else READER
+
+
+def _policy(incident_id):
+    if incident_id == runtime.ATTENDED_CAPACITY_INCIDENT:
+        return _IncidentProof(incident_id, D648_INCIDENT_DIGEST,
+                              D648_STOP_JOURNAL,
+                              D648_RESUME_JOURNAL,
+                              "D648_TERMINAL_TO_ORDINARY", "ATTENDED_D648_TERMINAL_HANDOFF")
+    require(incident_id == INCIDENT, "未授權的事故")
+    return _IncidentProof(INCIDENT, ORIGINAL, STOP_JOURNAL, JOURNAL,
+                          "NATIVE_PROMOTION_FAILED_RESUME", "ATTENDED_FAILED_RESUME_HANDOFF")
+
+
+def _d648_historical_seal(historical):
+    """原件可核的 device 對限此事故。傳回當前完整 seal，後續須全欄相等。"""
+    path = Path(historical["path"])
+    require(path.resolve(strict=True) == path, "d648 歷史路徑漂移")
+    live = activation.capture_file_identity(path)
+    require(historical["device"] == D648_HISTORICAL_DEVICE
+            and live == {**historical, "device": D648_CURRENT_DEVICE}, "d648 歷史身分漂移")
+    return live
+
+
+def _d648_authority(path, incident):
+    """從封存事故衍生固定 evidence；新交易封定所有當前 device/inode/SHA。"""
+    case = _policy(incident["incident_id"])
+    require(case.terminal_window and original_digest(incident) == case.original, "d648 原事故漂移")
+    seals = {key: _d648_historical_seal(incident[key])
+             for key in ("stop_action_receipt", "resume_action_receipt", "manifest_file", "barrier")}
+    evidence = Path(seals["manifest_file"]["path"]).parent.parent / D648_SUPPLY
+    fixed = {
+        "archive": (evidence / "originals/68-capacity-guard-state.json", D648_RAW),
+        "old_manifest": (evidence / "runtime-manifest.json", D648_MANIFEST_FILE),
+        "window_journal": (evidence / "journal.jsonl", D648_WINDOW_JOURNAL),
+        "window_result": (evidence / "result.json", D648_WINDOW_RESULT),
+    }
+    for action, suffix, expected in (("stop", "processes", case.stop_journal),
+                                     ("resume", "verification-processes", case.resume_journal)):
+        source = Path(seals[f"{action}_action_receipt"]["path"])
+        fixed[f"{action}_journal"] = (source.with_name(f".{source.name}.{suffix}.json"), expected)
+    for key, (source, expected) in fixed.items():
+        require(source.resolve(strict=True) == source, "d648 證據路徑漂移")
+        identity = activation.capture_file_identity(source, require_private=key not in {"window_journal", "window_result"})
+        require(identity["sha256"] == expected, f"d648 證據漂移：{key}")
+        seals[key] = identity
+    before = (incident["attended_recovery"]["before"] if incident["status"] == "RECOVERED"
+              else activation.capture_file_identity(path))
+    dev, ino, raw, _, _ = runtime._attended_window_fields(D648_WINDOW)
+    require(activation.valid_file_identity_record(before) and before["path"] == str(path)
+            and (before["device"], before["inode"], before["sha256"]) == (dev, ino, raw),
+            "d648 current 原件身分不符")
+    seals["guard_before"] = before
+    return {"incident_id": case.incident, "original_digest": case.original, "queue_state": str(path),
+            "current_seals": seals}
+
+
+def _authority(path, incident):
+    if incident["incident_id"] == runtime.ATTENDED_CAPACITY_INCIDENT:
+        return _d648_authority(path, incident)
+    return {"incident_id": INCIDENT, "original_digest": ORIGINAL, "queue_state": str(path)}
+
+
+def terminal_guard_pending(manifest_path, manifest):
+    """在既有 barrier-exec 已 ACK 後停泊 Guard。即使 controller 退出也保留 raw。"""
+    require(manifest_path.name == runtime.D648_TARGET_NAME and "attended_capacity_window" not in manifest,
+            "d648 Guard 需要普通目標 manifest")
+    receipt = activation.load_action_receipt(manifest_path.with_name("publisher-guard-receipt.json"))
+    plan = receipt["plan"]
+    require(receipt["plan_digest"] == digest(plan)
+            and plan["request"]["capacity_stop_handoff"] is True
+            and Path(plan["request"]["transaction_root"]) == manifest_path.parent
+            and activation.capture_file_identity(manifest_path) == plan["manifest"]
+            and plan["manifest_digest"] == manifest["manifest_digest"]
+            and plan["guard_stop_authority"]["incident_id"] == runtime.ATTENDED_CAPACITY_INCIDENT,
+            "d648 Guard 與 installed 交易不符")
+    path = Path(manifest["queue_root"]) / "capacity-guard-state.json"
+    current = activation.load_action_receipt(path)
+    incident = current.get("recovery_incident") or {}
+    if incident.get("incident_id") != runtime.ATTENDED_CAPACITY_INCIDENT:
+        require(any(row["action"] == "finalize-capacity-stop-handoff" and row["outcome"] == "READBACK"
+                    and row.get("closed") is True for row in receipt["events"]), "d648 未結案而 current 已改變")
+        return False
+    observed = inspect(manifest, allow_closed=True, require_capacity=False)
+    require(observed["authority"] == plan["guard_stop_authority"], "d648 Guard current seal 漂移")
+    if observed["closed"]:
+        _sync_closed(path, current, incident)
+    return not observed["closed"]
+
+
+def _d648_capacity(manifest):
+    roots = [Path(manifest[field]) for field in ("queue_root", "publisher_state_root", "log_root")]
+    sample = guard._snapshot(*roots, expected_idle_labels=frozenset(runtime.SERVICE_LABELS))
+    floor = max(24_510_719_591, guard.HOST_RESERVE_MIN_BYTES, (sample["disk_total_bytes"] + 9) // 10)
+    require(sample["capacity_available"] is True and sample["rss_available"] is True
+            and sample["swap_available"] is True and not sample.get("capacity_error")
+            and all(type(sample[key]) is int and sample[key] >= 0 for key in
+                    ("file_count", "bytes", "admission_available_bytes", "rss_bytes", "swap_used_bytes"))
+            and sample["file_count"] <= guard.MAX_FILE_COUNT and sample["bytes"] <= guard.MAX_BYTES
+            and sample["admission_available_bytes"] - guard.RECOVERY_PROJECTED_RESTART_BYTES >= floor,
+            "d648 即時普通容量未通過")
+    guard._validate_capacity_admission_receipt({
+        **sample, "status": "PASS", "reasons": [], "capacity_path": str(roots[0]),
+        "projected_bytes": guard.DEFAULT_PROJECTED_BYTES,
+        "projected_admission_available_bytes": sample["admission_available_bytes"] - guard.DEFAULT_PROJECTED_BYTES,
+        "reserve_bytes": max(guard.HOST_RESERVE_MIN_BYTES, (sample["disk_total_bytes"] + 9) // 10),
+    })
+    return sample
 
 class Preserve(RuntimeError):
     """證據不完整時，保留原事故及原生換版收據。"""
@@ -73,8 +235,13 @@ def _read_state(queue):
     state = activation.load_action_receipt(path)
     require(activation.file_identity_matches(identity), "Guard 收據在讀取時改變")
     incident = state["recovery_incident"]
-    require(isinstance(incident, dict) and incident.get("incident_id") == INCIDENT
-            and original_digest(incident) == ORIGINAL, "原事故身分或證據漂移")
+    require(isinstance(incident, dict), "原事故缺失")
+    case = _policy(incident.get("incident_id"))
+    require(original_digest(incident) == case.original, "原事故身分或證據漂移")
+    if case.terminal_window and state["status"] != "PASS":
+        dev, ino, raw, _, _ = runtime._attended_window_fields(D648_WINDOW)
+        require((identity["device"], identity["inode"], identity["sha256"]) == (dev, ino, raw),
+                "已關窗口的 current 原件漂移")
     require(incident["automatic_recovery_authorized"] is False
             and incident["pre_stop_services"][PUBLISHER]["topology"] == "LOADED"
             and incident["stopped_services"] == incident["stop_targets"]
@@ -91,19 +258,22 @@ def _read_state(queue):
         require_absent(candidate)
     for sealed in (incident["stop_action_receipt"], incident["resume_action_receipt"],
                    incident["manifest_file"], incident["barrier"]):
-        require(guard._same_file_identity(sealed), "原動作收據、manifest 或 barrier 已漂移")
+        if case.terminal_window:
+            _d648_historical_seal(sealed)
+        else:
+            require(guard._same_file_identity(sealed), "原動作收據、manifest 或 barrier 已漂移")
     authority = {"schema_version": 1, **{key: incident[key] for key in (
         "generation", "manifest_digest", "runtime_identity_digest", "manifest_file", "barrier", "plists")}}
     for action, status, journal_sha, suffix in (
-        ("stop", "STOPPED", STOP_JOURNAL, "processes"),
-        ("resume", "STARTED", JOURNAL, "verification-processes"),
+        ("stop", "STOPPED", case.stop_journal, "processes"),
+        ("resume", "STARTED", case.resume_journal, "verification-processes"),
     ):
         action_path = guard._recovery_action_receipt_path(path, incident, action)
         require(incident[f"{action}_action_receipt"]["path"] == str(action_path), "原動作路徑不符")
         document = activation.load_action_receipt(action_path)
         require(document["schema_version"] == 1 and document["action"] == f"capacity-{action}"
                 and document["status"] == status and document["receipt_path"] == str(action_path)
-                and document["incident_id"] == INCIDENT and document["authority"] == authority
+                and document["incident_id"] == case.incident and document["authority"] == authority
                 and all(document[key] == incident[key] for key in (
                     "generation", "manifest_digest", "runtime_identity_digest", "owned_roots"))
                 and document["domain"] == f"gui/{os.getuid()}"
@@ -136,16 +306,17 @@ def _manifest_roots(manifest, incident):
 
 def _handoff_matches(proof, manifest, binding=None):
     handoff = proof.get("handoff")
-    require(isinstance(handoff, dict) and handoff.get("incident_id") == INCIDENT
+    path, _, _, incident = _read_state(Path(manifest["queue_root"]))
+    case = _policy(incident["incident_id"])
+    require(isinstance(handoff, dict) and handoff.get("incident_id") == case.incident
             and handoff.get("manifest_digest") == manifest["manifest_digest"]
             and handoff.get("generation") == manifest["generation"]
-            and handoff.get("reader_sha256") == READER
+            and handoff.get("reader_sha256") == case.reader
             and bool(runtime.SHA256_PATTERN.fullmatch(str(handoff.get("plan_digest", ""))))
             and (binding is None or handoff == binding), "已結案收據不屬本次換版")
 
-    _, _, _, incident = _read_state(Path(manifest["queue_root"]))
     roots = _manifest_roots(manifest, incident)
-    require(guard._file_sha256(roots["actor_root"] / "scripts/pantheon_content_runtime_manifest.py") == READER
+    require(guard._file_sha256(roots["actor_root"] / "scripts/pantheon_content_runtime_manifest.py") == case.reader
             and guard._file_sha256(roots["actor_root"] / "scripts/pantheon_content_capacity_guard.py") == GUARD_CODE,
             "結案目標程式漂移")
     plan = handoff["plan"]
@@ -153,9 +324,7 @@ def _handoff_matches(proof, manifest, binding=None):
             == guard._file_sha256(roots["actor_root"] / "scripts/pantheon_capacity_stop_handoff.py"),
             "結案 helper 與原生計畫封印不符")
     require(digest(plan) == handoff["plan_digest"]
-            and plan["guard_stop_authority"] == {
-                "incident_id": INCIDENT, "original_digest": ORIGINAL,
-                "queue_state": str(Path(manifest["queue_root"]) / "capacity-guard-state.json")}
+            and plan["guard_stop_authority"] == _authority(path, incident)
             and plan["request"]["capacity_stop_handoff"] is True
             and plan["manifest_digest"] == manifest["manifest_digest"]
             and manifest["manifest_digest"] == runtime._manifest_digest(
@@ -172,12 +341,30 @@ def _handoff_matches(proof, manifest, binding=None):
     require(json.loads(Path(plan["barrier"]).read_bytes())["ack_digests"]
             == [ack["ack_digest"] for ack in acks], "結案七份 ACK 不符")
     require_absent(Path(manifest["publisher_state_root"]) / "push-outcome-unresolved.json")
-    require(proof["original_journal_sha256"] == JOURNAL and proof["boot_epoch"] == BOOT
-            and proof["mode"] == "NATIVE_PROMOTION_FAILED_RESUME"
-            and proof["original_digest"] == ORIGINAL, "結案事故來源不符")
+    if case.terminal_window:
+        receipt_path = Path(plan["request"]["transaction_root"]) / "publisher-guard-receipt.json"
+        require(receipt_path.resolve(strict=True) == receipt_path, "d648 交易收據路徑漂移")
+        persisted = activation.load_action_receipt(receipt_path)
+        intent = next((row for row in reversed(persisted["events"]) if row["action"] == "d648-current-commit"), {})
+        lock = (roots["publisher_state_root"] / "runtime-work.lock").lstat()
+        require(persisted["plan"] == plan and persisted["plan_digest"] == handoff["plan_digest"]
+                and intent.get("proof_digest") == digest(proof) and intent.get("lease") == persisted["lease"]
+                and persisted["lease"] == {"device": lock.st_dev, "inode": lock.st_ino}
+                and plan["old_manifest"] == plan["guard_stop_authority"]["current_seals"]["old_manifest"]
+                and intent.get("boot_epoch") == proof["boot_epoch"]
+                and manifest.get("attended_capacity_window") is None, "d648 原交易結案證據漂移")
+        for label, installed in _latest_actions(persisted, "install-plist").items():
+            require(installed["identity"]["sha256"] == plan["staged_plists"][label]["sha256"]
+                    and guard._same_file_identity(installed["identity"]), f"d648 現役安裝身分漂移：{label}")
+    require(proof["original_journal_sha256"] == case.resume_journal
+            and (case.terminal_window or proof["boot_epoch"] == BOOT)
+            and proof["mode"] == case.mode and proof["original_digest"] == case.original, "結案事故來源不符")
     resume = activation.load_action_receipt(Path(incident["resume_action_receipt"]["path"]))
     lineage = activation._load_boundary_record(Path(resume["process_journal_path"]))
-    for key in ("process_boundary", "previous_process_boundary"):
+    boundaries = ["process_boundary", "previous_process_boundary"]
+    if case.terminal_window:
+        boundaries.append("incident_process_boundary")
+    for key in boundaries:
         boundary = proof[key]
         observed = boundary["observation"]
         require(boundary["status"] == observed["status"] == "OBSERVED"
@@ -197,31 +384,38 @@ def inspect(manifest, *, allow_closed=False, require_capacity=True):
     path, identity, snapshot, incident = _read_state(Path(manifest["queue_root"]))
     roots = _manifest_roots(manifest, incident)
     require_absent(roots["publisher_state_root"] / "push-outcome-unresolved.json")
-    if roots["actor_root"] == Path(incident["owned_roots"]["actor_root"]):
+    case = _policy(incident["incident_id"])
+    authority = _authority(path, incident)
+    if case.terminal_window and "attended_capacity_window" in manifest:
+        require(manifest["manifest_digest"] == D648_OLD_MANIFEST and manifest["attended_capacity_window"] == D648_WINDOW
+                and time.time() >= runtime._attended_window_fields(D648_WINDOW)[4], "舊值守窗口非指定終態")
+    elif roots["actor_root"] == Path(incident["owned_roots"]["actor_root"]):
+        require(not case.terminal_window, "d648 歷史 actor 不是現役值守世代")
         require(manifest["manifest_digest"] == incident["manifest_digest"]
                 and manifest["generation"] == incident["generation"], "舊世代身分不符")
     else:
         reader = roots["actor_root"] / "scripts/pantheon_content_runtime_manifest.py"
-        require(guard._file_sha256(reader) == READER, "目標工作入口未裝入審定修補")
+        require(guard._file_sha256(reader) == case.reader, "目標工作入口未裝入審定修補")
         target_guard = reader.with_name("pantheon_content_capacity_guard.py")
         require(guard._file_sha256(target_guard) == GUARD_CODE, "目標 Guard 與停線版本不符")
     closed = snapshot["status"] == "PASS" and incident["status"] == "RECOVERED"
     if closed:
-        require(allow_closed and incident.get("recovery_result") == "ATTENDED_FAILED_RESUME_HANDOFF",
+        require(allow_closed and incident.get("recovery_result") == case.result,
                 "只接受本次換版結案")
         _handoff_matches(incident.get("attended_recovery", {}), manifest)
     else:
         require(snapshot["status"] == incident["status"] == "OPERATOR_REQUIRED"
                 and "attended_recovery" not in incident and "recovery_result" not in incident,
                 "原停線保護已改變")
-        if require_capacity:
+        if require_capacity and case.terminal_window:
+            _d648_capacity(manifest)
+        elif require_capacity:
             floor = _capacity(roots)
             require(snapshot["stop_floor_bytes"] == floor and not snapshot["reasons"]
                     and not snapshot["telemetry_gaps"] and snapshot["bytes"] <= guard.MAX_BYTES
                     and snapshot["file_count"] <= guard.MAX_FILE_COUNT, "Guard 容量或監測未過線")
     require(activation.file_identity_matches(identity), "Guard 收據在查核時改變")
-    return {"authority": {"incident_id": INCIDENT, "original_digest": ORIGINAL,
-                          "queue_state": str(path)}, "closed": closed}
+    return {"authority": authority, "closed": closed}
 
 
 def _latest_actions(receipt, action):
@@ -236,10 +430,9 @@ def _latest_actions(receipt, action):
 
 def _binding(request, receipt, manifest):
     plan = receipt["plan"]
-    require(plan["guard_stop_authority"] == {
-        "incident_id": INCIDENT, "original_digest": ORIGINAL,
-        "queue_state": str(Path(manifest["queue_root"]) / "capacity-guard-state.json")},
-        "交易未綁定原事故")
+    path, _, _, incident = _read_state(Path(manifest["queue_root"]))
+    case = _policy(incident["incident_id"])
+    require(plan["guard_stop_authority"] == _authority(path, incident), "交易未綁定原事故")
     require(receipt["plan_digest"] == digest(plan)
             and plan["request"]["capacity_stop_handoff"] is True
             and plan["manifest_digest"] == manifest["manifest_digest"]
@@ -293,8 +486,8 @@ def _binding(request, receipt, manifest):
                 and bootstrapped[label]["after"]["topology"] == "LOADED"
                 and set(bootstrapped[label]["capacity_target_binding"]) == {"resource", "jetsam"},
                 f"安裝或載入證據錯誤：{label}")
-    return {"plan": plan, "incident_id": INCIDENT, "generation": manifest["generation"], "manifest_digest": manifest["manifest_digest"],
-            "reader_sha256": READER, "plan_digest": receipt["plan_digest"], "barrier": activation.capture_file_identity(barrier)}
+    return {"plan": plan, "incident_id": case.incident, "generation": manifest["generation"], "manifest_digest": manifest["manifest_digest"],
+            "reader_sha256": case.reader, "plan_digest": receipt["plan_digest"], "barrier": activation.capture_file_identity(barrier)}
 
 
 def _one_block(text, name):
@@ -303,7 +496,7 @@ def _one_block(text, name):
     return blocks[0].splitlines()
 
 
-def _services(request, commands, labels=runtime.SERVICE_LABELS):
+def _services(request, commands, labels=runtime.SERVICE_LABELS, *, terminal_old=False):
     require(not activation.read_disabled_service_labels(labels, runner=commands), "有目標服務 disabled")
     all_services = {}
     for label in labels:
@@ -334,6 +527,10 @@ def _services(request, commands, labels=runtime.SERVICE_LABELS):
             ids[kind] = int(entries[0])
         exits = re.findall(r"^\tlast exit code = ([^\n]+)$", reply.stdout, re.M)
         allowed = ("1", "(never exited)") if label == GUARD else ("75: EX_TEMPFAIL", "75", "(never exited)")
+        if terminal_old:
+            allowed += ("0", "75", "75: EX_TEMPFAIL")
+        elif label == GUARD and getattr(request, "new_manifest_path", Path()).name == runtime.D648_TARGET_NAME:
+            allowed += ("0", "75", "75: EX_TEMPFAIL")
         if live["pids"]:
             require(live["states"] == ["running"], f"服務程序狀態不明：{label}")
         else:
@@ -348,16 +545,32 @@ def bootstrap_binding(request, label, commands):
     return _services(request, commands, (label,))[label]["coalitions"]
 
 
-def _boot(commands):
+def _boot(commands, *, expected=BOOT):
     response = commands(["/usr/sbin/sysctl", "-n", "kern.boottime"])
     found = re.search(r"sec = (\d+),", response.stdout)
-    require(response.returncode == 0 and not response.stderr and found and int(found[1]) == BOOT,
+    require(response.returncode == 0 and not response.stderr and found
+            and 0 < int(found[1]) <= time.time() and (expected is None or int(found[1]) == expected),
             "本次重開機身分不符")
+    return int(found[1])
 
 
 def verify_old(request, manifest, commands):
     """只在首次改動服務前核對同事故的七服務與原 resume 血緣。"""
     _, _, _, incident = _read_state(Path(manifest["queue_root"]))
+    if incident["incident_id"] == runtime.ATTENDED_CAPACITY_INCIDENT:
+        require(manifest.get("attended_capacity_window") == D648_WINDOW
+                and manifest["manifest_digest"] == D648_OLD_MANIFEST, "d648 舊世代漂移")
+        installed = {label: guard._file_sha256(request.launch_agents_dir / f"{label}.plist")
+                     for label in runtime.SERVICE_LABELS}
+        require(digest(installed) == D648_INSTALLED,
+                "d648 舊 installed plist 漂移")
+        boot = _boot(commands, expected=None)
+        first = _services(request, commands, terminal_old=True)
+        require(all(not row["pids"] for row in first.values()), "舊服務仍在運作")
+        with tempfile.TemporaryDirectory(prefix="capacity-old-observe-", dir=request.transaction_root) as folder:
+            _processes(manifest, Path(folder), commands)
+        require(first == _services(request, commands, terminal_old=True), "d648 舊程序在取樣中改變")
+        return boot
     require(str(request.old_manifest_path) == incident["manifest_file"]["path"]
             and all(guard._same_file_identity(row) for row in incident["plists"].values()),
             "原七服務封存身分已改變")
@@ -385,7 +598,10 @@ def _processes(manifest, scratch, commands):
     journal = scratch / "target-processes.json"
     _, _, _, incident = _read_state(Path(manifest["queue_root"]))
     stop = activation.load_action_receipt(Path(incident["stop_action_receipt"]["path"]))
-    activation._inherit_resume_process_lineage(incident["resume_action_receipt"], stop, journal, None)
+    resume = incident["resume_action_receipt"]
+    if incident["incident_id"] == runtime.ATTENDED_CAPACITY_INCIDENT:
+        resume = _d648_historical_seal(resume)
+    activation._inherit_resume_process_lineage(resume, stop, journal, None)
     sampled_pids = set()
     zombies = set()
 
@@ -448,7 +664,7 @@ def finalize(request, receipt, manifest, commands):
     path = roots["queue_root"] / "capacity-guard-state.json"
     state = roots["publisher_state_root"]
     if before["closed"]:
-        with guard._state_writer_lock(path):
+        with _writer_scope(path):
             _, _, snapshot, incident = _read_state(roots["queue_root"])
             require(snapshot["status"] == "PASS" and incident["status"] == "RECOVERED", "已結案收據狀態改變")
             _handoff_matches(incident["attended_recovery"], manifest, binding)
@@ -458,7 +674,7 @@ def finalize(request, receipt, manifest, commands):
     _require_bootstrapped(receipt, launch)
     if any(service["pids"] for service in launch.values()):
         return False
-    with guard._state_writer_lock(path), runtime.runtime_shutdown_lease(state, timeout_seconds=5):
+    with _writer_scope(path), runtime.runtime_shutdown_lease(state, timeout_seconds=5):
         from scripts import pantheon_content_runtime_promotion as promotion
 
         inspection = inspect(manifest)
@@ -474,8 +690,10 @@ def finalize(request, receipt, manifest, commands):
         _require_bootstrapped(receipt, first)
         if any(service["pids"] for service in first.values()):
             return False
-        sample = guard._snapshot(roots["queue_root"], state, roots["log_root"],
-                                 expected_idle_labels=frozenset(runtime.SERVICE_LABELS[:-1]))
+        case = _policy(incident["incident_id"])
+        sample = (_d648_capacity(manifest) if case.terminal_window else
+                  guard._snapshot(roots["queue_root"], state, roots["log_root"],
+                                  expected_idle_labels=frozenset(runtime.SERVICE_LABELS[:-1])))
         require(sample["capacity_available"] and sample["rss_available"] and sample["swap_available"]
                 and sample["bytes"] <= guard.MAX_BYTES and sample["file_count"] <= guard.MAX_FILE_COUNT
                 and sample["admission_available_bytes"] - guard.RECOVERY_PROJECTED_RESTART_BYTES >= snapshot["stop_floor_bytes"],
@@ -484,8 +702,15 @@ def finalize(request, receipt, manifest, commands):
             scratch = Path(folder)
             old_observation = scratch / "old"
             old_observation.mkdir(mode=0o700)
-            old_census = _processes({**manifest, "actor_root": incident["owned_roots"]["actor_root"]},
-                                    old_observation, commands)
+            previous = {**manifest, "actor_root": incident["owned_roots"]["actor_root"]}
+            if case.terminal_window:
+                historical_dir = scratch / "incident"
+                historical_dir.mkdir(mode=0o700)
+                historical_census = _processes(previous, historical_dir, commands)
+                previous = activation.load_action_receipt(Path(receipt["plan"]["old_manifest"]["path"]))
+                require(previous["manifest_digest"] == D648_OLD_MANIFEST
+                        and previous.get("attended_capacity_window") == D648_WINDOW, "已安裝舊世代漂移")
+            old_census = _processes(previous, old_observation, commands)
             census = _processes(manifest, scratch, commands)
         last = _services(request, commands)
         require(last == first and _binding(request, receipt, manifest) == binding
@@ -498,16 +723,31 @@ def finalize(request, receipt, manifest, commands):
                 and _read_state(roots["queue_root"])[1:] == (identity, snapshot, incident),
                 "原事故在提交前漂移")
         timestamp = time.time()
-        _boot(commands)
-        require(BOOT < incident["started_epoch"] <= old_census["observation"]["sampled_at"]
+        expected_boot = BOOT
+        if case.terminal_window:
+            observed = [row for row in receipt["events"] if row["action"] == "d648-old-observed"]
+            require(len(observed) == 1 and observed[0]["lease"] == receipt["lease"]
+                    and observed[0]["authority_digest"] == promotion._json_digest(before["authority"]),
+                    "舊 EX 與本交易封印不符")
+            expected_boot = observed[0]["boot_epoch"]
+            require(type(expected_boot) is int and expected_boot > 0, "d648 開機身分不明")
+        _boot(commands, expected=expected_boot)
+        require(incident["started_epoch"] <= old_census["observation"]["sampled_at"]
                 <= census["observation"]["sampled_at"] <= timestamp,
                 "重開機和本次程序觀測的時間不符")
-        proof = {"status": "VERIFIED", "before": identity, "boot_epoch": BOOT, "services": last,
+        proof = {"status": "VERIFIED", "before": identity, "boot_epoch": expected_boot, "services": last,
                  "process_boundary": census, "previous_process_boundary": old_census,
-                 "original_journal_sha256": JOURNAL, "handoff": binding,
-                 "mode": "NATIVE_PROMOTION_FAILED_RESUME", "original_digest": ORIGINAL}
+                 "original_journal_sha256": case.resume_journal, "handoff": binding,
+                 "mode": case.mode, "original_digest": case.original}
+        if case.terminal_window:
+            proof["capacity"] = sample
+            proof["incident_process_boundary"] = historical_census
+            promotion._pg_event(request, receipt, "d648-current-commit", proof_digest=digest(proof),
+                                boot_epoch=expected_boot, lease=receipt["lease"])
+            require(activation.file_identity_matches(identity)
+                    and _authority(path, incident) == before["authority"], "d648 寫入前 current seal 漂移")
         recovered = {**incident, "status": "RECOVERED", "updated_epoch": timestamp,
-                     "recovery_result": "ATTENDED_FAILED_RESUME_HANDOFF", "attended_recovery": proof}
+                     "recovery_result": case.result, "attended_recovery": proof}
         guard._write_state(path, {**snapshot, **sample, "status": "PASS", "recovery_incident": recovered,
                                  "sampled_epoch": timestamp, "sampled_at": datetime.now().astimezone().isoformat()})
     return True

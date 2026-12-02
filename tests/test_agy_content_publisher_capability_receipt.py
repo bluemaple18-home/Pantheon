@@ -71,6 +71,7 @@ def _stub_boundaries(monkeypatch: pytest.MonkeyPatch, sandbox_root: Path) -> Non
         _state_root: Path,
         **_kwargs: object,
     ) -> dict[str, object]:
+        assert _kwargs.get("max_runs") == 1
         return {
             "status": "dry-run",
             "ready_runs": ["run-a"],

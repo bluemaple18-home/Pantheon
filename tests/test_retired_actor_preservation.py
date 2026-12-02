@@ -1,0 +1,686 @@
+"""只用微型合成根驗退役保存；舊 legacy RED 原件留在 maker，不重播 clone。"""
+import hashlib
+import json
+import os
+from pathlib import Path
+import time
+import ctypes
+import plistlib
+import subprocess
+import sys
+
+import pytest
+from scripts import pantheon_content_runtime_promotion as promotion
+from scripts import pantheon_runtime_activation as activation
+from scripts import pantheon_content_runtime_manifest as runtime
+from scripts import pantheon_content_capacity_guard as guard
+
+
+def _write(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value, sort_keys=True))
+    path.chmod(0o600)
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _git(root, *args, body=None):
+    env = {**os.environ, 'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1',
+           'GIT_AUTHOR_NAME': 'synthetic', 'GIT_AUTHOR_EMAIL': 'synthetic@example.invalid',
+           'GIT_COMMITTER_NAME': 'synthetic', 'GIT_COMMITTER_EMAIL': 'synthetic@example.invalid',
+           'GIT_AUTHOR_DATE': '1700000000 +0000', 'GIT_COMMITTER_DATE': '1700000000 +0000',
+           'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'core.hooksPath', 'GIT_CONFIG_VALUE_0': os.devnull}
+    return subprocess.run(['/usr/bin/git', '-C', str(root), *args], input=body, text=True,
+                          env=env, capture_output=True, check=True, timeout=10).stdout.strip()
+
+
+def _repo(root):
+    root.mkdir(parents=True)
+    _git(root, '-c', 'init.templateDir=', 'init', '-q', '-b', 'main')
+    blob = _git(root, 'hash-object', '-w', '--stdin', body='original worktree\n')
+    tree = _git(root, 'mktree', body=f'100644 blob {blob}\truntime.txt\n')
+    head = _git(root, 'commit-tree', tree, body='synthetic\n')
+    _git(root, 'update-ref', 'refs/heads/main', head)
+    _git(root, 'read-tree', 'HEAD')
+    (root / 'runtime.txt').write_text('original worktree\n')
+    _git(root, 'update-ref', 'refs/custom/preservation', head)
+    orphan = _git(root, 'hash-object', '-w', '--stdin', body='unreachable raw object\n')
+    (root / '.git/logs').mkdir(exist_ok=True)
+    (root / '.git/logs/HEAD').write_text(f'{orphan} {head} synthetic <a@b> 1700000000 +0000\tsynthetic\n')
+    return head
+
+
+def _candidate(root):
+    _repo(root)
+    (root / '.gitignore').write_text('ignored\n')
+    (root / 'ignored').write_bytes(b'ignored but preserved\0')
+    (root / '.dot').write_bytes(b'dotfile')
+    (root / 'empty').mkdir()
+    (root / 'siblings').mkdir()
+    (root / 'siblings/a').write_bytes(b'same name first')
+    (root / 'empty/a').write_bytes(b'same name second')
+    (root / 'siblings/b').write_bytes(b'sibling second')
+    (root / 'siblings/b').chmod(0o640)
+    (root / 'node_modules').mkdir()
+    for n in range(12):
+        (root / 'packages' / f'p{n}' / 'nested').mkdir(parents=True)
+        os.symlink(f'../packages/p{n}', root / 'node_modules' / f'p{n}')
+    (root / '.venv/bin').mkdir(parents=True)
+    os.symlink('/definitely-absent-external/preservation-python', root / '.venv/bin/python')
+    os.symlink('python', root / '.venv/bin/python3')
+    os.symlink('python', root / '.venv/bin/python3.12')
+    for parent in ('', 'packages', 'node_modules', 'siblings', '.venv'):
+        path = root / parent / '.DS_Store'
+        path.write_bytes(b'synthetic Finder data\n')
+        lib = promotion._rp_libc()
+        lib.setxattr.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p,
+                                ctypes.c_size_t, ctypes.c_uint32, ctypes.c_int]
+        assert lib.setxattr(os.fsencode(path), b'com.apple.FinderInfo', bytes(range(32)), 32, 0, 1) == 0
+        os.chflags(path, 32768)
+
+
+@pytest.fixture
+def case(tmp_path, monkeypatch):
+    root = tmp_path / 'state/retired-candidate'
+    _candidate(root)
+    actor = tmp_path / 'actor'
+    head = _repo(actor)
+    state = tmp_path / 'state'; queue = tmp_path / 'queue'; logs = tmp_path / 'logs'
+    queue.mkdir(); logs.mkdir()
+    tx = state / 'retirement-transaction'; tx.mkdir(mode=0o700)
+    for parent in (tx, state):
+        (parent / '.publisher-guard-controller.lock').touch(mode=0o600)
+    (state / 'runtime-work.lock').touch(mode=0o600)
+    manifest = runtime.build_manifest(actor_root=actor, queue_root=queue,
+        publisher_state_root=state, log_root=logs, identity='synthetic-retired-maintenance',
+        actor_head=head, python_executable=Path(sys.executable).resolve())
+    mp = tmp_path / 'manifest.json'; runtime.write_manifest(mp, manifest)
+    installed = {}
+    fields = {'manifest_digest':'MANIFEST_DIGEST', 'identity':'IDENTITY',
+              'runtime_identity_digest':'IDENTITY_DIGEST', 'runtime_digest':'CODE_DIGEST',
+              'config_version':'CONFIG_VERSION', 'generation':'GENERATION',
+              'actor_root':'ACTOR_ROOT', 'queue_root':'QUEUE_ROOT',
+              'publisher_state_root':'PUBLISHER_STATE_ROOT', 'log_root':'LOG_ROOT',
+              'actor_head':'ACTOR_HEAD', 'python_executable':'PYTHON_EXECUTABLE'}
+    barrier = state / f"four-lane-activation-{manifest['generation']}.barrier"
+    for label in runtime.SERVICE_LABELS:
+        env = {'PANTHEON_RUNTIME_'+suffix: manifest[field] for field,suffix in fields.items()}
+        env['PANTHEON_RUNTIME_SERVICE_LABEL'] = label
+        argv = [str(Path(sys.executable).resolve()), '-m', 'scripts.pantheon_content_runtime_manifest',
+                'barrier-exec', '--barrier', str(barrier), '--expected-digest', manifest['manifest_digest'],
+                '--manifest', str(mp), '--service-label', label, '--ready-root', str(state/'readiness'),
+                '--timeout', '90', '--', str(Path(sys.executable).resolve()), '-m', 'scripts.agy_content_publisher']
+        path = tmp_path / 'installed' / f'{label}.plist'; path.parent.mkdir(exist_ok=True)
+        path.write_bytes(plistlib.dumps({'Label':label, 'ProgramArguments':argv,
+            'EnvironmentVariables':env, 'WorkingDirectory':str(actor), 'StartInterval':60, 'RunAtLoad':True}))
+        path.chmod(0o600)
+        installed[label] = {'path':str(path), 'sha256':promotion.file_sha256(path)}
+    bindir = tmp_path / 'bin'; bindir.mkdir()
+    control = bindir / 'launchctl'
+    control.write_text('#!'+sys.executable+'\nimport sys\n'
+        'labels='+repr(runtime.SERVICE_LABELS)+'\n'
+        'if sys.argv[1] == "print-disabled":\n'
+        ' print("{\\n"+"\\n".join(\'"\'+n+\'" => disabled\' for n in labels)+"\\n}"); sys.exit(0)\n'
+        'if sys.argv[1] == "print": sys.exit(113)\n'
+        'raise SystemExit("NO NATIVE FORWARDING")\n')
+    control.chmod(0o700)
+    monkeypatch.setenv('PATH', str(bindir)+os.pathsep+os.environ['PATH'])
+    producer = tmp_path / 'producer'; producer.mkdir()
+    historical_stage = tmp_path/'historical-stage'; historical_stage.mkdir()
+    original = promotion.PromotionRequest(source_repo=root, source_sha=_git(root,'rev-parse','HEAD'),
+        expected_origin=str(tmp_path/'uncontacted-origin'), actor_root=actor,
+        expected_current_actor_sha=head, manifest_path=mp,
+        expected_current_manifest_digest=manifest['manifest_digest'], private_stage_root=historical_stage,
+        expected_current_stage_digest=promotion.tree_digest(historical_stage), transaction_root=producer,
+        queue_root=queue, publisher_state_root=state, log_root=logs, target_identity='synthetic-historical',
+        target_runtime_digest='2'*64, target_config_version='synthetic', target_generation='historical',
+        target_python_executable=Path(sys.executable).resolve(), target_uv_executable=Path(sys.executable).resolve(),
+        authorization_digest='a'*64, capacity_receipt_path=tmp_path/'historical-capacity.json',
+        capacity_receipt_digest='b'*64, correlation_id='synthetic-historical-source-only')
+    receipt = promotion._new_receipt(original, {'plan_digest':'c'*64, 'target_manifest_digest':'d'*64}, 'PREPARED')
+    receipt.update(state='ROLLED_BACK', rollback_status='ROLLBACK_COMPLETE')
+    receipt['history'].append({'state':'ROLLED_BACK','sampled_at':promotion._utc_now()})
+    rp = producer / 'promotion-receipt.json'; _write(rp, receipt)
+    source = Path(promotion.__file__).resolve().parents[1]
+    b = {'schema_version':1, 'kind':activation.RETIRED_MAINTENANCE_KIND, 'purpose':'fixture',
+         'fixture_root':str(tmp_path), 'root':str(root), 'root_identity':activation._file_identity(root),
+         'parent_identity':activation._file_identity(root.parent),
+         'source_root':str(source), 'source_head':_git(source, 'rev-parse', 'HEAD'),
+         'source_files':{n:promotion.file_sha256(source/n) for n in activation.RETIRED_MAINTENANCE_CODE},
+         'transaction_root':str(tx), 'operator':activation.retired_operator_identity(),
+         'window':{'nonce':'synthetic-window-unique-001', 'start':time.time()-1, 'expires':time.time()+590},
+         'manifest_path':str(mp), 'manifest_sha256':promotion.file_sha256(mp),
+         'manifest_digest':manifest['manifest_digest'], 'barrier':str(barrier),
+         'installed':installed, 'lease':activation._file_identity(state/'runtime-work.lock'),
+         'controller_locks':{str(p/'.publisher-guard-controller.lock'):activation._file_identity(p/'.publisher-guard-controller.lock') for p in (tx,state)},
+         'control':{'path':str(control), 'sha256':promotion.file_sha256(control), **activation._file_identity(control)},
+         'capacity':{'background_files':0, 'background_bytes':0, 'max_files':250000, 'max_bytes':int(4.25*1024**3)},
+         'dependencies':[{'receipt':{'path':str(rp), 'sha256':promotion.file_sha256(rp)},
+             'role':'source-only', 'request':{k:str(v) if isinstance(v,Path) else v for k,v in vars(original).items()}}]}
+    go = {k:v for k,v in b.items() if k not in ('schema_version','kind','purpose','approval')}
+    go.update(kind=b['kind'], purpose='fixture', authorization_status='AUTHORIZED', revoked=False,
+              origin='fixture', operations=['preserve-retired-actor','recover-retired-actor'],
+              dispatch_closed={n:'NOT_AUTHORIZED_DURING_WINDOW' for n in activation.RETIRED_MAINTENANCE_CALLERS},
+              pending_requests=[], other_operators=[], other_runtimes=[])
+    go_path = tmp_path / 'fixture-owner-go.json'
+    b['approval'] = {'path':str(go_path), 'sha256':_write(go_path, go)}
+    bp = tmp_path / 'binding.json'; digest = _write(bp, b)
+    # 容量邊界以 deterministic host sensor 輸入測；資料、fd、EX、metadata 及 control 都實際執行。
+    monkeypatch.setattr(guard, '_host_capacity_sample', lambda path:{'disk_total_bytes':200*1024**3,
+        'admission_available_bytes':100*1024**3, 'capacity_available':True, 'capacity_source':'fixture'})
+    monkeypatch.setattr(guard, '_service_rss_bytes', lambda *a,**k:{'value':0,'available':True,'error':None,'fixture':True})
+    monkeypatch.setattr(guard, '_swap_used_bytes', lambda *a,**k:{'value':0,'available':True,'error':None,'fixture':True})
+    return {'root':root, 'binding':b, 'bp':bp, 'digest':digest, 'go':go, 'go_path':go_path,
+            'tx':tx, 'manifest':manifest, 'scratch':tmp_path}
+
+
+def _reseal(c, *, go=True):
+    if go:
+        for key,value in c['binding'].items():
+            if key not in ('schema_version','kind','purpose','approval'):
+                c['go'][key] = value
+        c['binding']['approval']['sha256'] = _write(c['go_path'], c['go'])
+    c['digest'] = _write(c['bp'], c['binding'])
+
+
+def _plan(c):
+    return promotion.plan_retired_actor(c['bp'], expected_binding_digest=c['digest'])
+
+
+def _run(c, plan, **kw):
+    return promotion.preserve_retired_actor(c['bp'], expected_binding_digest=c['digest'],
+        expected_plan_digest=plan['plan_digest'], **kw)
+
+
+def test_missing_maintenance_authority_has_zero_writes(tmp_path):
+    root = tmp_path / "retired"
+    root.mkdir()
+    (root / "ignored").write_bytes(b"all bytes")
+    before = sorted(str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*"))
+    with pytest.raises((promotion.PromotionError, activation.RuntimeActivationError), match="maintenance|binding|authority"):
+        promotion.preserve_retired_actor(tmp_path / "absent-binding.json", expected_binding_digest="0" * 64)
+    assert sorted(str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*")) == before
+    assert (root / "ignored").read_bytes() == b"all bytes"
+
+
+def test_archive_leaf_graph_metadata_and_full_restore(case):
+    c = case
+    before = promotion._rp_inventory(c['root'])
+    git = promotion._rp_git(c['root'])
+    plan = _plan(c)
+    assert not (c['tx']/'publisher-guard-receipt.json').exists()
+    result = _run(c, plan)
+    assert result['status'] == 'COMPLETE' and result['ex_release_reacquired']
+    assert not os.path.lexists(c['root'])
+    assert result['restore_proof']['verified_leaves'] == sum(e['metadata']['kind']!='dir' for e in before.values())
+    assert len(result['restore_proof']['graph']) == 15
+    restored = c['scratch']/'full-restored'
+    proof = promotion._rp_restore_check(Path(result['archive']), before, restored, full=True)
+    assert proof['full_tree']
+    assert promotion._rp_git(restored) == git
+    assert sum(e['metadata']['flags']==32768 for e in promotion._rp_inventory(restored).values()) == 5
+    assert _run(c, plan, recovering=True)['status'] == 'COMPLETE'
+
+
+@pytest.mark.parametrize('failure', ['archive-fsync', 'claim-rename', 'purge'])
+def test_same_receipt_recover(case, failure):
+    c=case; plan=_plan(c)
+    with pytest.raises(promotion.PromotionCrashStop):
+        _run(c, plan, failure_injection=failure)
+    assert _run(c, plan, recovering=True)['status']=='COMPLETE'
+
+
+@pytest.mark.parametrize('mutation', ['revoked','expired','parallel','wrong-kind','code','root'])
+def test_authority_rejections_write_no_receipt_or_tmp(case, mutation):
+    c=case
+    if mutation=='revoked': c['go']['revoked']=True
+    if mutation=='expired': c['binding']['window']['expires']=time.time()-1
+    if mutation=='parallel': c['go']['other_operators']=[{'pid':999}]
+    if mutation=='wrong-kind': c['binding']['kind']='normal-rollback-reconciliation'
+    if mutation=='code': c['binding']['source_files'][activation.RETIRED_MAINTENANCE_CODE[0]]='0'*64
+    if mutation=='root': c['binding']['root_identity']['inode']+=1
+    _reseal(c)
+    before=sorted(p.name for p in c['tx'].iterdir())
+    with pytest.raises((activation.RuntimeActivationError,promotion.PromotionError)):
+        _plan(c)
+    assert sorted(p.name for p in c['tx'].iterdir())==before
+    assert c['root'].is_dir()
+
+
+def test_skeleton_peak_rejects_before_first_write(case):
+    c=case
+    actual=sum(guard._measure_tree(Path(c['manifest'][k]))[1] for k in ('queue_root','publisher_state_root','log_root'))
+    c['binding']['capacity']['max_files']=actual+4
+    _reseal(c)
+    before=sorted(p.name for p in c['tx'].iterdir())
+    with pytest.raises(promotion.PromotionError,match='peak'):
+        _plan(c)
+    assert sorted(p.name for p in c['tx'].iterdir())==before
+
+
+def test_link_prefix_cannot_lexically_erase_another_link(case):
+    c=case
+    os.symlink('packages', c['root']/'b')
+    os.symlink('b/../packages/p0', c['root']/'bad')
+    c['binding']['root_identity']=activation._file_identity(c['root'])
+    _reseal(c)
+    with pytest.raises(promotion.PromotionError,match='prefix|directory'):
+        _plan(c)
+    assert not (c['tx']/'publisher-guard-receipt.json').exists()
+
+
+def test_foreign_data_after_claim_survives_recover(case):
+    c=case; plan=_plan(c)
+    with pytest.raises(promotion.PromotionCrashStop): _run(c,plan,failure_injection='purge')
+    receipt=activation.load_action_receipt(c['tx']/'publisher-guard-receipt.json')
+    foreign=Path(receipt['claim'])/'foreign'
+    foreign.write_bytes(b'never delete me')
+    with pytest.raises(promotion.PromotionError,match='foreign|missing'):
+        _run(c,plan,recovering=True)
+    assert foreign.read_bytes()==b'never delete me'
+    assert Path(receipt['archive']).is_file()
+
+
+def test_original_maintenance_and_normal_publisher_do_not_accept_new_kind(case, monkeypatch):
+    c=case
+    with pytest.raises((KeyError,activation.RuntimeActivationError)):
+        activation.maintenance_binding(c['bp'])
+    monkeypatch.setenv('PANTHEON_FORMAL_RUNTIME','1')
+    monkeypatch.setenv('PANTHEON_RUNTIME_MANIFEST',str(c['bp']))
+    monkeypatch.setenv('PANTHEON_RUNTIME_MANIFEST_DIGEST',c['digest'])
+    with pytest.raises(runtime.RuntimeManifestError):
+        runtime.validate_runtime_tick(runtime.SERVICE_LABELS[0],queue_root=Path(c['manifest']['queue_root']),
+            state_root=Path(c['manifest']['publisher_state_root']))
+
+
+def test_actual_deep_open_replacement_keeps_both_trees(case, monkeypatch):
+    from scripts.pantheon_runtime_fs_authority import TrustedSandboxDirectoryAuthority
+    c=case; plan=_plan(c); inventory=plan['inventory']
+    foreign=c['scratch']/'foreign-tree'; foreign.mkdir(); (foreign/'keep').write_bytes(b'foreign')
+    displaced=c['scratch']/'displaced-original'
+    original=TrustedSandboxDirectoryAuthority._open_directory_at
+    swapped=False
+    def changed(self, parent_fd, name):
+        nonlocal swapped
+        if not swapped and name=='nested' and os.fstat(parent_fd).st_ino==inventory['packages/p0']['identity']['inode']:
+            receipt=activation.load_action_receipt(c['tx']/'publisher-guard-receipt.json')
+            if receipt['status']=='PURGING':
+                target=Path(receipt['claim'])/'packages/p0/nested'
+                target.rename(displaced); foreign.rename(target); swapped=True
+        return original(self,parent_fd,name)
+    monkeypatch.setattr(TrustedSandboxDirectoryAuthority,'_open_directory_at',changed)
+    with pytest.raises(promotion.PromotionError,match='sealed fd identity'):
+        _run(c,plan)
+    receipt=activation.load_action_receipt(c['tx']/'publisher-guard-receipt.json')
+    assert swapped and displaced.is_dir()
+    assert (Path(receipt['claim'])/'packages/p0/nested/keep').read_bytes()==b'foreign'
+    assert receipt['status']!='COMPLETE'
+
+
+def test_unlink_then_response_loss_recovers_only_durable_intent(case, monkeypatch):
+    from scripts.pantheon_runtime_fs_authority import FilesystemAuthorityError
+    c=case; plan=_plan(c); unlink=os.unlink; injected=False
+    def lost(name,*args,**kw):
+        nonlocal injected
+        if not injected and name=='.dot' and kw.get('dir_fd') is not None:
+            if os.fstat(kw['dir_fd']).st_ino==plan['inventory']['']['identity']['inode']:
+                unlink(name,*args,**kw); injected=True
+                raise OSError('injected unlink response loss')
+        return unlink(name,*args,**kw)
+    monkeypatch.setattr(os,'unlink',lost)
+    with pytest.raises(FilesystemAuthorityError): _run(c,plan)
+    monkeypatch.setattr(os,'unlink',unlink)
+    receipt=activation.load_action_receipt(c['tx']/'publisher-guard-receipt.json')
+    assert receipt['remove_intent']=='.dot' and injected
+    assert _run(c,plan,recovering=True)['status']=='COMPLETE'
+
+
+def test_unknown_metadata_rejects_entire_root(case):
+    c=case; path=c['root']/'ignored'; lib=promotion._rp_libc()
+    lib.setxattr.argtypes=[ctypes.c_char_p,ctypes.c_char_p,ctypes.c_void_p,ctypes.c_size_t,ctypes.c_uint32,ctypes.c_int]
+    assert lib.setxattr(os.fsencode(path),b'user.preservation-unknown',b'x',1,0,1)==0
+    with pytest.raises(promotion.PromotionError,match='unknown xattr'):_plan(c)
+    assert not (c['tx']/'publisher-guard-receipt.json').exists()
+
+
+def test_complete_tar_omission_even_with_new_hash_is_rejected(case):
+    import tarfile
+    c=case; inventory=promotion._rp_inventory(c['root'])
+    archive=c['tx']/'source.tar'; changed=c['tx']/'omitted.tar'
+    promotion._rp_pack(c['root'],archive)
+    with tarfile.open(archive,'r:') as original, tarfile.open(changed,'w',format=tarfile.PAX_FORMAT) as output:
+        for member in original:
+            if member.name!='m'+os.fsencode('ignored').hex():
+                output.addfile(member,original.extractfile(member))
+    assert promotion.file_sha256(archive)!=promotion.file_sha256(changed)
+    with pytest.raises(promotion.PromotionError,match='omitted'):
+        promotion._rp_decode(changed,inventory)
+
+
+def test_real_restorer_corruption_cannot_be_hash_only_green(case,monkeypatch):
+    c=case; plan=_plan(c); restore=promotion._rp_restore_leaf
+    def wrong(tf,member,root,name,entry,**kwargs):
+        restore(tf,member,root,name,entry,**kwargs)
+        if name=='ignored':(root/name).write_bytes(b'wrong decoded bytes')
+    monkeypatch.setattr(promotion,'_rp_restore_leaf',wrong)
+    with pytest.raises(promotion.PromotionError,match='actual restore'):_run(c,plan)
+    assert c['root'].is_dir()
+    receipt=activation.load_action_receipt(c['tx']/'publisher-guard-receipt.json')
+    assert receipt['status']=='ARCHIVED' and Path(receipt['archive']).exists()
+
+
+def _repair_observe(name, value):
+    base=os.environ.get('REPAIR1_OBSERVATIONS')
+    if base:
+        path=Path(base)/f'{name}.json'
+        path.write_text(json.dumps(value,sort_keys=True,indent=2)+'\n')
+    print('REPAIR1',name,json.dumps(value,sort_keys=True))
+
+
+def _repair_snapshot(root):
+    result={}
+    pending=[root]
+    while pending:
+        parent=pending.pop()
+        for path in parent.iterdir():
+            st=path.lstat(); key=str(path.relative_to(root))
+            result[key]=[st.st_ino,st.st_mode,st.st_size]
+            if __import__('stat').S_ISDIR(st.st_mode):pending.append(path)
+    return result
+
+
+@pytest.mark.parametrize('kind',['symlink','regular','dual-name'])
+def test_repair_foreign_archive_cannot_become_owned_capsule(case,kind):
+    c=case;plan=_plan(c)
+    with pytest.raises(promotion.PromotionCrashStop):_run(c,plan,failure_injection='archive-fsync')
+    temporary=c['tx']/'retired-complete.tar.tmp'; final=c['tx']/'retired-complete.tar'
+    foreign=c['scratch']/'foreign-final.tar'; foreign.write_bytes(temporary.read_bytes())
+    if kind!='dual-name':temporary.unlink()
+    if kind=='symlink':os.symlink(foreign,final)
+    else:final.write_bytes(foreign.read_bytes());final.chmod(0o600)
+    before=promotion.file_sha256(foreign); identity=final.lstat().st_ino
+    error=None
+    try:_run(c,plan,recovering=True)
+    except (promotion.PromotionError,activation.RuntimeActivationError,OSError) as caught:error=type(caught).__name__
+    _repair_observe('foreign-'+kind,{'error':error,'source_present':os.path.lexists(c['root']),
+        'foreign_present':final.lstat().st_ino==identity,'foreign_hash_unchanged':promotion.file_sha256(foreign)==before})
+    assert error and os.path.lexists(c['root']) and final.lstat().st_ino==identity
+    assert promotion.file_sha256(foreign)==before
+
+
+@pytest.mark.parametrize('sensor',['rss','swap'])
+def test_repair_unknown_telemetry_rejects_before_first_save(case,monkeypatch,sensor):
+    c=case;plan=_plan(c);before=_repair_snapshot(c['tx']);calls=[]
+    def unknown(*args,**kwargs):
+        calls.append(sensor);return {'value':None,'available':False,'error':'fixture UNKNOWN'}
+    monkeypatch.setattr(guard,'_service_rss_bytes' if sensor=='rss' else '_swap_used_bytes',unknown)
+    error=None
+    try:_run(c,plan)
+    except (promotion.PromotionError,activation.RuntimeActivationError) as caught:error=str(caught)
+    _repair_observe('telemetry-'+sensor,{'error':error,'calls':calls,'same_namespace':_repair_snapshot(c['tx'])==before})
+    assert error and calls and _repair_snapshot(c['tx'])==before
+
+
+@pytest.mark.parametrize('kind',['revoke','expiry'])
+def test_repair_invalidation_after_preflight_writes_nothing(case,monkeypatch,kind):
+    c=case;plan=_plan(c);before=_repair_snapshot(c['tx']);preflight=promotion._rp_preflight
+    def invalidated(*args,**kwargs):
+        value=preflight(*args,**kwargs)
+        if kind=='revoke':
+            go=json.loads(c['go_path'].read_text());go['revoked']=True;_write(c['go_path'],go)
+        else:monkeypatch.setattr(time,'time',lambda:c['binding']['window']['expires']+1)
+        return value
+    monkeypatch.setattr(promotion,'_rp_preflight',invalidated)
+    with pytest.raises(activation.RuntimeActivationError):_run(c,plan)
+    _repair_observe('after-preflight-'+kind,{'same_namespace':_repair_snapshot(c['tx'])==before})
+    assert _repair_snapshot(c['tx'])==before
+
+
+@pytest.mark.parametrize('relative',['packages/p0/nested',''])
+def test_repair_rmdir_rechecks_name_after_durable_intent(case,monkeypatch,relative):
+    from scripts.pantheon_runtime_fs_authority import FilesystemAuthorityError
+    c=case;plan=_plan(c);event=promotion._pg_event;displaced=c['scratch']/'intent-displaced';swapped=[]
+    def replaced(request,receipt,action,**kwargs):
+        result=event(request,receipt,action,**kwargs)
+        if action=='retired-remove' and kwargs.get('relative')==relative and not swapped:
+            path=Path(receipt['claim'])/relative
+            path.rename(displaced);path.mkdir(mode=0o711);swapped.append(path.lstat().st_ino)
+        return result
+    monkeypatch.setattr(promotion,'_pg_event',replaced)
+    error=None
+    try:_run(c,plan)
+    except (promotion.PromotionError,FilesystemAuthorityError) as caught:error=str(caught)
+    receipt=activation.load_action_receipt(c['tx']/'publisher-guard-receipt.json')
+    foreign=Path(receipt['claim'])/relative
+    _repair_observe('rmdir-'+('root' if not relative else 'deep'),{'error':error,'held_preserved':displaced.is_dir(),
+        'foreign_preserved':os.path.lexists(foreign),'status':receipt['status']})
+    assert error and displaced.is_dir() and foreign.lstat().st_ino==swapped[0] and receipt['status']!='COMPLETE'
+
+
+def test_repair_partial_actual_leaf_reenters_same_receipt(case,monkeypatch):
+    c=case;plan=_plan(c);restore=promotion._rp_restore_leaf;calls=[]
+    def interrupted(*args,**kwargs):
+        restore(*args,**kwargs);calls.append(True)
+        raise promotion.PromotionCrashStop('repair actual restore leaf complete')
+    with monkeypatch.context() as patch:
+        patch.setattr(promotion,'_rp_restore_leaf',interrupted)
+        with pytest.raises(promotion.PromotionCrashStop):_run(c,plan)
+    assert calls and c['root'].is_dir()
+    result=None;error=None
+    try:result=_run(c,plan,recovering=True)
+    except Exception as caught:error=str(caught)
+    _repair_observe('partial-leaf',{'calls':len(calls),'error':error,'status':result.get('status') if result else None})
+    assert result and result['status']=='COMPLETE'
+
+
+def _repair_cancelled_producer(c, *, bad=None):
+    """原 quiesce-only schema 的 micro fixture；ABSENT113 與補償 PID 變更均明示。"""
+    source=Path(promotion.__file__).resolve().parents[1]
+    # prepared manifest 的原 reader 要求 clean HEAD；只生成微型 fixture 的 Git 物件。
+    _git(c['root'],'add','-A')
+    tree=_git(c['root'],'write-tree')
+    head=_git(c['root'],'commit-tree',tree,body='synthetic prepared role\n')
+    _git(c['root'],'update-ref','refs/heads/main',head)
+    q=promotion.PublisherGuardQuiesceRequest(source_repo=source,expected_remote='fixture-uncontacted',
+        old_manifest_path=Path(c['binding']['manifest_path']),launch_agents_dir=c['scratch']/'installed',
+        transaction_root=c['scratch']/'cancelled-producer',capacity_receipt_path=c['scratch']/'unused-capacity',
+        capacity_receipt_digest='f'*64)
+    request=promotion._pg_request_payload(q);old={};after={};events=[]
+    for index,label in enumerate(runtime.SERVICE_LABELS):
+        target=f'gui/{os.getuid()}/{label}'
+        original={'label':label,'target':target,'topology':'LOADED','returncode':0,
+                  'identity':{'paths':[str(q.launch_agents_dir/f'{label}.plist')], 'states':['not running'],
+                              'pids':[],'runs':[1],'last_exit_codes':[0]}}
+        loaded={**original,'identity':{**original['identity'],'states':['running'],'pids':[100+index],'runs':[2]}}
+        old[label]=original;after[label]=loaded
+        events.extend([{'action':'quiesce-disable','label':label,'outcome':'READBACK','returncode':0},
+            {'action':'command','argv':['/bin/launchctl','print',target],'outcome':'READBACK','returncode':113,
+             'child_terminal':True,'group_terminal':True},
+            {'action':'quiesce-bootout','label':label,'outcome':'READBACK','returncode':0,
+             'after':{'label':label,'target':target,'topology':'ABSENT','returncode':113,'identity':None}},
+            {'action':'quiesce-enable','label':label,'outcome':'READBACK','returncode':0,'disabled_after':[]},
+            {'action':'quiesce-bootstrap','label':label,'outcome':'READBACK','returncode':0,'after':loaded}])
+    if bad=='wrong-command':events[1]['argv'][1]='enable'
+    if bad=='foreign-label':events[1]['argv'][2]=f'gui/{os.getuid()}/com.foreign.job'
+    if bad=='unfinished':events[1]['group_terminal']=False
+    if bad=='compensation':events.pop()
+    files={'shutdown_lease':activation.capture_file_identity(Path(c['manifest']['publisher_state_root'])/'runtime-work.lock')}
+    authority={'request':request,'original_services':old,'original_disabled':[], 'files':files,'injected_runner':True}
+    proof={'ex_released':True,'lease':{k:files['shutdown_lease'][k] for k in ('device','inode')}}
+    receipt={'status':'CANCELLED','attempts':[],'errors':[],'events':events,
+             'quiesce':{'authority':authority,'authority_digest':promotion._json_digest(authority),
+                        'proof':proof,'proof_digest':promotion._json_digest(proof)}}
+    rp=q.transaction_root/'publisher-guard-receipt.json';_write(rp,receipt)
+    prepared=runtime.build_manifest(actor_root=c['root'],queue_root=Path(c['manifest']['queue_root']),
+        publisher_state_root=Path(c['manifest']['publisher_state_root']),log_root=Path(c['manifest']['log_root']),
+        identity='synthetic-prepared-uninstalled',actor_head=_git(c['root'],'rev-parse','HEAD'))
+    mp=c['scratch']/'prepared.json';runtime.write_manifest(mp,prepared)
+    b={**c['binding'],'dependencies':[{'receipt':{'path':str(rp),'sha256':promotion.file_sha256(rp)},
+        'role':'prepared-never-installed','request':request,'prepared_manifest':{'path':str(mp),'sha256':promotion.file_sha256(mp)},
+        'compensation_readback':after}]}
+    return b
+
+
+def test_repair_expected_absent_113_preserves_original_cancel_semantics(case):
+    c=case;b=_repair_cancelled_producer(c)
+    value=promotion._rp_qualify(b,c['root'])
+    assert value[0]['role']=='prepared-never-installed'
+
+
+@pytest.mark.parametrize('bad',['wrong-command','foreign-label','unfinished','compensation'])
+def test_repair_113_is_not_a_generic_success(case,bad):
+    c=case;b=_repair_cancelled_producer(c,bad=bad)
+    with pytest.raises(promotion.PromotionError):promotion._rp_qualify(b,c['root'])
+
+
+def _repair_6dad_scope(c):
+    """僅隔離根的具名例外輸入；不建立真 Root／正式 go。"""
+    subject={'root':'/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/actors/article-sidecar-6dadfd72eead-20261124',
+             'head':'8e77acf077c15b2d806d868d74becf3818457eab','inode':295014599}
+    folder=c['scratch']/'historical';folder.mkdir()
+    approval=folder/'native-fixture.json';_write(approval,{'native_call':'call_3e4ca25b93f14b0f95dd7ad16055dfa6','subject':subject})
+    records=[]
+    for n in range(20):
+        path=folder/f'frontier-{n}.json';digest=_write(path,{'root':str(c['scratch']/'other-root'),'closed':True})
+        records.append({'path':str(path),'sha256':digest,'candidate_path_reference':False,'unchanged_from_named_frontier':True})
+    frontier=folder/'frontier.json';_write(frontier,{'candidate':Path(subject['root']).name,'records':records})
+    scope={'exception':'6dad-historical-coverage','subject':subject,
+           'native_call':'call_3e4ca25b93f14b0f95dd7ad16055dfa6',
+           'owner_approval':{'path':str(approval),'sha256':promotion.file_sha256(approval)},
+           'frontier':{'path':str(frontier),'sha256':promotion.file_sha256(frontier)},
+           'fixture_head':_git(c['root'],'rev-parse','HEAD')}
+    c['binding']['historical_coverage']=scope;c['binding']['dependencies']=[];_reseal(c)
+    return scope,frontier
+
+
+def test_repair_6dad_named_gap_preserves_and_recovers(case):
+    c=case;_repair_6dad_scope(c);plan=_plan(c)
+    assert plan['dependencies'][0]['historical_coverage']=='OWNER_ACCEPTED_GAP'
+    assert plan['dependencies'][0]['unknown_old_recovery']=='MANUAL_RESTORE_AND_OWNER_DECISION'
+    with pytest.raises(promotion.PromotionCrashStop):_run(c,plan,failure_injection='archive-fsync')
+    assert _run(c,plan,recovering=True)['status']=='COMPLETE'
+
+
+@pytest.mark.parametrize('bad',['other-subject','head','inode','frontier-drift','known-reference','known-unclosed','production-fixture'])
+def test_repair_6dad_exception_does_not_waive_fresh_facts(case,bad):
+    c=case;scope,frontier=_repair_6dad_scope(c)
+    if bad=='other-subject':scope['subject']['root']+='/a7'
+    elif bad=='head':scope['fixture_head']='0'*40
+    elif bad=='inode':scope['subject']['inode']+=1
+    elif bad=='production-fixture':c['binding']['purpose']='production'
+    elif bad=='known-unclosed':c['binding']['dependencies']=[{'receipt':{'path':str(frontier),'sha256':promotion.file_sha256(frontier)},'role':'UNKNOWN','request':{}}]
+    else:
+        data=json.loads(frontier.read_bytes());p=Path(data['records'][0]['path'])
+        _write(p,{'source':str(c['root'])})
+        if bad=='known-reference':
+            data['records'][0]['sha256']=promotion.file_sha256(p)
+            scope['frontier']['sha256']=_write(frontier,data)
+    _reseal(c);before=_repair_snapshot(c['tx'])
+    with pytest.raises((promotion.PromotionError,activation.RuntimeActivationError,KeyError)):_plan(c)
+    assert _repair_snapshot(c['tx'])==before
+
+
+@pytest.mark.parametrize('point',['dir-owned','link-owned','file-owned','write-intent','file-written','file-sealed','file-absent','dir-sealed'])
+def test_repair_restore_durable_boundaries_recover(case,monkeypatch,point):
+    c=case;plan=_plan(c);factory=promotion._rp_restore_progress;hit=[]
+    def progress(*args,**kwargs):
+        note=factory(*args,**kwargs);inventory=kwargs['inventory']
+        def observed(action,name,**facts):
+            note(action,name,**facts);kind=inventory[name]['metadata']['kind']
+            selected=((point=='dir-owned' and action=='owned' and kind=='dir') or
+                      (point=='link-owned' and action=='owned' and kind=='link') or
+                      (point=='file-owned' and action=='owned' and kind=='file') or
+                      (point=='write-intent' and action=='intent' and facts['operation']=='write') or
+                      (point=='file-written' and action=='written' and kind=='file') or
+                      (point=='file-sealed' and action=='sealed' and kind=='file') or
+                      (point=='file-absent' and action=='absent') or
+                      (point=='dir-sealed' and action=='sealed' and kind=='dir'))
+            if selected:
+                hit.append((action,name));raise promotion.PromotionCrashStop('durable restore boundary '+point)
+        return observed
+    with monkeypatch.context() as patch:
+        patch.setattr(promotion,'_rp_restore_progress',progress)
+        with pytest.raises(promotion.PromotionCrashStop):_run(c,plan)
+    assert hit
+    result=_run(c,plan,recovering=True)
+    assert result['status']=='COMPLETE'
+    assert 'inventory' not in result['plan'] and 'removed' not in result
+    assert result['removed_count']==result['plan']['inventory_count']
+    assert not result.get('verification') and len(result['events'])<32
+
+
+def test_repair_foreign_partial_restore_leaf_is_preserved(case,monkeypatch):
+    c=case;plan=_plan(c);factory=promotion._rp_restore_progress;hit=[]
+    def progress(*args,**kwargs):
+        note=factory(*args,**kwargs)
+        def observed(action,name,**facts):
+            note(action,name,**facts)
+            if action=='owned' and facts['entry']['metadata']['kind']=='file':
+                hit.append(name);raise promotion.PromotionCrashStop('owned regular leaf')
+        return observed
+    with monkeypatch.context() as patch:
+        patch.setattr(promotion,'_rp_restore_progress',progress)
+        with pytest.raises(promotion.PromotionCrashStop):_run(c,plan)
+    path=c['tx']/'retired-verify'/hit[0];held=path.with_name(path.name+'.displaced')
+    path.rename(held);path.write_bytes(b'foreign partial leaf')
+    before=_repair_snapshot(c['tx'])
+    with pytest.raises(promotion.PromotionError):_run(c,plan,recovering=True)
+    assert path.read_bytes()==b'foreign partial leaf' and held.exists() and c['root'].is_dir()
+    assert _repair_snapshot(c['tx'])==before
+
+
+@pytest.mark.parametrize('phase',['pack','restore'])
+def test_repair_revoke_at_owned_write_boundary_stops_further_writes(case,monkeypatch,phase):
+    c=case;plan=_plan(c);hit=[]
+    def revoke():
+        c['go']['revoked']=True;_write(c['go_path'],c['go']);hit.append(_repair_snapshot(c['tx']))
+    with monkeypatch.context() as patch:
+        if phase=='pack':
+            pack=promotion._rp_pack
+            def intercepted(*args,**kwargs):
+                opened=kwargs['opened']
+                def owned(*a,**k):opened(*a,**k);revoke()
+                return pack(*args,**{**kwargs,'opened':owned})
+            patch.setattr(promotion,'_rp_pack',intercepted)
+        else:
+            factory=promotion._rp_restore_progress
+            def progress(*args,**kwargs):
+                note=factory(*args,**kwargs)
+                def observed(action,name,**facts):
+                    note(action,name,**facts)
+                    if action=='owned' and facts['entry']['metadata']['kind']=='file':revoke()
+                return observed
+            patch.setattr(promotion,'_rp_restore_progress',progress)
+        with pytest.raises(activation.RuntimeActivationError):_run(c,plan)
+    assert len(hit)==1 and c['root'].is_dir()
+    assert _repair_snapshot(c['tx'])==hit[0]
+
+
+@pytest.mark.parametrize('point',['archive-fsync','restore-leaf'])
+def test_repair_recover_narrow_capacity_counts_only_remaining_reserve(case,monkeypatch,point):
+    c=case;initial=_plan(c)['peak']
+    c['binding']['capacity']['max_bytes']=initial['actual_bytes']+initial['extra_bytes']+4096
+    _reseal(c);plan=_plan(c);restore=promotion._rp_restore_leaf
+    if point=='archive-fsync':
+        with pytest.raises(promotion.PromotionCrashStop):_run(c,plan,failure_injection=point)
+    else:
+        def interrupted(*a,**kw):
+            restore(*a,**kw);raise promotion.PromotionCrashStop('capacity real leaf')
+        with monkeypatch.context() as patch:
+            patch.setattr(promotion,'_rp_restore_leaf',interrupted)
+            with pytest.raises(promotion.PromotionCrashStop):_run(c,plan)
+    result=_run(c,plan,recovering=True)
+    assert result['status']=='COMPLETE'
+    peak=result['recovery_peak']
+    assert peak['owned_spent']['logical_bytes']>0
+    assert peak['actual_bytes']+peak['extra_bytes']<=c['binding']['capacity']['max_bytes']
+
+
+def test_repair_recovery_does_not_credit_foreign_or_background(case):
+    c=case;initial=_plan(c)['peak']
+    c['binding']['capacity']['max_bytes']=initial['actual_bytes']+initial['extra_bytes']+4096
+    _reseal(c);plan=_plan(c)
+    with pytest.raises(promotion.PromotionCrashStop):_run(c,plan,failure_injection='archive-fsync')
+    foreign=c['tx']/'foreign-background';foreign.write_bytes(b'x'*(8192))
+    before=_repair_snapshot(c['tx'])
+    with pytest.raises(promotion.PromotionError,match='peak exceeds capacity'):_run(c,plan,recovering=True)
+    assert _repair_snapshot(c['tx'])==before and foreign.read_bytes()==b'x'*8192
