@@ -504,6 +504,10 @@ def _repair_cancelled_producer(c, *, bad=None):
     if bad=='unfinished':events[1]['group_terminal']=False
     if bad=='compensation':events.pop()
     files={'shutdown_lease':activation.capture_file_identity(Path(c['manifest']['publisher_state_root'])/'runtime-work.lock')}
+    files['previous_authorities']={label:{
+        'declared_receipt':{'publisher_state_root':c['manifest']['publisher_state_root']},
+        'process_roots':{'publisher_state_root':c['manifest']['publisher_state_root']}}
+        for label in runtime.SERVICE_LABELS}
     authority={'request':request,'original_services':old,'original_disabled':[], 'files':files,'injected_runner':True}
     proof={'ex_released':True,'lease':{k:files['shutdown_lease'][k] for k in ('device','inode')}}
     receipt={'status':'CANCELLED','attempts':[],'errors':[],'events':events,
@@ -522,6 +526,11 @@ def _repair_cancelled_producer(c, *, bad=None):
 
 def test_repair_expected_absent_113_preserves_original_cancel_semantics(case):
     c=case;b=_repair_cancelled_producer(c)
+    receipt=json.loads(Path(b['dependencies'][0]['receipt']['path']).read_bytes())
+    previous=receipt['quiesce']['authority']['files']['previous_authorities']
+    assert set(previous)==set(runtime.SERVICE_LABELS)
+    assert sum(previous[label][group]['publisher_state_root']==c['manifest']['publisher_state_root']
+               for label in runtime.SERVICE_LABELS for group in ('declared_receipt','process_roots'))==14
     value=promotion._rp_qualify(b,c['root'])
     assert value[0]['role']=='prepared-never-installed'
 
@@ -684,3 +693,24 @@ def test_repair_recovery_does_not_credit_foreign_or_background(case):
     before=_repair_snapshot(c['tx'])
     with pytest.raises(promotion.PromotionError,match='peak exceeds capacity'):_run(c,plan,recovering=True)
     assert _repair_snapshot(c['tx'])==before and foreign.read_bytes()==b'x'*8192
+
+
+@pytest.mark.parametrize('bad',['wrong-state','candidate','candidate-child','unknown-field','unknown-service','other-ancestor','manifest-digest','missing-context','actor-root','helper-root','rollback-root'])
+def test_repair2_shared_state_scope_does_not_exempt_resource_references(case,bad):
+    c=case;b=_repair_cancelled_producer(c);dep=b['dependencies'][0];path=Path(dep['receipt']['path'])
+    receipt=json.loads(path.read_bytes());authority=receipt['quiesce']['authority']
+    previous=authority['files']['previous_authorities'];label=runtime.SERVICE_LABELS[0]
+    if bad=='wrong-state':previous[label]['declared_receipt']['publisher_state_root']=str(c['scratch']/'elsewhere')
+    elif bad=='candidate':previous[label]['process_roots']['publisher_state_root']=str(c['root'])
+    elif bad=='candidate-child':previous[label]['declared_receipt']['publisher_state_root']=str(c['root']/'children')
+    elif bad=='unknown-field':previous[label]['rollback_root']=c['manifest']['publisher_state_root']
+    elif bad=='unknown-service':previous['com.foreign.job']=previous[label]
+    elif bad=='other-ancestor':previous[label]['process_roots']['publisher_state_root']=str(c['root'].parent.parent)
+    elif bad in ('actor-root','helper-root','rollback-root'):previous[label][bad.replace('-','_')]=str(c['root'])
+    elif bad=='manifest-digest':b['manifest_digest']='0'*64
+    elif bad=='missing-context':b.pop('manifest_path')
+    receipt['quiesce']['authority_digest']=promotion._json_digest(authority)
+    dep['receipt']['sha256']=_write(path,receipt);before=_repair_snapshot(c['tx'])
+    with pytest.raises((promotion.PromotionError,runtime.RuntimeManifestError)):
+        promotion._rp_qualify(b,c['root'])
+    assert _repair_snapshot(c['tx'])==before

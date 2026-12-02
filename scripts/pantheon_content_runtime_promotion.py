@@ -5516,11 +5516,31 @@ def _rp_qualify(binding, root, observed_head=None):
                         and q.get('proof_digest') == _json_digest(proof) and proof.get('ex_released') is True,
                         'retired quiesce release proof invalid')
             _pg_require(authority.get('request') == request, 'retired quiesce request drift')
-            def no_reference(value):
+            previous = authority.get('files', {}).get('previous_authorities')
+            state_scope = None
+            if previous is not None:
+                _pg_require(isinstance(previous, dict) and set(previous) == set(runtime_manifest.SERVICE_LABELS),
+                            'retired previous authority service set mismatch')
+                manifest_path = Path(binding.get('manifest_path', ''))
+                _pg_require(manifest_path.is_absolute() and manifest_path.resolve(strict=True) == manifest_path
+                            and SHA256_PATTERN.fullmatch(binding.get('manifest_digest', '')),
+                            'retired canonical state manifest context missing')
+                current = runtime_manifest.load_manifest(manifest_path, binding['manifest_digest'])
+                state_scope = current['publisher_state_root']
+                scope_root = Path(state_scope)
+                _pg_require(scope_root.resolve(strict=True) == scope_root and scope_root != root
+                            and root not in scope_root.parents, 'retired state scope is candidate resource')
+            def no_reference(value, field=()):
+                # 原 producer 的兩個具名 shared state scope 不代表 actor／回退資源。
+                if (len(field) == 5 and field[:2] == ('files', 'previous_authorities')
+                        and field[2] in runtime_manifest.SERVICE_LABELS
+                        and field[3] in ('declared_receipt', 'process_roots')
+                        and field[4] == 'publisher_state_root'):
+                    return isinstance(value, str) and value == state_scope
                 if isinstance(value, dict):
-                    return all(no_reference(v) for v in value.values())
+                    return all(no_reference(v, (*field, k)) for k, v in value.items())
                 if isinstance(value, list):
-                    return all(no_reference(v) for v in value)
+                    return all(no_reference(v, (*field, index)) for index, v in enumerate(value))
                 if isinstance(value, str) and value.startswith('/'):
                     operand = Path(value)
                     return operand != root and root not in operand.parents and operand not in root.parents
