@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from functools import lru_cache
 from pathlib import Path
 
 import pytest
@@ -21,6 +22,21 @@ RUNTIME_RECEIPT = {
     "status": "PASS",
     "runtime_identity_digest": RUNTIME_DIGEST,
 }
+
+
+@pytest.fixture(scope="module")
+def real_reference_corpus():
+    """固定來源版本共用一次真正文盤點；不替換品質判定或出版邊界。"""
+    from scripts import agy_content_publisher as publisher
+
+    return lru_cache(maxsize=1)(publisher.pipeline.load_publication_reference_corpus)
+
+
+@pytest.fixture(autouse=True)
+def reuse_reference_snapshot(monkeypatch: pytest.MonkeyPatch, real_reference_corpus):
+    from scripts import agy_content_publisher as publisher
+
+    monkeypatch.setattr(publisher.pipeline, "load_publication_reference_corpus", real_reference_corpus)
 
 
 def _brief() -> dict[str, object]:
@@ -134,6 +150,43 @@ def test_runtime_activation_e2e_saves_fail_closed_matrix_and_blocked_receipt(
     assert blocked["complete_pass_receipt_written"] is False
     assert blocked["production_mutation"] is False
     assert blocked["canary_created"] is False
+
+
+def test_synthetic_run_persists_valid_publisher_inputs(tmp_path: Path) -> None:
+    from scripts import agy_content_publisher as publisher
+
+    result = _run(tmp_path)
+    run_dir = tmp_path / "sandbox/runs" / str(result["created_run_id"])
+    candidate = json.loads((run_dir / "candidate.json").read_text(encoding="utf-8"))
+    review = json.loads((run_dir / "review.json").read_text(encoding="utf-8"))
+    publisher.pipeline.validate_candidate(candidate)
+    publisher.pipeline.validate_review(review, candidate["articles"])
+    assert candidate["run_id"] == review["run_id"] == result["created_run_id"]
+    assert [article["id"] for article in candidate["articles"]] == ["RA-SLICE-004-SYNTHETIC"]
+
+
+@pytest.mark.parametrize("corruption", ["candidate-run", "review-digest", "review-rejected"])
+def test_synthetic_inputs_still_pass_through_real_publisher_guards(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, corruption: str,
+) -> None:
+    from scripts import pantheon_writer_vnext_runtime_activation_e2e as harness
+
+    original_write = harness._write_json
+
+    def corrupt_input(path: Path, payload: object) -> None:
+        if path.name == "candidate.json" and corruption == "candidate-run":
+            payload["run_id"] = "foreign-run"
+        if path.name == "review.json":
+            if corruption == "review-digest":
+                payload["articles"][0]["candidate_sha256"] = "0" * 64
+            elif corruption == "review-rejected":
+                payload["articles"][0].update(verdict="REJECT", hard_failure=True)
+        original_write(path, payload)
+
+    monkeypatch.setattr(harness, "_write_json", corrupt_input)
+    with pytest.raises(RuntimeActivationE2EBlocked):
+        _run(tmp_path)
+    assert not (tmp_path / "sandbox/evidence/positive-receipt.json").exists()
 
 
 def test_runtime_activation_e2e_rejects_untrusted_or_overlapping_roots(

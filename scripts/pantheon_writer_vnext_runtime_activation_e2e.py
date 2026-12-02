@@ -504,6 +504,71 @@ def _write_text(path: Path, body: str) -> None:
     path.write_text(body, encoding="utf-8")
 
 
+def _synthetic_completed_tick(run_dir: Path, queue_root: Path) -> dict[str, Any]:
+    """只供此合成 harness，產出原 Publisher 真正驗證的完整資料。"""
+    brief = json.loads((run_dir / "brief.json").read_text(encoding="utf-8"))
+    articles = brief.get("articles")
+    if not isinstance(articles, list) or len(articles) != 1:
+        raise RuntimeActivationE2EBlocked("synthetic run requires exactly one article")
+    article_id = articles[0]["id"]
+    keyword = "測試關鍵字"
+    scenes = [
+        "在工作會議收到臨時訊息時，先記錄期限、核對責任並確認仍缺少的資料。",
+        "下班看到帳單與課程通知時，先列出支出、比較選項並安排可調整的順序。",
+        "收到伴侶回覆時，先等待情緒緩和、詢問彼此期待，再談清楚分工。",
+        "若現實資料不足，這個工具就不適用；先暫停推測並回到可查證的事實。",
+    ]
+    paragraphs = []
+    for index in range(15):
+        paragraph = f"{keyword}在 {article_id} 測試案例中，{scenes[index % len(scenes)]}"
+        while len(paragraph) < 96:
+            paragraph += "再核對一項具體資料，避免把通用描述當成個人結論。"
+        paragraphs.append(paragraph[:108])
+    article = {
+        "id": article_id, "section": "mbti", "product": "personality",
+        "slug": article_id.lower(), "serial": "personality-9999",
+        "urlSlug": f"{article_id.lower()}-9999", "primaryKeyword": keyword,
+        "secondaryKeywords": ["具體場景", "通用觀察"],
+        "title": "測試關鍵字是什麼？用生活場景理解限制與選擇",
+        "description": "測試關鍵字適合整理具體情境、可觀察行動與使用限制；本文只提供通用理解，不替個人下結論，也不承諾任何結果，仍需回到現況判斷與實際資料再做選擇。",
+        "answer": "測試關鍵字提供通用觀察，不能替個人下結論。",
+        "tags": ["AEO", "GEO", "Pantheon", "SEO", "公開文章", "繁體中文", "通用知識", "人格", "自我理解"],
+        "published": "2026-07-23", "updated": "2026-07-23",
+        "faq": [
+            {"question": "測試關鍵字能直接判定結果嗎？", "answer": "不能，仍要回到實際情境與行動。"},
+            {"question": "應該先看什麼？", "answer": "先分開記錄事實、推測與期待。"},
+            {"question": "什麼時候不適用？", "answer": "需要專業判斷時不應只靠這篇文章。"},
+        ],
+        "bodySections": [
+            {"heading": f"測試關鍵字的觀察角度 {section + 1}",
+             "paragraphs": paragraphs[section * 3:section * 3 + 3]}
+            for section in range(5)
+        ],
+    }
+    identity = publisher.pipeline.load_article_publication_policy()["identity"]
+    article["publicationPolicy"] = {
+        "policyVersion": publisher.pipeline.publication_policy_version(),
+        "canonical": f"https://www.mysticpantheon.com/articles/personality/{article['urlSlug']}",
+        "author": {"name": identity["author_name"], "url": identity["author_url"], "id": identity["author_id"]},
+        "editorialResponsibility": identity["editorial_responsibility"],
+        "evidence": {"mode": "cultural_reflection", "sources": [],
+                     "disclosure": "本文屬文化脈絡與反思整理，不主張可驗證的預測結果。"},
+        "published": article["published"], "modified": article["updated"], "changeType": "created",
+    }
+    candidate = {"schema_version": 1, "run_id": run_dir.name, "mode": "create", "articles": [article]}
+    review = {"schema_version": 1, "run_id": run_dir.name, "articles": [{
+        "article_id": article_id, "candidate_sha256": publisher.pipeline.article_sha256(article),
+        "verdict": "APPROVE", "hard_failure": False, "findings": [],
+    }]}
+    publisher.pipeline.validate_candidate(candidate)
+    publisher.pipeline.validate_review(review, [article])
+    _write_json(run_dir / "candidate.json", candidate)
+    _write_json(run_dir / "review.json", review)
+    return {"status": "complete", "bounded": True, "run_id": run_dir.name,
+            "job_queue": queue_root.name, "candidate": str(run_dir / "candidate.json"),
+            "review": str(run_dir / "review.json")}
+
+
 def run_runtime_activation_e2e(
     *,
     trusted_sandbox_root: Path,
@@ -576,6 +641,7 @@ def run_runtime_activation_e2e(
         runtime_receipt=runtime_receipt_copy,
         brief=dict(brief),
         lane="new",
+        tick=_synthetic_completed_tick,
     )
     steps = [
         _copy_step_evidence(
