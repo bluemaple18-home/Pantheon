@@ -10,10 +10,135 @@ import subprocess
 import sys
 
 import pytest
+from contextlib import contextmanager
 from scripts import pantheon_content_runtime_promotion as promotion
 from scripts import pantheon_runtime_activation as activation
 from scripts import pantheon_content_runtime_manifest as runtime
 from scripts import pantheon_content_capacity_guard as guard
+
+
+@contextmanager
+def _path_checkpoint_case(c, historical_paths=None):
+    """原微型authority/EX；歷史資料只stat，可另傳入已保留fixture的22路徑。"""
+    if historical_paths is None:
+        parent = c['scratch']/'checkpoint-history'; parent.mkdir()
+        historical_paths = []
+        for index in range(22):
+            path = parent/f'item-{index}.json'; path.write_bytes(b'fixture\n'); path.chmod(0o600)
+            historical_paths.append(path)
+    request = promotion._RetiredControllerRequest(c['tx'], Path(c['binding']['manifest_path']))
+    with promotion._pg_controller_lock(request), runtime.runtime_shutdown_lease(Path(c['manifest']['publisher_state_root']),timeout_seconds=0) as fd:
+        binding, manifest, _ = promotion._rp_under_lock(c['bp'], c['digest'])
+        binding['_checked_historical'] = {str(p):activation._retired_file_stamp(p) for p in historical_paths}
+        for label in ('dependencies','adoption'):
+            path = c['scratch']/f'checkpoint-{label}.json'; path.write_bytes(b'fixture\n')
+            binding['_checked_'+label] = {str(path):activation._retired_file_stamp(path)}
+        baseline = activation.retired_maintenance_resources(binding); cache = {}
+        def check(telemetry_cache=cache):
+            return activation.retired_maintenance_checkpoint(c['bp'], c['digest'], binding, manifest, fd,
+                resources=baseline, telemetry_cache=telemetry_cache)
+        yield binding, cache, check, list(historical_paths)
+
+
+def _assert_checkpoint_path_reuse(c, monkeypatch, historical_paths=None):
+    with _path_checkpoint_case(c,historical_paths) as (binding,cache,check,paths):
+        original = activation._retired_file_stamp; calls = []
+        def recorded(path):calls.append(path); return original(path)
+        monkeypatch.setattr(activation,'_retired_file_stamp',recorded)
+        first_sample=check(); first=list(calls); calls.clear(); second_sample=check(); second=list(calls)
+        assert [str(p) for p in first]==[str(p) for p in second]
+        assert len(first)>=22 and all(p is q for p,q in zip(first,second))
+        assert all(sum(str(p)==str(path) for p in first)==1 for path in paths)
+        assert first_sample is second_sample and json.loads(json.dumps(second_sample))==second_sample
+        cache.clear(); calls.clear(); check(); third=list(calls)
+        historical={str(p) for p in paths}
+        assert all(p is not q for p,q in zip(first,third) if str(p) in historical)
+
+
+def test_checkpoint_path_objects_reused_but_every_stamp_rechecked(case,monkeypatch):
+    _assert_checkpoint_path_reuse(case,monkeypatch)
+
+
+@pytest.mark.parametrize('kind',['historical','dependencies','adoption','approval'])
+@pytest.mark.parametrize('mutation',['metadata','inode'])
+def test_checkpoint_path_reuse_does_not_cache_file_stamps(case,kind,mutation):
+    with _path_checkpoint_case(case) as (binding,cache,check,paths):
+        check()
+        path=Path(binding['approval']['path']) if kind=='approval' else Path(next(iter(binding['_checked_'+kind])))
+        before=path.lstat()
+        if mutation=='metadata':os.utime(path,ns=(before.st_atime_ns,before.st_mtime_ns+1000000))
+        else:
+            replacement=case['scratch']/'checkpoint-replacement'; replacement.write_bytes(path.read_bytes())
+            replacement.chmod(before.st_mode&0o777); os.utime(replacement,ns=(before.st_atime_ns,before.st_mtime_ns))
+            os.replace(replacement,path)
+        with pytest.raises(activation.RuntimeActivationError):check()
+
+
+@pytest.mark.parametrize('change',['historical-name','approval-name','source-root','code-name'])
+def test_checkpoint_path_keys_follow_current_inputs(case,change):
+    with _path_checkpoint_case(case) as (binding,cache,check,paths):
+        source=case['scratch']/'checkpoint-source'; source.mkdir(); code=source/'one.py'; code.write_bytes(b'one')
+        binding['source_root']=str(source); binding['source_files']={'one.py':promotion.file_sha256(code)}
+        binding['_checked_code']={'one.py':activation._retired_file_stamp(code)}
+        check()
+        if change=='historical-name':
+            p=case['scratch']/'other-evidence';p.write_bytes(b'other')
+            binding['_checked_historical']={str(p):binding['_checked_historical'][str(paths[0])]}
+        elif change=='approval-name':
+            p=case['scratch']/'other-go';p.write_bytes(b'other');binding['approval']['path']=str(p)
+        elif change=='source-root':
+            p=case['scratch']/'other-source';p.mkdir();(p/'one.py').write_bytes(b'other');binding['source_root']=str(p)
+        else:
+            p=source/'two.py';p.write_bytes(b'other');binding['source_files']={'two.py':promotion.file_sha256(p)}
+            binding['_checked_code']={'two.py':binding['_checked_code']['one.py']}
+        with pytest.raises(activation.RuntimeActivationError):check()
+
+
+def test_checkpoint_path_cache_bound_does_not_drop_checks(case,monkeypatch):
+    with _path_checkpoint_case(case) as (binding,cache,check,paths):
+        more=[]
+        for index in range(140):
+            path=case['scratch']/f'cache-limit-{index}';path.write_bytes(b'x');more.append(path)
+        binding['_checked_historical']={str(p):activation._retired_file_stamp(p) for p in more}
+        original=activation._retired_file_stamp;calls=[]
+        def recorded(path):calls.append(str(path));return original(path)
+        monkeypatch.setattr(activation,'_retired_file_stamp',recorded)
+        for _ in range(2):
+            calls.clear();check()
+            assert all(calls.count(str(p))==1 for p in more)
+            assert len(cache.get('_retired_paths',{}))<=128
+
+
+def test_checkpoint_without_telemetry_cache_keeps_fresh_behavior(case,monkeypatch):
+    with _path_checkpoint_case(case) as (binding,cache,check,paths):
+        original=activation._retired_file_stamp;calls=[]
+        def recorded(path):calls.append(path);return original(path)
+        monkeypatch.setattr(activation,'_retired_file_stamp',recorded)
+        check(None);first=list(calls);calls.clear();check(None)
+        wanted={str(p) for p in paths}
+        assert [str(p) for p in first]==[str(p) for p in calls]
+        assert all(p is not q for p,q in zip(first,calls) if str(p) in wanted)
+        assert cache=={}
+
+
+def test_checkpoint_path_reuse_keeps_birth_lease_and_resource_refresh(case,monkeypatch):
+    with _path_checkpoint_case(case) as (binding,cache,check,paths):
+        counts={'birth':0,'lease':0,'resources':0}
+        def observed(name,fn):
+            def call(*args,**kwargs):counts[name]+=1;return fn(*args,**kwargs)
+            return call
+        for name,attr in [('birth','_process_birth_identity'),('lease','maintenance_lease'),('resources','retired_maintenance_resources')]:
+            monkeypatch.setattr(activation,attr,observed(name,getattr(activation,attr)))
+        check();check();assert counts=={'birth':2,'lease':2,'resources':1}
+        cache['at']=-float('inf');check();assert counts=={'birth':3,'lease':3,'resources':2}
+        monkeypatch.setattr(activation,'_process_birth_identity',lambda *a,**k:'wrong-birth')
+        with pytest.raises(activation.RuntimeActivationError,match='operator'):check()
+
+
+def test_checkpoint_path_reuse_still_refuses_revoked_go(case):
+    with _path_checkpoint_case(case) as (binding,cache,check,paths):
+        check();go=json.loads(case['go_path'].read_bytes());go['revoked']=True;_write(case['go_path'],go)
+        with pytest.raises(activation.RuntimeActivationError,match='go revoked'):check()
 
 
 def _write(path, value):

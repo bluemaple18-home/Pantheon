@@ -620,9 +620,21 @@ def retired_maintenance_resources(binding, reference=None):
             'limits': limits, 'purpose': binding['purpose']}
 
 
+def _retired_checkpoint_path(telemetry_cache, *parts):
+    """單次preserve只重用Path物件；不保存檔案查值，滿128項安全重建。"""
+    if telemetry_cache is None:
+        return Path(*parts)
+    paths = telemetry_cache.setdefault('_retired_paths', {})
+    if parts not in paths:
+        if len(paths) >= 128:
+            paths.clear()
+        paths[parts] = Path(*parts)
+    return paths[parts]
+
+
 def retired_maintenance_checkpoint(path, digest, binding, manifest, fd, *, resources=None, telemetry_cache=None):
     """每個 fd 副作用前核值守、撤銷與 lease；全量控制面另於各階段核。"""
-    barrier = Path(binding['barrier'])
+    barrier = _retired_checkpoint_path(telemetry_cache, binding['barrier'])
     if 'barrier_identity' in binding:
         if '_checked_barrier' in binding:
             _require(_retired_file_stamp(barrier) == binding['_checked_barrier'], 'maintenance barrier changed during window')
@@ -635,25 +647,26 @@ def retired_maintenance_checkpoint(path, digest, binding, manifest, fd, *, resou
         checked_path, checked_digest, checked_stamp = binding['_checked_binding']
         _require(str(path) == checked_path and digest == checked_digest and _retired_file_stamp(path) == checked_stamp,
                  'maintenance binding changed during window')
-        _require(_retired_file_stamp(Path(binding['approval']['path'])) == binding['_checked_approval'],
+        _require(_retired_file_stamp(_retired_checkpoint_path(telemetry_cache, binding['approval']['path'])) == binding['_checked_approval'],
                  'maintenance Owner go revoked/changed during window')
     else:
         _require(_digest(_exact_bytes(path)) == digest, 'maintenance binding changed during window')
-        _require(_digest(_exact_bytes(Path(binding['approval']['path']))) == binding['approval']['sha256'],
+        _require(_digest(_exact_bytes(_retired_checkpoint_path(telemetry_cache, binding['approval']['path']))) == binding['approval']['sha256'],
                  'maintenance Owner go revoked/changed during window')
-    source = Path(binding['source_root'])
+    source = _retired_checkpoint_path(telemetry_cache, binding['source_root'])
     for evidence, stamp in binding.get('_checked_dependencies', {}).items():
-        _require(_retired_file_stamp(Path(evidence)) == stamp, 'maintenance dependency evidence changed')
+        _require(_retired_file_stamp(_retired_checkpoint_path(telemetry_cache, evidence)) == stamp, 'maintenance dependency evidence changed')
     for evidence, stamp in binding.get('_checked_adoption', {}).items():
-        _require(_retired_file_stamp(Path(evidence)) == stamp, 'maintenance original adoption evidence changed')
+        _require(_retired_file_stamp(_retired_checkpoint_path(telemetry_cache, evidence)) == stamp, 'maintenance original adoption evidence changed')
     for evidence, stamp in binding.get('_checked_historical', {}).items():
-        _require(_retired_file_stamp(Path(evidence)) == stamp, 'historical evidence changed during window')
+        _require(_retired_file_stamp(_retired_checkpoint_path(telemetry_cache, evidence)) == stamp, 'historical evidence changed during window')
     for name, code_digest in binding['source_files'].items():
+        code_path = source / name if telemetry_cache is None else _retired_checkpoint_path(telemetry_cache, binding['source_root'], name)
         if '_checked_code' in binding:
-            actual = _retired_file_stamp(source / name)
+            actual = _retired_file_stamp(code_path)
             _require(actual == binding['_checked_code'][name], 'maintenance code changed during window')
         else:
-            _require(_digest(_exact_bytes(source / name)) == code_digest, 'maintenance code changed during window')
+            _require(_digest(_exact_bytes(code_path)) == code_digest, 'maintenance code changed during window')
     import time
     _require(binding['window']['start'] <= time.time() < binding['window']['expires'], 'maintenance window expired')
     identity = binding['operator']
