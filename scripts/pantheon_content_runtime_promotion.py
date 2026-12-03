@@ -5143,11 +5143,18 @@ def _rp_capsule_rename(request, receipt, checkpoint):
             return _rp_identity(os.fstat(stream.fileno()))
 
 
-def _rp_restore_leaf(tf, member, root, name, entry, *, checkpoint=None, progress=None, policy=None, witnesses=None):
+def _rp_restore_leaf(tf, member, root, name, entry, *, checkpoint=None, progress=None, policy=None, witnesses=None, directory_owned=None, parent_identity=None):
     """單葉還原器不看兄弟是否存在，不覆寫、不執行 hook、不解參照連結。"""
-    check = checkpoint or (lambda: None)
-    note = progress or (lambda *a, **k: None)
-    check(); parent, leaf = _rp_safe_parent(root, name)
+    outer_check = checkpoint or (lambda: None)
+    raw_note = progress or (lambda *a, **k: None)
+    _pg_require(directory_owned is not None and parent_identity is not None, 'retired restore parent capability missing')
+    outer_check()
+    parent, leaf = _rp_restore_parent(root, name, directory_owned, parent_identity=parent_identity)
+    fd = None
+    def check():
+        _rp_restore_boundary(root, name, directory_owned, parent, parent_identity, outer_check, fd)
+    def note(action, relative, **facts):
+        check(); raw_note(action, relative, **facts); check()
     try:
         note('intent', name, operation='create')
         check()
@@ -5160,14 +5167,14 @@ def _rp_restore_leaf(tf, member, root, name, entry, *, checkpoint=None, progress
             from scripts.pantheon_runtime_fs_authority import TrustedSandboxDirectoryAuthority
             TrustedSandboxDirectoryAuthority._sealed_name(parent, leaf, fd)
             check(); os.fsync(parent)
-            created = _rp_entry(root / name)
-            # 先核持有fd與具名讀回；不能先把路徑替代物耐久升格為owned。
-            TrustedSandboxDirectoryAuthority._sealed_name(parent, leaf, fd)
+            created = _rp_restored_entry(root / name, fd, parent, leaf)
+            check()
             _pg_require(created['identity'] == _rp_identity(os.fstat(fd)), 'retired creation readback not held fd')
             witness = None
             if policy is not None and name in policy['members']:
                 witness = {'relative': name, 'transaction_root': policy['transaction_root'], 'restore_root': str(root), 'created': created}
             note('owned', name, entry=created, witness=witness)
+            _pg_require(created['identity'] == _rp_identity(os.fstat(fd)), 'retired owned callback changed created fd')
             effective = _rp_effective(entry, name, witness, policy, _rp_identity(os.fstat(fd)), root)
             if witnesses is not None and witness is not None:
                 witnesses[name] = witness
@@ -5204,63 +5211,83 @@ def _rp_content(entry):
 
 
 def _rp_restore_check(archive, inventory, target, *, full=False, checkpoint=None, progress=None, policy=None):
-    """全骨架＋完整 link 圖同存；普通葉在完整相對路徑真正建立、重開驗回。"""
+    """全骨架＋link圖同存；creation與每次parent重開都沿原owned能力。"""
     import tarfile
     check = checkpoint or (lambda: None)
     note = progress or (lambda *a, **k: None)
+    # 先封原交易parent，解碼或任何可插入回呼不能把替代parent變成初始基準。
+    parent = _rp_open_directory(target.parent, '')
+    try:
+        parent_identity = _rp_identity(os.fstat(parent))
+    finally:
+        os.close(parent)
     decoded = _rp_decode(archive, inventory, checkpoint=check)
-    witnesses = {}
-    note('intent', '', operation='mkdir')
-    check()
-    target.mkdir(mode=0o700)
-    _pg_activation()._fsync_directory(target.parent)
-    directory_owned = {'': _rp_entry(target)}
-    note('owned', '', entry=directory_owned[''])
+    witnesses = {}; directory_owned = {}
     directories = sorted((n for n, e in inventory.items() if n and e['metadata']['kind'] == 'dir'),
                          key=lambda n: (len(Path(n).parts), os.fsencode(n)))
-    for name in directories:
-        fd, leaf = _rp_safe_parent(target, name)
+    for name in ['', *directories]:
+        parent, leaf = _rp_restore_parent(target, name, directory_owned, parent_identity=parent_identity)
+        fd = None
+        def creation_check():
+            _rp_restore_boundary(target, name, directory_owned, parent, parent_identity, check, fd)
         try:
-            note('intent', name, operation='mkdir')
-            check()
-            os.mkdir(leaf, 0o700, dir_fd=fd)
-            os.fsync(fd)
-            directory_owned[name] = _rp_entry(target / name)
-            note('owned', name, entry=directory_owned[name])
+            creation_check(); note('intent', name, operation='mkdir'); creation_check()
+            os.mkdir(leaf, 0o700, dir_fd=parent)
+            # mkdir→open之間只有可信原生primitive；任何snapshot/fsync/回呼前先持child fd。
+            fd = os.open(leaf, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+            try:
+                from scripts.pantheon_runtime_fs_authority import TrustedSandboxDirectoryAuthority
+                TrustedSandboxDirectoryAuthority._sealed_name(parent, leaf, fd)
+                creation_check(); os.fsync(parent)
+                created = _rp_restored_entry(target / name, fd, parent, leaf)
+                creation_check()
+                _pg_require(created['identity'] == _rp_identity(os.fstat(fd)), 'retired directory snapshot not created fd')
+                note('owned', name, entry=created)
+                creation_check()
+                _pg_require(created['identity'] == _rp_identity(os.fstat(fd)), 'retired directory owned callback changed fd')
+                directory_owned[name] = {'created': created, 'present': True}
+            finally:
+                os.close(fd)
         finally:
-            os.close(fd)
+            os.close(parent)
     witnessed = {n: set() for n, e in inventory.items() if e['metadata']['kind'] == 'dir'}
     with _rp_reader(archive) as stream, tarfile.open(fileobj=stream, mode='r:') as tf:
         for kind in ('link', 'file'):
             for name in sorted((n for n, e in inventory.items() if e['metadata']['kind'] == kind), key=os.fsencode):
                 check()
-                owned = _rp_restore_leaf(tf, decoded[name], target, name, inventory[name], checkpoint=check, progress=note, policy=policy, witnesses=witnesses)
-                check()
-                observed = _rp_entry(target / name)
-                _pg_require(observed['identity'] == owned, 'retired leaf actual restore mismatch: reopened fd not owned')
-                effective = _rp_effective(inventory[name], name, witnesses.get(name), policy, observed['identity'], target)
-                _pg_require(_rp_content(observed) == _rp_content(effective),
-                            'retired leaf actual restore mismatch')
-                parent = str(Path(name).parent)
-                witnessed['' if parent == '.' else parent].add(os.fsencode(Path(name).name).hex())
-                if kind == 'file' and not full:
-                    parent_fd, leaf = _rp_safe_parent(target, name)
+                owned = _rp_restore_leaf(tf, decoded[name], target, name, inventory[name], checkpoint=check,
+                        progress=note, policy=policy, witnesses=witnesses,
+                        directory_owned=directory_owned, parent_identity=parent_identity)
+                parent_fd, leaf = _rp_restore_parent(target, name, directory_owned, parent_identity=parent_identity)
+                fd = None; present = True
+                def operand_check():
+                    _rp_restore_boundary(target, name, directory_owned, parent_fd, parent_identity, check,
+                                         fd if present else None)
+                try:
+                    operand_check()
+                    flags = os.O_RDONLY | os.O_NONBLOCK | (0x00200000 if kind == 'link' else os.O_NOFOLLOW)
+                    fd = os.open(leaf, flags, dir_fd=parent_fd)
                     try:
-                        note('intent', name, operation='unlink')
-                        check()
-                        fd = os.open(leaf, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=parent_fd)
-                        try:
-                            from scripts.pantheon_runtime_fs_authority import TrustedSandboxDirectoryAuthority
-                            _pg_require(_rp_identity(os.fstat(fd)) == owned, 'retired recycle fd not restored owned leaf')
-                            _pg_require(_rp_fd_content(fd, target / name) == _rp_content(_rp_effective(inventory[name], name, witnesses.get(name), policy, _rp_identity(os.fstat(fd)), target)),
+                        operand_check()
+                        _pg_require(_rp_identity(os.fstat(fd)) == owned, 'retired leaf actual restore mismatch: reopened fd not owned')
+                        observed = _rp_restored_entry(target / name, fd, parent_fd, leaf)
+                        operand_check()
+                        effective = _rp_effective(inventory[name], name, witnesses.get(name), policy, observed['identity'], target)
+                        _pg_require(_rp_content(observed) == _rp_content(effective), 'retired leaf actual restore mismatch')
+                        parent = str(Path(name).parent)
+                        witnessed['' if parent == '.' else parent].add(os.fsencode(Path(name).name).hex())
+                        if kind == 'file' and not full:
+                            operand_check(); note('intent', name, operation='unlink'); operand_check()
+                            _pg_require(_rp_fd_content(fd, target / name) == _rp_content(_rp_effective(inventory[name], name,
+                                    witnesses.get(name), policy, _rp_identity(os.fstat(fd)), target)),
                                         'retired restored leaf changed before recycle')
-                            check(); TrustedSandboxDirectoryAuthority._sealed_name(parent_fd, leaf, fd)
-                            os.unlink(leaf, dir_fd=parent_fd); os.fsync(parent_fd)
-                        finally:
-                            os.close(fd)
-                        note('absent', name)
+                            operand_check()
+                            os.unlink(leaf, dir_fd=parent_fd); os.fsync(parent_fd); present = False
+                            operand_check(); note('absent', name); operand_check()
                     finally:
-                        os.close(parent_fd)
+                        os.close(fd)
+                finally:
+                    os.close(parent_fd)
         for name in directories:
             parent = str(Path(name).parent)
             witnessed['' if parent == '.' else parent].add(os.fsencode(Path(name).name).hex())
@@ -5268,21 +5295,23 @@ def _rp_restore_check(archive, inventory, target, *, full=False, checkpoint=None
         _pg_require(names == {x[0] for x in inventory[parent]['children']}, 'retired restore namespace edge omitted')
     graph = _rp_graph(target, inventory)
     for name in sorted(['', *directories], key=lambda n: len(Path(n).parts), reverse=True):
-        parent_fd, leaf = _rp_safe_parent(target, name) if name else _rp_safe_parent(target.parent, target.name)
+        parent_fd, leaf = _rp_restore_parent(target, name, directory_owned, parent_identity=parent_identity)
         try:
             fd = os.open(leaf, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent_fd)
             try:
-                # 必須先核原 owned inode，再允許 durable intent 回呼；不能事後開替代目錄。
-                from scripts.pantheon_runtime_fs_authority import TrustedSandboxDirectoryAuthority
-                TrustedSandboxDirectoryAuthority._sealed_name(parent_fd, leaf, fd)
-                before = directory_owned[name]['identity']; now = _rp_identity(os.fstat(fd))
+                def metadata_check():
+                    _rp_restore_boundary(target, name, directory_owned, parent_fd, parent_identity, check, fd)
+                metadata_check()
+                before = directory_owned[name]['created']['identity']; now = _rp_identity(os.fstat(fd))
                 _pg_require((before['device'], before['inode'], stat.S_IFMT(before['mode'])) ==
                             (now['device'], now['inode'], stat.S_IFMT(now['mode'])), 'retired metadata directory not owned')
-                note('intent', name, operation='metadata')
+                note('intent', name, operation='metadata'); metadata_check()
                 _rp_set_metadata(target / name, inventory[name]['metadata'], fd=fd, parent_fd=parent_fd,
-                                 leaf=leaf, checkpoint=check)
-                note('sealed', name, entry=_rp_restored_entry(target / name, fd, parent_fd, leaf))
-                check(); _rp_restored_entry(target / name, fd, parent_fd, leaf)
+                                 leaf=leaf, checkpoint=metadata_check)
+                metadata_check()
+                sealed = _rp_restored_entry(target / name, fd, parent_fd, leaf)
+                metadata_check(); note('sealed', name, entry=sealed); metadata_check()
+                _pg_require(sealed['identity'] == _rp_identity(os.fstat(fd)), 'retired directory sealed callback changed fd')
             finally:
                 os.close(fd)
         finally:
@@ -5439,12 +5468,18 @@ def _rp_restore_progress(receipt, request, root, checkpoint, *, inventory):
     return note
 
 
-def _rp_restore_parent(root, name, members):
+def _rp_restore_parent(root, name, members, *, parent_identity=None):
     """沿每個已持久化的 parent inode 開啟；未知 symlink prefix 不被解析。"""
+    _pg_require(not name or (not Path(name).is_absolute() and Path(name).parts
+                and all(p not in ('.', '..') for p in Path(name).parts)), 'retired unsafe restore operand')
     parent = os.open(root.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    if not name:
-        return parent, root.name
     try:
+        if parent_identity is not None:
+            value = os.fstat(parent)
+            _pg_require((value.st_dev, value.st_ino) == (parent_identity['device'], parent_identity['inode']),
+                        'retired restore transaction parent drift')
+        if not name:
+            return parent, root.name
         segments = [root.name, *Path(name).parts[:-1]]
         relative = ''
         for index, segment in enumerate(segments):
@@ -5454,10 +5489,29 @@ def _rp_restore_parent(root, name, members):
             value = os.fstat(child); identity = members[relative]['created']['identity']
             if (value.st_dev, value.st_ino) != (identity['device'], identity['inode']):
                 os.close(child); raise PromotionError('retired partial restore parent inode drift')
+            from scripts.pantheon_runtime_fs_authority import TrustedSandboxDirectoryAuthority
+            try:
+                TrustedSandboxDirectoryAuthority._sealed_name(parent, segment, child)
+            except BaseException:
+                os.close(child); raise
             os.close(parent); parent = child
         return parent, Path(name).name
     except BaseException:
         os.close(parent); raise
+
+
+def _rp_restore_boundary(root, name, members, parent, parent_identity, checkpoint, fd=None):
+    """沿原owned parent記錄重核回呼邊界；沒有掃描或從path授新權。"""
+    checkpoint()
+    verified, leaf = _rp_restore_parent(root, name, members, parent_identity=parent_identity)
+    try:
+        a, b = os.fstat(parent), os.fstat(verified)
+        _pg_require((a.st_dev, a.st_ino) == (b.st_dev, b.st_ino), 'retired held restore parent drift')
+        if fd is not None:
+            from scripts.pantheon_runtime_fs_authority import TrustedSandboxDirectoryAuthority
+            TrustedSandboxDirectoryAuthority._sealed_name(parent, leaf, fd)
+    finally:
+        os.close(verified)
 
 
 def _rp_partial_restore_inventory(root, inventory, archive, receipt, request, checkpoint, *, persist=True, spent=None, policy=None):

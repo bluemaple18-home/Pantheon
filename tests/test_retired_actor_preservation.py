@@ -1206,12 +1206,14 @@ def test_local_foreign_replacement_before_owned_never_becomes_receipt_authority(
 # 後審修正1：完整外來原件與真 Darwin descriptor 能力，不以晚到拒絕冒充保全。
 def _fd_fix_snapshot(path):
     entry = promotion._rp_entry(path)
+    # 列目錄本身可能更新atime；觀測先完成再取完整stat，不刪除任何欄位。
+    children = {p.name:_fd_fix_snapshot(p) for p in path.iterdir()} if path.is_dir() and not path.is_symlink() else None
     s = path.lstat()
     fields = ('st_dev','st_ino','st_mode','st_nlink','st_uid','st_gid','st_size',
               'st_atime_ns','st_mtime_ns','st_ctime_ns','st_birthtime','st_flags','st_blocks')
     result = {'entry':entry,'stat':{n:getattr(s,n) for n in fields}}
-    if path.is_dir() and not path.is_symlink():
-        result['children'] = {p.name:_fd_fix_snapshot(p) for p in path.iterdir()}
+    if children is not None:
+        result['children'] = children
     return result
 
 
@@ -1399,3 +1401,169 @@ def test_fd_fix_directory_owned_identity_checked_before_metadata_intent(case,mon
         patch.setattr(promotion,'_rp_graph',replaced_before_open);patch.setattr(promotion,'_rp_restore_progress',observed)
         with pytest.raises((promotion.PromotionError,FilesystemAuthorityError)):_run(c,plan)
     assert len(hit)==1 and not intents and _fd_fix_snapshot(target)==hit[0]
+
+
+# 後審修正2：creation→snapshot→owned及每個parent consumer共用同一能力。
+_CREATION_NAMES={'root':'','nested':'.venv','empty':'packages/p0/nested','file':'.DS_Store','link':'.venv/bin/python'}
+
+
+def _creation_case(c,monkeypatch,policy):
+    if policy:
+        _local_source_case(c,monkeypatch)
+        c['binding']['metadata_policy']=_local_policy(c,promotion._rp_inventory(c['root']));_reseal(c)
+    return _plan(c)
+
+
+def _creation_foreign(path,shape,scratch):
+    original=promotion._rp_metadata(path);displaced=scratch/'creation-displaced'
+    path.rename(displaced)
+    if shape in ('root','nested','empty','parent'):
+        path.mkdir(mode=0o700)
+        if shape!='empty':
+            (path/'foreign-child').write_bytes(b'PRESERVE FOREIGN BODY')
+            (path/'foreign-subtree').mkdir();(path/'foreign-subtree/payload').write_bytes(b'PRESERVE SUBTREE')
+        common=lambda m:{k:v for k,v in m.items() if k!='mtime_ns'}
+        assert common(promotion._rp_metadata(path))==common(original)
+    elif shape=='file':path.write_bytes(b'FOREIGN FILE CONTENT')
+    else:os.symlink(str(scratch/'external-foreign-target'),path)
+    return {'snapshot':_fd_fix_snapshot(path),'displaced':displaced}
+
+
+def _creation_assert_preserved(c,plan,target,before,*,recover=True):
+    assert _fd_fix_snapshot(target)==before
+    receipt=json.loads((c['tx']/'publisher-guard-receipt.json').read_bytes())
+    assert receipt['status']=='ARCHIVED' and receipt['removed_count']==0
+    assert promotion._rp_inventory(c['root'])==plan['inventory']
+    assert promotion.file_sha256(Path(receipt['archive']))==receipt['archive_sha256']
+    members=promotion._rp_verification_members(receipt,plan['inventory'])
+    name=str(target.relative_to(c['tx']/'retired-verify'));name='' if name=='.' else name
+    if name in members:assert members[name]['created']['identity']['inode']!=target.lstat().st_ino
+    if recover:
+        original_receipt=(c['tx']/'publisher-guard-receipt.json').read_bytes()
+        # 無durable root pin的未知partial也必須保留，不能以新path快照授權cleanup。
+        with pytest.raises(Exception):_run(c,plan,recovering=True)
+        assert _fd_fix_snapshot(target)==before
+        assert (c['tx']/'publisher-guard-receipt.json').read_bytes()==original_receipt
+        assert promotion._rp_inventory(c['root'])==plan['inventory']
+    return receipt
+
+
+@pytest.mark.parametrize('policy',[False,True])
+@pytest.mark.parametrize('shape',['root','nested','empty','file','link'])
+@pytest.mark.parametrize('boundary',['snapshot-before','snapshot-after','owned-before','owned-after','first-checkpoint'])
+def test_creation_capability_foreign_never_owned(case,monkeypatch,policy,shape,boundary):
+    from scripts.pantheon_runtime_fs_authority import FilesystemAuthorityError
+    c=case;plan=_creation_case(c,monkeypatch,policy);name=_CREATION_NAMES[shape]
+    target=c['tx']/'retired-verify'/name;entry=promotion._rp_entry;factory=promotion._rp_restore_progress
+    restore=promotion._rp_restore_check;fired=[];hit=[]
+    def swap():
+        if not fired:
+            fired.append(True);hit.append(_creation_foreign(target,shape,c['scratch']))
+    def readback(path):
+        if Path(path)==target and not fired and boundary=='snapshot-before':swap()
+        observed=entry(path)
+        if Path(path)==target and not fired and boundary=='snapshot-after':swap()
+        return observed
+    def progress(*a,**kw):
+        note=factory(*a,**kw)
+        def observed(action,relative,**facts):
+            if action=='owned' and relative==name and boundary=='owned-before':swap()
+            note(action,relative,**facts)
+            if action=='owned' and relative==name and boundary=='owned-after':swap()
+        return observed
+    def guarded_restore(*a,**kw):
+        checkpoint=kw.get('checkpoint') or (lambda:None)
+        def observed():
+            checkpoint()
+            if boundary=='first-checkpoint' and not fired and os.path.lexists(target):swap()
+        return restore(*a,**{**kw,'checkpoint':observed})
+    with monkeypatch.context() as patch:
+        patch.setattr(promotion,'_rp_entry',readback);patch.setattr(promotion,'_rp_restore_progress',progress)
+        patch.setattr(promotion,'_rp_restore_check',guarded_restore)
+        with pytest.raises((promotion.PromotionError,FilesystemAuthorityError)):_run(c,plan)
+    assert len(fired)==len(hit)==1
+    _creation_assert_preserved(c,plan,target,hit[0]['snapshot'])
+    print(json.dumps({'case':'creation-foreign','shape':shape,'boundary':boundary,'policy':policy,
+                      'fired':1,'before':hit[0]['snapshot'],'after':_fd_fix_snapshot(target)},sort_keys=True),flush=True)
+
+
+@pytest.mark.parametrize('policy',[False,True])
+@pytest.mark.parametrize('deep',[False,True])
+@pytest.mark.parametrize('consumer',['mkdir','leaf','reopen','unlink','metadata'])
+def test_creation_owned_parent_every_consumer_refuses_before_side_effect(case,monkeypatch,policy,deep,consumer):
+    from scripts.pantheon_runtime_fs_authority import FilesystemAuthorityError
+    c=case;plan=_creation_case(c,monkeypatch,policy);factory=promotion._rp_restore_progress;restore=promotion._rp_restore_leaf
+    parent_name=('.git' if consumer=='unlink' else '.venv') if deep else ''
+    target=c['tx']/'retired-verify'/parent_name;fired=[];hit=[];held=[]
+    def swap():
+        if not fired:
+            fired.append(True);hit.append(_creation_foreign(target,'parent',c['scratch']))
+            held.append(_fd_fix_snapshot(hit[0]['displaced']))
+    def progress(*a,**kw):
+        note=factory(*a,**kw)
+        def observed(action,name,**facts):
+            note(action,name,**facts)
+            if action=='intent' and not fired:
+                event=(facts.get('operation'),name)
+                wanted={'mkdir':('mkdir','.venv/bin' if deep else '.venv'),
+                        'leaf':('create','.venv/bin/python'),
+                        'unlink':('unlink','.git/HEAD' if deep else '.DS_Store'),
+                        'metadata':('metadata','.venv/bin')}.get(consumer)
+                if event==wanted:swap()
+        return observed
+    def reopened(*a,**kw):
+        result=restore(*a,**kw)
+        if consumer=='reopen' and a[3]=='.venv/bin/python':swap()
+        return result
+    with monkeypatch.context() as patch:
+        patch.setattr(promotion,'_rp_restore_progress',progress);patch.setattr(promotion,'_rp_restore_leaf',reopened)
+        with pytest.raises((promotion.PromotionError,FilesystemAuthorityError)):_run(c,plan)
+    assert len(fired)==len(hit)==1
+    assert _fd_fix_snapshot(hit[0]['displaced'])==held[0], '未知parent出現後仍對原held子樹施副作用'
+    _creation_assert_preserved(c,plan,target,hit[0]['snapshot'])
+    print(json.dumps({'case':'owned-parent','consumer':consumer,'deep':deep,'policy':policy,'fired':1,
+                      'foreign':hit[0]['snapshot'],'held_subtree_unchanged':True},sort_keys=True),flush=True)
+
+
+@pytest.mark.parametrize('policy',[False,True])
+@pytest.mark.parametrize('shape',['root','file','link'])
+def test_creation_full_restorer_snapshot_foreign_retained(case,monkeypatch,policy,shape):
+    from scripts.pantheon_runtime_fs_authority import FilesystemAuthorityError
+    c=case
+    if policy:_local_source_case(c,monkeypatch)
+    inventory=promotion._rp_inventory(c['root']);expected=_local_policy(c,inventory) if policy else None
+    archive=c['tx']/'creation-full.tar';promotion._rp_pack(c['root'],archive);digest=promotion.file_sha256(archive)
+    target=c['tx']/'creation-full'/_CREATION_NAMES[shape];entry=promotion._rp_entry;fired=[];hit=[]
+    def readback(path):
+        observed=entry(path)
+        if Path(path)==target and not fired:
+            fired.append(True);hit.append(_creation_foreign(target,shape,c['scratch']))
+        return observed
+    with monkeypatch.context() as patch:
+        patch.setattr(promotion,'_rp_entry',readback)
+        with pytest.raises((promotion.PromotionError,FilesystemAuthorityError)):
+            promotion._rp_restore_check(archive,inventory,c['tx']/'creation-full',full=True,policy=expected)
+    assert len(fired)==1 and _fd_fix_snapshot(target)==hit[0]['snapshot']
+    assert promotion.file_sha256(archive)==digest and promotion._rp_inventory(c['root'])==inventory
+
+
+@pytest.mark.parametrize('policy',[False,True])
+def test_creation_transaction_parent_fixed_before_first_callback(case,monkeypatch,policy):
+    c=case
+    if policy:_local_source_case(c,monkeypatch)
+    inventory=promotion._rp_inventory(c['root']);expected=_local_policy(c,inventory) if policy else None
+    archive=c['scratch']/'outside-parent.tar';promotion._rp_pack(c['root'],archive);digest=promotion.file_sha256(archive)
+    parent=c['tx'];fired=[];hit=[]
+    def note(action,name,**facts):
+        if action=='intent' and name=='' and facts.get('operation')=='mkdir' and not fired:
+            fired.append(True);hit.append(_creation_foreign(parent,'parent',c['scratch']))
+    with pytest.raises(promotion.PromotionError,match='transaction parent drift'):
+        promotion._rp_restore_check(archive,inventory,parent/'creation-full',full=True,policy=expected,progress=note)
+    assert len(fired)==1 and _fd_fix_snapshot(parent)==hit[0]['snapshot']
+    assert promotion.file_sha256(archive)==digest and promotion._rp_inventory(c['root'])==inventory
+
+
+def test_creation_observer_snapshot_retains_atime_after_children(tmp_path):
+    path=tmp_path/'observer';path.mkdir();(path/'child').write_bytes(b'NO PRODUCT RESTORE')
+    first=_fd_fix_snapshot(path);second=_fd_fix_snapshot(path)
+    assert 'st_atime_ns' in first['stat'] and first==second
