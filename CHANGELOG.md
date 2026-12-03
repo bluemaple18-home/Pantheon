@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1536] - 2026-12-03
+
+- Release tag：`v0.3.1536`
+- 公開文章總數：1128
+- 發布範圍：建立目錄先封定可信 FD 身分，再驗 metadata；具名建立根保留 macl 原值，限定原 EDC 未認領空目錄保全及單次 c003 繼任，原收據與 archive 不覆寫；後續 6dad binding 沿同一已驗 Source。
+- 驗證：作者 447 項限定回歸 PASS；原 A、B 獨立初審及 fix1 複審完成，fix1 各 4 PASS，原 A finding 已關閉。原 RED／正式失敗保留；未執行新正式窗口，未宣稱退役完成、復刊或下一週期准入。
+- 證據：`.work/publisher-retired-actor-implementation-20261202/astra-cc-prework-review-20261203/edc-creation-recovery-implementation/RESULT.md`、`edc-creation-recovery-review-a/fix1/REPORT.md`、`edc-creation-recovery-review-b/fix1/REPORT.md`；程式提交 `99e5d556b721f813b3101fa9aa954dc30b2e1086`。
+
 ## [0.3.1535] - 2026-12-04
 
 - Release tag：`v0.3.1535`
