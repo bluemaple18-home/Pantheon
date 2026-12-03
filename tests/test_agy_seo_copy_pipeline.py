@@ -6677,3 +6677,51 @@ def test_disclosure_amendment_blocks_direct_pipeline_replay(tmp_path: Path, hist
     (tmp_path / history_name).write_text("{}", encoding="utf-8")
     with pytest.raises(ValueError, match="reviewer-only"):
         getattr(pipeline, entrypoint)(tmp_path, object())
+
+
+@pytest.mark.parametrize("delta", [-1, 0, 1])
+def test_release_gate_response_wire_byte_boundary(monkeypatch, delta):
+    limit = gemini_broker.MAX_RESULT_BYTES + gemini_broker.MAX_AGY_ENVELOPE_OVERHEAD_BYTES
+    body = json.dumps({"candidates": [{"content": {"parts": [{"text": '{"ok":true}'}]}}]}).encode()
+    body += b" " * (limit + delta - len(body)); reads = []
+    class Response(io.BytesIO):
+        def read(self, size=-1):reads.append(size); return super().read(size)
+    monkeypatch.setattr(pipeline, "_single_request_urlopen", lambda *a, **k: Response(body))
+    client = pipeline.GeminiClient("synthetic-no-credential")
+    if delta > 0:
+        with pytest.raises(pipeline.GeminiApiFailure) as error:
+            client._single_request_http_transport("gemini-test", {})
+        assert error.value.error_code == "API_RESPONSE_INVALID"
+    else:
+        assert client._single_request_http_transport("gemini-test", {}) == {"ok": True}
+    assert reads == [limit+1]
+
+
+@pytest.mark.parametrize("delta", [-1, 0, 1])
+def test_release_gate_response_result_byte_boundary(tmp_path, delta):
+    from scripts import agy_gemini_outbox as outbox, agy_gemini_runner as runner
+    schema = {"type": "object", "properties": {"data": {"type": "string"}}, "required": ["data"], "additionalProperties": False}
+    job = outbox.create_external_request(tmp_path, namespace="release-response-envelope", role="reviewer",
+        model="gemini-test-reviewer", prompt="公開synthetic", response_schema=schema)
+    value = {"data": "x"*(gemini_broker.MAX_RESULT_BYTES+delta-len(pipeline.compact_json_bytes({"data":""})))}
+    result = runner.process_once(tmp_path, generate_json=lambda *args:value)
+    assert result["status"] == ("failed" if delta > 0 else "processed")
+    if delta > 0:
+        assert result["error_code"] == "API_RESPONSE_INVALID"
+        assert not (tmp_path/'inbox'/f"{job['job_id']}.json").exists()
+
+
+@pytest.mark.parametrize("delta", [-1, 0, 1])
+def test_release_gate_response_persist_byte_boundary(tmp_path, delta):
+    from scripts import agy_gemini_outbox as outbox
+    limit = gemini_broker.MAX_RESULT_BYTES + gemini_broker.MAX_AGY_ENVELOPE_OVERHEAD_BYTES
+    value = {"data":"x"*(limit+delta-1-len(outbox._json_bytes({"data":""})))}
+    target = tmp_path/'persist.json'; target.write_bytes(b'old\n'); inode = target.stat().st_ino
+    if delta > 0:
+        with pytest.raises(ValueError, match="byte limit"):
+            outbox.atomic_write_json(target, value, max_bytes=limit)
+        assert target.read_bytes() == b'old\n' and target.stat().st_ino == inode
+    else:
+        outbox.atomic_write_json(target, value, max_bytes=limit)
+        assert target.stat().st_size == limit+delta
+    assert [p.name for p in tmp_path.iterdir()] == [target.name]

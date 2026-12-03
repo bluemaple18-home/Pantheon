@@ -1090,10 +1090,11 @@ def test_production_pool_uses_only_selected_slot_and_one_provider_request(
         def __exit__(self, *_args: object) -> None:
             return None
 
-        def read(self) -> bytes:
-            return json.dumps(
+        def read(self, size: int = -1) -> bytes:
+            body = json.dumps(
                 {"candidates": [{"content": {"parts": [{"text": "{\"ok\":true}"}]}}]}
             ).encode()
+            return body if size < 0 else body[:size]
 
     def fake_urlopen(provider_request: object, **_kwargs: object) -> FakeResponse:
         provider_calls.append(provider_request)

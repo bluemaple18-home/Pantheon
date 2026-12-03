@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from scripts import pantheon_content_runtime_manifest as formal_runtime
+from scripts.agy_gemini_v4_broker import MAX_RESULT_BYTES, MAX_AGY_ENVELOPE_OVERHEAD_BYTES
 from scripts.update_articles_hub_dates import articles_hub_updated_date, render_articles_hub_dates
 
 
@@ -2878,10 +2879,13 @@ def _gemini_400_diagnostic(error: urllib.error.HTTPError, payload: dict[str, Any
 class GeminiApiFailure(RuntimeError):
     """不攜帶 HTTP response、request header 或 credential 的封閉失敗分類。"""
 
-    def __init__(self, error_code: str, *, http_status: int | None = None, provider_diagnostic: dict[str, Any] | None = None) -> None:
+    def __init__(self, error_code: str, *, http_status: int | None = None, provider_diagnostic: dict[str, Any] | None = None, response_bytes_exceeded: bool = False) -> None:
         if error_code not in CLOSED_GEMINI_ERROR_CODES or not error_code.startswith("API_"):
             raise ValueError("Gemini API error code is not closed")
         self.error_code = error_code
+        if type(response_bytes_exceeded) is not bool or (response_bytes_exceeded and error_code != "API_RESPONSE_INVALID"):
+            raise ValueError("response byte limit marker is invalid")
+        self.response_bytes_exceeded = response_bytes_exceeded
         diagnostic = closed_gemini_http_diagnostic(
             error_code,
             http_status,
@@ -3121,7 +3125,10 @@ class GeminiClient:
                 request,
                 timeout=float(os.environ.get("AGY_GEMINI_TIMEOUT", "120")),
             ) as response:
-                encoded = response.read()
+                wire_limit = MAX_RESULT_BYTES + MAX_AGY_ENVELOPE_OVERHEAD_BYTES
+                encoded = response.read(wire_limit + 1)
+                if len(encoded) > wire_limit:
+                    raise GeminiApiFailure("API_RESPONSE_INVALID", response_bytes_exceeded=True)
         except urllib.error.HTTPError as error:
             code = _gemini_error_code_for_http_error(error)
             diagnostic = _gemini_400_diagnostic(error, payload, self.api_key)

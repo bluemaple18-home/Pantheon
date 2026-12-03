@@ -25,6 +25,7 @@ from typing import Any, Callable, Final
 
 from scripts.agy_gemini_outbox import (
     SCHEMA_VERSION,
+    JsonByteLimitExceeded,
     atomic_write_json,
     classify_external_failure,
     read_closed_json_artifact,
@@ -46,6 +47,8 @@ from scripts.agy_gemini_allocator import (
 from scripts.agy_seo_copy_pipeline import (
     CLOSED_GEMINI_ERROR_CODES,
     GeminiClient,
+    GeminiApiFailure,
+    compact_json_bytes,
     closed_gemini_http_diagnostic,
     closed_gemini_provider_diagnostic,
     normalize_new_output_contract,
@@ -57,6 +60,8 @@ from scripts.agy_gemini_v4_broker import (
     V4BrokerFailure,
     RESULT_VALIDATION_STATES,
     SchemaDiagnostic,
+    MAX_RESULT_BYTES,
+    MAX_AGY_ENVELOPE_OVERHEAD_BYTES,
     _diagnose_json_schema,
     run_single_shot,
 )
@@ -1738,6 +1743,16 @@ def _validate_translation_dispatch(
     return content_sha
 
 
+def _check_response_result_bytes(result: object) -> None:
+    """只加可序列化結果硬界；壞型別仍由原schema／writer失敗路徑處理。"""
+    try:
+        size = len(compact_json_bytes(result))
+    except (TypeError, ValueError):
+        return
+    if size > MAX_RESULT_BYTES:
+        raise GeminiApiFailure("API_RESPONSE_INVALID", response_bytes_exceeded=True)
+
+
 def process_once(
     queue_root: Path,
     *,
@@ -2015,6 +2030,7 @@ def process_once(
                 str(request["prompt"]),
                 request["response_schema"],
             )
+        _check_response_result_bytes(result)
         schema_diagnostics = _diagnose_json_schema(
             result,
             request["response_schema"],
@@ -2024,6 +2040,8 @@ def process_once(
                 result,
                 request["response_schema"],
             )
+            if normalized_result is not None:
+                _check_response_result_bytes(normalized_result)
             if (
                 normalized_result is not None
                 and not _diagnose_json_schema(
@@ -2055,7 +2073,11 @@ def process_once(
         }
         if credential_pool is not None:
             response_record["credential_pool"] = credential_pool
-        atomic_write_json(queue_root / "inbox" / f"{job_id}.json", response_record)
+        try:
+            atomic_write_json(queue_root / "inbox" / f"{job_id}.json", response_record,
+                max_bytes=MAX_RESULT_BYTES + MAX_AGY_ENVELOPE_OVERHEAD_BYTES)
+        except JsonByteLimitExceeded:
+            raise GeminiApiFailure("API_RESPONSE_INVALID", response_bytes_exceeded=True) from None
         assert archive_path is not None
         assert processing_path is not None
         archive_path.parent.mkdir(parents=True, exist_ok=True)
@@ -2128,6 +2150,8 @@ def process_once(
         }
         if error_code is not None:
             failed_record["error_code"] = error_code
+        if error_code == "API_RESPONSE_INVALID" and getattr(error, "response_bytes_exceeded", False) is True:
+            failed_record["response_bytes_exceeded"] = True
         if http_diagnostic is not None:
             failed_record.update(http_diagnostic)
             if failed_record.get("http_status") == 400 and error_code == "API_HTTP_ERROR":

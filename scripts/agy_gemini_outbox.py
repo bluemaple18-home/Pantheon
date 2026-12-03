@@ -52,6 +52,7 @@ FAILURE_RECEIPT_BASE_FIELDS = frozenset({
     "completed_at",
 })
 FAILURE_RECEIPT_OPTIONAL_FIELDS = frozenset({
+    "response_bytes_exceeded",
     "provider_diagnostic",
     "broker_diagnostic",
     "credential_pool",
@@ -217,6 +218,7 @@ class ExternalJobFailed(RuntimeError):
         self.schema_diagnostics: tuple[
             tuple[str, tuple[str | int, ...]], ...
         ] = ()
+        self.response_bytes_exceeded = False
         super().__init__(f"external job failed: {job_id} ({self.error_type})")
 
 
@@ -231,12 +233,23 @@ def _json_bytes(payload: object) -> bytes:
     return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
 
-def atomic_write_json(path: Path, payload: object) -> None:
+class JsonByteLimitExceeded(ValueError):
+    """指定上限的JSON原件超界；不帶原內容。"""
+
+
+def atomic_write_json(path: Path, payload: object, *, max_bytes: int | None = None) -> None:
     """同目錄暫存後原子替換，避免 runner 讀到半份 JSON。"""
+    encoded = None
+    if max_bytes is not None:
+        if type(max_bytes) is not int or max_bytes <= 0:
+            raise ValueError("JSON artifact byte limit is invalid")
+        encoded = _json_bytes(payload) + b"\n"
+        if len(encoded) > max_bytes:
+            raise JsonByteLimitExceeded("JSON artifact exceeds byte limit")
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=path.parent, prefix=f".{path.name}.", delete=False) as handle:
         temp_path = Path(handle.name)
-        handle.write(_json_bytes(payload) + b"\n")
+        handle.write(encoded if encoded is not None else _json_bytes(payload) + b"\n")
         handle.flush()
         os.fsync(handle.fileno())
     os.replace(temp_path, path)
@@ -688,6 +701,12 @@ def _failure_receipt_is_valid(
     ):
         return False
     error_code = failure.get("error_code")
+    if "response_bytes_exceeded" in failure and (
+        failure["response_bytes_exceeded"] is not True
+        or failure.get("error_type") != "GeminiApiFailure"
+        or error_code != "API_RESPONSE_INVALID"
+    ):
+        return False
     if "error_code" in failure and (
         failure.get("error_type") not in {"GeminiApiFailure", "GeminiCliFailure"}
         or type(error_code) is not str
@@ -863,6 +882,7 @@ def consume_external_response(queue_root: Path, request: dict[str, Any]) -> dict
             ),
         )
         closed_failure.schema_diagnostics = closed_schema_diagnostics
+        closed_failure.response_bytes_exceeded = failure.get("response_bytes_exceeded") is True
         # 僅從已驗證 receipt 取安全觀測；界線由失敗 request 的 schema 擁有。
         length_observations = []
         for diagnostic in (broker_diagnostic or {}).get("schema_diagnostics", []):
@@ -1097,7 +1117,7 @@ class OutboxGeminiClient:
                     result = consume_external_response(request_root, request)
                 except ExternalJobFailed as failed:
                     last_failure = failed
-                    if isinstance(failed, ExternalWriterSchemaInvalid):
+                    if isinstance(failed, ExternalWriterSchemaInvalid) or failed.response_bytes_exceeded:
                         raise
                     if (
                         failed.error_code == "API_QUOTA"
