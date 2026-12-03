@@ -4565,7 +4565,7 @@ def _rp_xattrs(path):
     return result
 
 
-def _rp_metadata(path):
+def _rp_metadata(path, *, _root_context=None):
     import ctypes
     import struct
     lib = _rp_libc()
@@ -4592,11 +4592,73 @@ def _rp_metadata(path):
     _pg_require(flags == 0 or (kind == 'file' and path.name == '.DS_Store' and flags == 32768),
                 'retired unsupported flags')
     return {'kind': kind, 'mode': mode, 'uid': s.st_uid, 'gid': s.st_gid,
-            'mtime_ns': s.st_mtime_ns, 'flags': flags, 'xattrs': _rp_xattrs(path)}
+            'mtime_ns': s.st_mtime_ns, 'flags': flags,
+            'xattrs': _rp_xattrs(path) if _root_context is None else _rp_root_xattrs(path, _root_context)}
 
 
 _RP_PROVENANCE = 'com.apple.provenance'
 _RP_SPECIAL_NAMES = ('.DS_Store', 'artifacts/.DS_Store', 'artifacts/fortune_council/.DS_Store', 'app/.DS_Store', 'app/web/.DS_Store')
+_RP_MACL = 'com.apple.macl'
+
+
+def _rp_creation_policy(binding):
+    return _pg_activation().retired_creation_profile(binding)
+
+
+def _rp_raw_directory_attrs(fd):
+    """只供具名root建立／保全讀回；普通Source/archive讀者仍走嚴格reader。"""
+    import ctypes
+    lib = _rp_libc()
+    lib.flistxattr.argtypes = [ctypes.c_int,ctypes.c_void_p,ctypes.c_size_t,ctypes.c_int]
+    lib.flistxattr.restype = ctypes.c_ssize_t
+    lib.fgetxattr.argtypes = [ctypes.c_int,ctypes.c_char_p,ctypes.c_void_p,ctypes.c_size_t,ctypes.c_uint32,ctypes.c_int]
+    lib.fgetxattr.restype = ctypes.c_ssize_t
+    n = lib.flistxattr(fd,None,0,0)
+    _pg_require(0 <= n <= 65536,'retired root attrs listing UNKNOWN')
+    names = ctypes.create_string_buffer(max(1,n))
+    _pg_require(lib.flistxattr(fd,names,n,0) == n,'retired root attrs listing drift')
+    result = {}; total = 0
+    for name in names.raw[:n].split(b'\0'):
+        if not name:continue
+        size = lib.fgetxattr(fd,name,None,0,0,0);total += max(0,size)
+        _pg_require(0 <= size <= 65536 and total <= 65536,'retired root attrs size UNKNOWN')
+        value = ctypes.create_string_buffer(max(1,size))
+        _pg_require(lib.fgetxattr(fd,name,value,size,0,0) == size,'retired root attrs value drift')
+        result[os.fsdecode(name)] = value.raw[:size].hex()
+    return result
+
+
+def _rp_root_xattrs(path, context):
+    value = os.fstat(context['fd']); birth = context.get('birth')
+    _pg_require(str(path) == context['restore_root'] and stat.S_ISDIR(value.st_mode)
+                and (value.st_dev,value.st_ino) == (context['identity']['device'],context['identity']['inode']),
+                'retired root metadata not held original fd')
+    attrs = _rp_raw_directory_attrs(context['fd'])
+    if context.get('custody') is not None:
+        _pg_require(attrs == context['custody']['xattrs_hex'],'retired unknown custody attrs drift')
+        return attrs
+    policy = context['policy']
+    _pg_require(birth and birth['relative'] == '' and birth['leaf'] == Path(path).name
+                and policy['restore_root'] == str(path) and policy['transaction_root'] == str(Path(path).parent)
+                and (Path(path).parent.stat().st_dev,Path(path).parent.stat().st_ino)
+                == (birth['parent']['device'],birth['parent']['inode']), 'retired root creation witness scope invalid')
+    _pg_require(set(attrs) <= {_RP_MACL,_RP_PROVENANCE,'com.apple.FinderInfo'}
+                and attrs.get(_RP_MACL) == policy['xattrs_hex'][_RP_MACL]
+                and ('com.apple.FinderInfo' not in attrs or len(attrs['com.apple.FinderInfo']) == 64),
+                'retired root creation attrs changed')
+    return attrs
+
+
+def _rp_root_context(root, fd, witness):
+    return {'restore_root':str(root),'fd':fd,'identity':witness['birth']['identity'],
+            'birth':witness['birth'],'policy':witness['policy']}
+
+
+def _rp_root_effective(entry, witness):
+    if witness is None:return entry
+    result = json.loads(json.dumps(entry))
+    result['metadata']['xattrs'][_RP_MACL] = witness['policy']['xattrs_hex'][_RP_MACL]
+    return result
 
 
 def _rp_policy(binding, inventory):
@@ -4674,18 +4736,22 @@ def _rp_fd_xattrs(fd):
     return result
 
 
-def _rp_restored_entry(path, fd, parent_fd, leaf):
+def _rp_restored_entry(path, fd, parent_fd, leaf, *, root_context=None):
     """具名讀回不能把替代物升格為 held fd 的 owned／sealed 原件。"""
     from scripts.pantheon_runtime_fs_authority import TrustedSandboxDirectoryAuthority
     seal = TrustedSandboxDirectoryAuthority._sealed_name
     seal(parent_fd, leaf, fd)
-    entry = _rp_entry(path)
+    if root_context is None:
+        entry = _rp_entry(path)
+    else:
+        value = os.fstat(fd)
+        entry = {'metadata':_rp_metadata(path,_root_context=root_context),'identity':_rp_identity(value),'size':0}
     seal(parent_fd, leaf, fd)
     _pg_require(entry['identity'] == _rp_identity(os.fstat(fd)), 'retired restore readback not held fd')
     return entry
 
 
-def _rp_set_metadata(path, expected, *, fd, parent_fd, leaf, checkpoint=None, preserve_creation=False):
+def _rp_set_metadata(path, expected, *, fd, parent_fd, leaf, checkpoint=None, preserve_creation=False, root_context=None):
     """所有副作用只走原 owned fd；回呼後先核 parent/name，絕不退回 path setter。"""
     import ctypes
     from scripts.pantheon_runtime_fs_authority import TrustedSandboxDirectoryAuthority
@@ -4699,11 +4765,18 @@ def _rp_set_metadata(path, expected, *, fd, parent_fd, leaf, checkpoint=None, pr
     lib.fremovexattr.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int]
     lib.fchflags.argtypes = [ctypes.c_int, ctypes.c_uint32]
     sealed()
-    current = _rp_fd_xattrs(fd)
+    current = (_rp_fd_xattrs(fd) if root_context is None else
+               _rp_restored_entry(path,fd,parent_fd,leaf,root_context=root_context)['metadata']['xattrs'])
+    if root_context is not None:
+        expected = json.loads(json.dumps(expected))
+        expected['xattrs'][_RP_MACL] = root_context['policy']['xattrs_hex'][_RP_MACL]
     for name in set(current) - set(expected['xattrs']):
         sealed()
         _pg_require(lib.fremovexattr(fd, name.encode(), 0) == 0, 'retired xattr removal failed')
     for name, value in expected['xattrs'].items():
+        if root_context is not None and name == _RP_MACL:
+            sealed(); _pg_require(current.get(name) == value,'retired MACL changed; setter forbidden')
+            continue
         if preserve_creation and name == _RP_PROVENANCE:
             _pg_require(current.get(name) == value, 'retired creation mark changed before setter')
             continue
@@ -4717,7 +4790,7 @@ def _rp_set_metadata(path, expected, *, fd, parent_fd, leaf, checkpoint=None, pr
     sealed(); _pg_require(lib.fchflags(fd, expected['flags']) == 0, 'retired flags restore failed')
     sealed()
     before = _rp_identity(os.fstat(fd))
-    observed = _rp_metadata(path)
+    observed = _rp_metadata(path,**({'_root_context':root_context} if root_context else {}))
     TrustedSandboxDirectoryAuthority._sealed_name(parent_fd, leaf, fd)
     _pg_require(before == _rp_identity(os.fstat(fd)) and observed == expected,
                 'retired metadata restore readback mismatch')
@@ -4772,12 +4845,16 @@ def _rp_entry(path):
     return result
 
 
-def _rp_inventory(root):
+def _rp_inventory(root, *, root_context=None):
     """來源獨立 fd 遍歷：不借封包選擇、Git paths 或忽略規則。"""
     result = {}
     device = root.lstat().st_dev
     def walk(path, relative):
-        entry = _rp_entry(path)
+        if relative == '' and root_context is not None:
+            value = os.fstat(root_context['fd'])
+            entry = {'metadata':_rp_metadata(path,_root_context=root_context),'identity':_rp_identity(value),'size':0}
+        else:
+            entry = _rp_entry(path)
         _pg_require(entry['identity']['device'] == device, 'retired cross filesystem member')
         result[relative] = entry
         if entry['metadata']['kind'] != 'dir':
@@ -5210,7 +5287,7 @@ def _rp_content(entry):
     return {k: v for k, v in entry.items() if k not in ('identity', 'children')}
 
 
-def _rp_restore_check(archive, inventory, target, *, full=False, checkpoint=None, progress=None, policy=None):
+def _rp_restore_check(archive, inventory, target, *, full=False, checkpoint=None, progress=None, policy=None, root_creation=None):
     """全骨架＋link圖同存；creation與每次parent重開都沿原owned能力。"""
     import tarfile
     check = checkpoint or (lambda: None)
@@ -5222,7 +5299,7 @@ def _rp_restore_check(archive, inventory, target, *, full=False, checkpoint=None
     finally:
         os.close(parent)
     decoded = _rp_decode(archive, inventory, checkpoint=check)
-    witnesses = {}; directory_owned = {}
+    witnesses = {}; directory_owned = {}; root_witness = None
     directories = sorted((n for n, e in inventory.items() if n and e['metadata']['kind'] == 'dir'),
                          key=lambda n: (len(Path(n).parts), os.fsencode(n)))
     for name in ['', *directories]:
@@ -5239,10 +5316,23 @@ def _rp_restore_check(archive, inventory, target, *, full=False, checkpoint=None
                 from scripts.pantheon_runtime_fs_authority import TrustedSandboxDirectoryAuthority
                 TrustedSandboxDirectoryAuthority._sealed_name(parent, leaf, fd)
                 creation_check(); os.fsync(parent)
-                created = _rp_restored_entry(target / name, fd, parent, leaf)
+                born = _rp_identity(os.fstat(fd))
+                birth = {'relative':name,'identity':born,'parent':_rp_identity(os.fstat(parent)),'leaf':leaf}
+                durable_birth = note('created', name, **{k:v for k,v in birth.items() if k != 'relative'})
+                creation_check()
+                _pg_require(born == _rp_identity(os.fstat(fd)), 'retired directory creation callback changed fd')
+                context = None
+                if name == '' and root_creation is not None:
+                    _pg_require(progress is not None and durable_birth == birth,'retired root profile requires durable native birth')
+                    root_witness = {'policy':root_creation,'birth':birth}
+                    context = _rp_root_context(target,fd,root_witness)
+                created = _rp_restored_entry(target / name, fd, parent, leaf, **({'root_context':context} if context else {}))
+                if context is not None:
+                    _pg_require(created['metadata']['xattrs'] == root_creation['xattrs_hex'],'retired root native creation bytes differ')
+                    root_witness['created'] = created
                 creation_check()
                 _pg_require(created['identity'] == _rp_identity(os.fstat(fd)), 'retired directory snapshot not created fd')
-                note('owned', name, entry=created)
+                note('owned', name, entry=created, **({'root_witness':root_witness} if context else {}))
                 creation_check()
                 _pg_require(created['identity'] == _rp_identity(os.fstat(fd)), 'retired directory owned callback changed fd')
                 directory_owned[name] = {'created': created, 'present': True}
@@ -5306,10 +5396,11 @@ def _rp_restore_check(archive, inventory, target, *, full=False, checkpoint=None
                 _pg_require((before['device'], before['inode'], stat.S_IFMT(before['mode'])) ==
                             (now['device'], now['inode'], stat.S_IFMT(now['mode'])), 'retired metadata directory not owned')
                 note('intent', name, operation='metadata'); metadata_check()
+                context = _rp_root_context(target,fd,root_witness) if name == '' and root_witness else None
                 _rp_set_metadata(target / name, inventory[name]['metadata'], fd=fd, parent_fd=parent_fd,
-                                 leaf=leaf, checkpoint=metadata_check)
+                                 leaf=leaf, checkpoint=metadata_check, **({'root_context':context} if context else {}))
                 metadata_check()
-                sealed = _rp_restored_entry(target / name, fd, parent_fd, leaf)
+                sealed = _rp_restored_entry(target / name, fd, parent_fd, leaf, **({'root_context':context} if context else {}))
                 metadata_check(); note('sealed', name, entry=sealed); metadata_check()
                 _pg_require(sealed['identity'] == _rp_identity(os.fstat(fd)), 'retired directory sealed callback changed fd')
             finally:
@@ -5318,11 +5409,23 @@ def _rp_restore_check(archive, inventory, target, *, full=False, checkpoint=None
             os.close(parent_fd)
     _pg_require(_rp_graph(target, inventory) == graph, 'retired final permission link graph changed')
     if full:
-        actual = _rp_inventory(target)
-        _pg_require({n: _rp_content(e) for n, e in actual.items()} ==
-                    {n: _rp_content(_rp_effective(e, n, witnesses.get(n), policy, actual[n]['identity'], target)) for n, e in inventory.items()}, 'retired full fixture tree mismatch')
-    return {'graph': graph, 'verified_leaves': sum(e['metadata']['kind'] != 'dir' for e in inventory.values()),
-            'namespace_sha256': _canonical_json_sha256(_rp_witnessed_to_json(witnessed)), 'full_tree': full, 'creation_witnesses': witnesses}
+        parent,leaf = _rp_restore_parent(target,'',directory_owned,parent_identity=parent_identity)
+        try:
+            fd = os.open(leaf,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=parent)
+            try:
+                context = _rp_root_context(target,fd,root_witness) if root_witness else None
+                actual = _rp_inventory(target,root_context=context)
+                expected = {n:_rp_effective(e,n,witnesses.get(n),policy,actual[n]['identity'],target) for n,e in inventory.items()}
+                expected[''] = _rp_root_effective(expected[''],root_witness)
+                _pg_require({n:_rp_content(e) for n,e in actual.items()} == {n:_rp_content(e) for n,e in expected.items()},
+                            'retired full fixture tree mismatch')
+                _rp_restore_boundary(target,'',directory_owned,parent,parent_identity,check,fd)
+            finally:os.close(fd)
+        finally:os.close(parent)
+    proof = {'graph': graph, 'verified_leaves': sum(e['metadata']['kind'] != 'dir' for e in inventory.values()),
+             'namespace_sha256': _canonical_json_sha256(_rp_witnessed_to_json(witnessed)), 'full_tree': full, 'creation_witnesses': witnesses}
+    if root_witness is not None:proof['root_creation_witness'] = root_witness
+    return proof
 
 
 def _rp_witnessed_to_json(witnessed):
@@ -5376,12 +5479,13 @@ def _rp_verification_members(receipt, inventory, *, apply_cleanup=True):
                 and 0 <= v.get('regular_done', 0) <= len(files), 'retired restore progress outside source namespace')
     members = {}
     for name, (inode, created_ctime, sealed_ctime) in zip(directories, pins):
-        before = dict(v['directory_metadata']); before['mtime_ns'] = 0
+        before = dict(v.get('root_directory_metadata', v.get('directory_metadata')) if name == '' else v['directory_metadata']); before['mtime_ns'] = 0
         identity = {'device': v['device'], 'inode': inode, 'ctime_ns': created_ctime,
                     'mode': stat.S_IFDIR | before['mode'], 'size': 0, 'nlink': 2}
         record = {'created': {'metadata': before, 'identity': identity, 'size': 0}, 'present': True}
         if sealed_ctime:
-            record['sealed'] = {'metadata': inventory[name]['metadata'], 'identity': {**identity, 'ctime_ns': sealed_ctime}, 'size': 0}
+            expected = _rp_root_effective(inventory[name],v.get('root_creation_witness')) if name == '' else inventory[name]
+            record['sealed'] = {'metadata': expected['metadata'], 'identity': {**identity, 'ctime_ns': sealed_ctime}, 'size': 0}
         members[name] = record
     for name, record in zip(links, v.get('links', [])):
         members[name] = {**record, 'present': True}
@@ -5414,7 +5518,12 @@ def _rp_restore_progress(receipt, request, root, checkpoint, *, inventory):
         return v['current']
     def note(action, name, **facts):
         checkpoint()
-        if action == 'intent':
+        if action == 'created':
+            _pg_require(v['intent'] and v['intent']['relative'] == name and v['intent']['operation'] == 'mkdir'
+                        and name == directories[len(rows)] and v.get('pending_directory') is None,
+                        'retired directory birth outside original intent')
+            v['pending_directory'] = {'relative': name, **facts}
+        elif action == 'intent':
             v['intent'] = {'relative': name, **facts}
             if facts['operation'] == 'write':
                 record(name)['max_extent'] = facts['end']
@@ -5425,13 +5534,20 @@ def _rp_restore_progress(receipt, request, root, checkpoint, *, inventory):
             _pg_require(v['intent'] and v['intent']['relative'] == name, 'retired restore ownership intent missing')
             if kind == 'dir':
                 _pg_require(name == directories[len(rows)], 'retired directory creation not next sealed member')
+                pending = v.get('pending_directory')
+                _pg_require(pending and pending['relative'] == name and pending['identity'] == entry['identity'],
+                            'retired directory metadata lacks original birth')
                 common = {k:value for k,value in entry['metadata'].items() if k != 'mtime_ns'}
-                if rows:
+                if not name:
+                    v['root_directory_metadata'] = common; v['device'] = entry['identity']['device']
+                    if facts.get('root_witness') is not None:v['root_creation_witness'] = facts['root_witness']
+                elif 'directory_metadata' in v:
                     _pg_require(common == v['directory_metadata'], 'retired inherited directory metadata not uniform')
                 else:
-                    v['directory_metadata'] = common; v['device'] = entry['identity']['device']
+                    v['directory_metadata'] = common
                 rows.append([entry['identity']['inode'], entry['identity']['ctime_ns'], 0])
                 _rp_set_directory_pins(v, rows)
+                v.pop('pending_directory')
             elif kind == 'link':
                 _pg_require(name == links[len(v['links'])], 'retired link creation not next sealed member')
                 v['links'].append({'created': entry})
@@ -5465,6 +5581,7 @@ def _rp_restore_progress(receipt, request, root, checkpoint, *, inventory):
             raise PromotionError('retired restore side effect outside original receipt')
         _pg_save(request, receipt)
         checkpoint()
+        if action == 'created':return v['pending_directory']
     return note
 
 
@@ -5514,10 +5631,62 @@ def _rp_restore_boundary(root, name, members, parent, parent_identity, checkpoin
         os.close(verified)
 
 
-def _rp_partial_restore_inventory(root, inventory, archive, receipt, request, checkpoint, *, persist=True, spent=None, policy=None):
+def _rp_verification_root_context(root, fd, verification, root_creation):
+    witness = verification.get('root_creation_witness')
+    _pg_require((witness is None and root_creation is None)
+                or (witness is not None and witness['policy'] == root_creation),
+                'retired root creation profile changed during recovery')
+    return None if witness is None else _rp_root_context(root,fd,witness)
+
+
+def _rp_resolve_directory_birth(root, inventory, receipt, request, checkpoint, *, persist, root_creation):
+    """只從已持久化birth開同inode；不從事後掃描補授所有權。"""
+    from scripts.pantheon_runtime_fs_authority import TrustedSandboxDirectoryAuthority
+    v=receipt['verification']; birth=v.get('pending_directory')
+    if birth is None:return
+    name=birth['relative'];members=_rp_verification_members(receipt,inventory)
+    _pg_require(v.get('intent') == {'relative':name,'operation':'mkdir'}
+                and inventory[name]['metadata']['kind']=='dir', 'retired pending birth intent drift')
+    checkpoint();parent,leaf=_rp_restore_parent(root,name,members)
+    try:
+        value=os.fstat(parent)
+        _pg_require(leaf==birth['leaf'] and (value.st_dev,value.st_ino)
+                    == (birth['parent']['device'],birth['parent']['inode']), 'retired pending birth parent drift')
+        fd=os.open(leaf,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=parent)
+        try:
+            TrustedSandboxDirectoryAuthority._sealed_name(parent,leaf,fd)
+            _pg_require(_rp_identity(os.fstat(fd))==birth['identity'] and not os.listdir(fd),
+                        'retired pending birth identity/namespace drift')
+            witness={'birth':birth,'policy':root_creation} if not name and root_creation else None
+            context=None if witness is None else _rp_root_context(root,fd,witness)
+            entry=_rp_restored_entry(root/name,fd,parent,leaf,**({'root_context':context} if context else {}))
+            if witness is not None:
+                _pg_require(entry['metadata']['xattrs']==root_creation['xattrs_hex'],
+                            'retired pending creation profile bytes drift')
+                witness['created']=entry
+            common={k:value for k,value in entry['metadata'].items() if k!='mtime_ns'}
+            if not name:
+                v['root_directory_metadata']=common;v['device']=entry['identity']['device']
+                if witness is not None:v['root_creation_witness']=witness
+            elif 'directory_metadata' in v:
+                _pg_require(v['directory_metadata']==common,'retired pending inherited metadata drift')
+            else:v['directory_metadata']=common
+            rows=_rp_directory_pins(v);directories,_,_,_=_rp_restore_lists(inventory)
+            _pg_require(name==directories[len(rows)],'retired pending directory not next member')
+            rows.append([entry['identity']['inode'],entry['identity']['ctime_ns'],0]);_rp_set_directory_pins(v,rows)
+            v.pop('pending_directory');v['intent']=None
+            TrustedSandboxDirectoryAuthority._sealed_name(parent,leaf,fd)
+            checkpoint()
+            if persist:_pg_save(request,receipt)
+        finally:os.close(fd)
+    finally:os.close(parent)
+
+
+def _rp_partial_restore_inventory(root, inventory, archive, receipt, request, checkpoint, *, persist=True, spent=None, policy=None, root_creation=None):
     """按已記錄的存活身分和完成前綴驗殘樹，不掃描後重授刪除權。"""
     import tarfile
     verification = receipt['verification']
+    _rp_resolve_directory_birth(root,inventory,receipt,request,checkpoint,persist=persist,root_creation=root_creation)
     cleanup = receipt.setdefault('verification_cleanup', {'removed_count': 0, 'remove_intent': None})
     base = _rp_verification_members(receipt, inventory, apply_cleanup=False)
     order = _rp_postorder({n:r['created'] for n,r in base.items() if r['present']})
@@ -5528,6 +5697,7 @@ def _rp_partial_restore_inventory(root, inventory, archive, receipt, request, ch
     pending = cleanup.get('remove_intent')
     if pending is None and intent.get('operation') == 'unlink': pending = intent['relative']
     if os.path.lexists(root):
+        _pg_require('' in members, 'retired unverified creation requires sealed birth/profile or explicit custody')
         identity = members['']['created']['identity']; actual = root.lstat()
         _pg_require(stat.S_ISDIR(actual.st_mode) and (actual.st_dev, actual.st_ino) ==
                     (identity['device'], identity['inode']), 'retired partial restore foreign root')
@@ -5583,7 +5753,9 @@ def _rp_partial_restore_inventory(root, inventory, archive, receipt, request, ch
                     _pg_require((value.st_dev, value.st_ino, stat.S_IFMT(value.st_mode)) ==
                                 (identity['device'], identity['inode'], stat.S_IFMT(identity['mode'])),
                                 'retired partial restore foreign inode')
-                    observed = _rp_entry(root / name)
+                    context = _rp_verification_root_context(root,fd,verification,root_creation) if not name else None
+                    observed = _rp_restored_entry(root/name,fd,parent,leaf,**({'root_context':context} if context else {}))
+                    if not name:expected=_rp_root_effective(expected,verification.get('root_creation_witness'))
                     if created['metadata']['kind'] == 'dir':
                         children = {os.fsencode(Path(n).name).hex(): n for n in present if n and
                                     (str(Path(n).parent) if str(Path(n).parent) != '.' else '') == name}
@@ -5642,11 +5814,11 @@ def _rp_partial_restore_inventory(root, inventory, archive, receipt, request, ch
     return result
 
 
-def _rp_recover_verification(root, inventory, archive, receipt, request, checkpoint, *, policy=None):
+def _rp_recover_verification(root, inventory, archive, receipt, request, checkpoint, *, policy=None, root_creation=None):
     if 'verification' not in receipt:
         _pg_require(not os.path.lexists(root), 'retired foreign verification tree without ownership')
         return
-    residual = _rp_partial_restore_inventory(root, inventory, archive, receipt, request, checkpoint, policy=policy)
+    residual = _rp_partial_restore_inventory(root, inventory, archive, receipt, request, checkpoint, policy=policy,root_creation=root_creation)
     if residual: _rp_cleanup_scratch(root, residual, receipt, request, checkpoint, source_inventory=inventory)
     _pg_require(not os.path.lexists(root), 'retired verification cleanup incomplete')
     verification = receipt.pop('verification'); cleanup = receipt.pop('verification_cleanup', {})
@@ -5654,6 +5826,7 @@ def _rp_recover_verification(root, inventory, archive, receipt, request, checkpo
                'directories': len(_rp_directory_pins(verification)), 'links': len(verification.get('links', [])),
                'regular_verified': verification.get('regular_done', 0), 'cleanup_completed': cleanup.get('removed_count', 0),
                'metadata_witnesses': verification.get('metadata_witnesses', [])}
+    if 'root_creation_witness' in verification:summary['root_creation_witness']=verification['root_creation_witness']
     receipt.setdefault('verification_history', []).append(summary)
     checkpoint(); _pg_save(request, receipt)
 
@@ -5838,7 +6011,7 @@ def _rp_cancelled_readback(receipt, request, independent=None):
     return readback
 
 
-def _rp_owned_spent(request, receipt, inventory, scratch, checkpoint, *, policy=None):
+def _rp_owned_spent(request, receipt, inventory, scratch, checkpoint, *, policy=None, root_creation=None, unowned_creation=False):
     """只抵扣本筆已封定 capsule／原 receipt／驗過的局部還原，未知暫檔不抵扣。"""
     from scripts.pantheon_runtime_fs_authority import TrustedSandboxDirectoryAuthority
     spent = {'logical_bytes': 0, 'allocated_bytes': 0, 'files': 0, 'archive_bytes': 0, 'receipt_bytes': 0}
@@ -5862,11 +6035,14 @@ def _rp_owned_spent(request, receipt, inventory, scratch, checkpoint, *, policy=
             value = os.fstat(source.fileno())
             spent['archive_bytes'] = value.st_size; spent['logical_bytes'] += value.st_size
             spent['allocated_bytes'] += value.st_blocks * 512; spent['files'] += 1
-            if 'verification' in receipt:
+            if unowned_creation:
+                # 已獨立核對的未知殘根仍計入fresh actual，絕不轉成owned credit。
+                pass
+            elif 'verification' in receipt:
                 # 缺失 intent 的回應遺失可在副本推演，准入完成前絕不寫原 receipt。
                 copy = json.loads(json.dumps(receipt))
                 _rp_partial_restore_inventory(scratch, inventory, source, copy, request, checkpoint,
-                                              persist=False, spent=spent, policy=policy)
+                                              persist=False, spent=spent, policy=policy,root_creation=root_creation)
             else:
                 _pg_require(not os.path.lexists(scratch), 'retired foreign scratch cannot receive capacity credit')
     else:
@@ -5941,6 +6117,10 @@ def _rp_immutable(binding):
         result['barrier_identity'] = binding['barrier_identity']
     if 'metadata_policy' in binding:
         result['metadata_policy'] = binding['metadata_policy']
+    if 'restore_root_creation' in binding:
+        result['restore_root_creation'] = binding['restore_root_creation']
+    if 'creation_recovery' in binding:
+        result['creation_recovery'] = binding['creation_recovery']
     return result
 
 
@@ -5949,6 +6129,7 @@ def _rp_preflight(binding, manifest):
     inventory = _rp_inventory(root)
     graph = _rp_graph(root, inventory)
     _rp_policy(binding, inventory)
+    _rp_creation_policy(binding)
     git = _rp_git(root)
     _pg_require(not git or not git['head'].startswith(('a7fb6736', '3d')), 'retired protected actor excluded')
     dependencies = _rp_qualify(binding, root, git['head'] if git else None)
@@ -6038,9 +6219,104 @@ def _rp_remove(root, inventory, *, receipt, request, recheck):
                               verify=lambda fd: member('', fd), verify_member=member, removal=event)
 
 
+def _rp_creation_event(receipt, authority):
+    events=[e for e in receipt.get('events',[]) if e['action']=='retired-retain-unknown-creation']
+    _pg_require(len(events)<=1,'retired multiple unknown creation custody events')
+    if not events:return None
+    event=events[0]
+    _pg_require(event.get('authority_digest')==_json_digest(authority)
+                and event.get('outcome') in ('INTENT','READBACK'), 'retired creation custody event drift')
+    return event
+
+
+def _rp_creation_snapshot(root, parent, leaf, fd, expected, *, renamed=False):
+    """保全讀回不是出生／刪除權；只核原快照的同fd空目錄及全部metadata。"""
+    from scripts.pantheon_runtime_fs_authority import TrustedSandboxDirectoryAuthority
+    TrustedSandboxDirectoryAuthority._sealed_name(parent,leaf,fd)
+    before=os.fstat(fd)
+    fields={'device':before.st_dev,'inode':before.st_ino,'mode':before.st_mode,'uid':before.st_uid,
+            'gid':before.st_gid,'mtime_ns':before.st_mtime_ns,'ctime_ns':before.st_ctime_ns,
+            'flags':before.st_flags}
+    _pg_require(all(fields[k]==expected[k] for k in fields if not (renamed and k=='ctime_ns')),
+                'retired unknown creation snapshot/namespace drift')
+    fields['names']=sorted(os.listdir(fd))
+    _pg_require(fields['names']==expected['names'],'retired unknown creation snapshot/namespace drift')
+    context={'restore_root':str(root),'fd':fd,'identity':_rp_identity(before),'custody':expected}
+    metadata=_rp_metadata(root,_root_context=context)
+    TrustedSandboxDirectoryAuthority._sealed_name(parent,leaf,fd)
+    _pg_require(_rp_identity(os.fstat(fd))==_rp_identity(before),'retired unknown creation changed while reading')
+    return {'path':str(root),**fields,'xattrs_hex':metadata['xattrs']}
+
+
+def _rp_creation_custody(binding, receipt, request, checkpoint, *, execute=False):
+    """同parent排他rename；原event的INTENT/READBACK承接signal/寫盤失敗。"""
+    import ctypes
+    from scripts.pantheon_runtime_fs_authority import TrustedSandboxDirectoryAuthority
+    authority=binding['creation_recovery'];info=binding.get('_checked_creation_info')
+    if info is None:info,_=_pg_activation().retired_creation_recovery_authority(binding)
+    event=_rp_creation_event(receipt,authority);root=request.transaction_root/'retired-verify'
+    retained=request.transaction_root/authority['retained_leaf']
+    if event is not None and event['outcome']=='READBACK':
+        leaf=retained.name;expected=event['snapshot_after'];renamed=False
+        _pg_require(expected['path']==str(retained)
+                    and all(expected[k]==v for k,v in info['snapshot'].items() if k not in ('path','ctime_ns','scope')),
+                    'retired retained snapshot not original unknown inode')
+    else:
+        source=os.path.lexists(root);destination=os.path.lexists(retained)
+        _pg_require(source!=destination,'retired unknown creation source/destination ambiguous')
+        _pg_require(source or event is not None,'retired unknown creation moved without durable intent')
+        leaf=root.name if source else retained.name;expected=info['snapshot'];renamed=not source
+    with TrustedSandboxDirectoryAuthority(request.transaction_root) as parent:
+        value=os.fstat(parent.fd);sealed=receipt['transaction_identity']
+        _pg_require((value.st_dev,value.st_ino)==(sealed['device'],sealed['inode']),
+                    'retired creation custody transaction parent drift')
+        fd=os.open(leaf,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=parent.fd)
+        try:
+            def check_parent():
+                checkpoint();now=request.transaction_root.lstat()
+                _pg_require(stat.S_ISDIR(now.st_mode) and (now.st_dev,now.st_ino)==(value.st_dev,value.st_ino),
+                            'retired creation custody named parent replaced')
+            check_parent();observed=_rp_creation_snapshot(request.transaction_root/leaf,parent.fd,leaf,fd,expected,renamed=renamed)
+            if not execute or (event is not None and event['outcome']=='READBACK'):return observed
+            if event is None:
+                event=_pg_event(request,receipt,'retired-retain-unknown-creation',authority_digest=_json_digest(authority),
+                                snapshot_before=observed,retained_leaf=retained.name)
+            check_parent()
+            _rp_creation_snapshot(request.transaction_root/leaf,parent.fd,leaf,fd,expected,renamed=renamed)
+            if leaf==root.name:
+                lib=_rp_libc();lib.renameatx_np.argtypes=[ctypes.c_int,ctypes.c_char_p,ctypes.c_int,ctypes.c_char_p,ctypes.c_uint]
+                _pg_require(lib.renameatx_np(parent.fd,os.fsencode(leaf),parent.fd,os.fsencode(retained.name),4)==0,
+                            'retired exclusive unknown creation retention refused')
+                leaf=retained.name;os.fsync(parent.fd)
+            observed=_rp_creation_snapshot(retained,parent.fd,leaf,fd,info['snapshot'],renamed=True)
+            _pg_finish(request,receipt,event,snapshot_after=observed)
+            checkpoint();return observed
+        finally:os.close(fd)
+
+
 def _rp_recover_executor(binding, receipt, plan, claim):
     """一次接手與同to重入分開；原plan、source pin及控制原件永不重寫。"""
     record = receipt.get('executor_adoption')
+    creation=binding.get('creation_recovery');successor=receipt.get('executor_creation_recovery')
+    if creation is not None:
+        info,_=_pg_activation().retired_creation_recovery_authority(binding)
+        predecessor=info['predecessor'];failed=info['failed']
+        _rp_recover_executor(predecessor,failed,failed['plan'],claim)
+        _pg_require(plan==failed['plan'] and receipt['plan_digest']==failed['plan_digest']
+                    and receipt.get('archive_sha256')==failed['archive_sha256']
+                    and record==failed['executor_adoption']
+                    and receipt['transaction_identity']==failed['transaction_identity'],
+                    'retired creation original plan/archive/adoption drift')
+        expected={'kind':'edc-creation-recovery-v1','authority_digest':_json_digest(creation),
+                  'previous_to':record['to'],'to':info['target']}
+        if successor is not None:
+            _pg_require(successor==expected and _rp_creation_event(receipt,creation) is not None,
+                        'retired creation second successor or missing intent')
+            return None
+        _pg_require(receipt==failed and not os.path.lexists(claim),
+                    'retired creation first successor requires exact failed receipt/no claim')
+        return expected
+    _pg_require(successor is None,'retired creation successor downgrade refused')
     request = binding.get('adoption')
     if request is None:
         _pg_require(record is None and plan['binding'] == _rp_immutable(binding), 'retired same receipt/plan authority mismatch')
@@ -6083,6 +6359,10 @@ def preserve_retired_actor(binding_path: Path, *, expected_binding_digest: str,
                 if receipt is not None and (receipt.get('temporary_identity') or
                                             os.path.lexists(archive) or os.path.lexists(temporary)):
                     _rp_capsule_checkpoint(request, receipt, capsule_cache, capsule_handles)
+                if receipt is not None and b.get('creation_recovery') is not None:
+                    event=_rp_creation_event(receipt,b['creation_recovery'])
+                    if event is not None and event['outcome']=='READBACK':
+                        _rp_creation_custody(b,receipt,request,lambda:None)
                 return sample
             def fullcheck():
                 telemetry_cache.clear()
@@ -6131,18 +6411,27 @@ def preserve_retired_actor(binding_path: Path, *, expected_binding_digest: str,
                 _rp_policy(b, inventory)
                 if pending_adoption is not None:
                     _pg_require(_rp_inventory(root) == inventory, 'retired adoption source witness drift')
-                spent = _rp_owned_spent(request, receipt, inventory, restored, recheck, policy=_rp_policy(b, inventory))
+                unowned_creation=False
+                if b.get('creation_recovery') is not None:
+                    _rp_creation_custody(b,receipt,request,recheck)
+                    event=_rp_creation_event(receipt,b['creation_recovery'])
+                    unowned_creation=event is None or event['outcome']!='READBACK'
+                spent = _rp_owned_spent(request, receipt, inventory, restored, recheck, policy=_rp_policy(b, inventory),
+                                        root_creation=_rp_creation_policy(b),unowned_creation=unowned_creation)
                 receipt['recovery_peak'] = _rp_peak(b, m, inventory, owned_spent=spent)
                 baseline = receipt['recovery_peak']['resources']
                 request = _RetiredControllerRequest(request.transaction_root, request.old_manifest_path, recheck, receipt['recovery_peak']['control_bound'])
                 telemetry_cache.clear()
                 recheck()
                 if pending_adoption is not None:
-                    receipt['executor_adoption'] = pending_adoption
+                    if pending_adoption.get('kind')=='edc-creation-recovery-v1':
+                        receipt['executor_creation_recovery']=pending_adoption
+                    else:receipt['executor_adoption'] = pending_adoption
                     receipt.setdefault('binding_history', []).append(expected_binding_digest)
-                    _pg_save(request, receipt)
+                    if not unowned_creation:_pg_save(request, receipt)
                 elif expected_binding_digest not in receipt.setdefault('binding_history', []):
                     receipt['binding_history'].append(expected_binding_digest)
+                if unowned_creation:_rp_creation_custody(b,receipt,request,recheck,execute=True)
             if receipt['status'] == 'COMPLETE':
                 with _rp_owned_capsule(request, receipt, checkpoint=recheck) as stream:
                     _pg_require(_rp_hash_stream(stream, recheck) == receipt['archive_sha256']
@@ -6181,18 +6470,18 @@ def preserve_retired_actor(binding_path: Path, *, expected_binding_digest: str,
                 _pg_require(_rp_hash_stream(stream, recheck) == receipt['archive_sha256'], 'retired archive changed')
                 _rp_decode(stream, inventory, checkpoint=recheck)
                 if receipt['status'] == 'ARCHIVED':
-                    _rp_recover_verification(restored, inventory, stream, receipt, request, recheck, policy=_rp_policy(b, inventory))
+                    _rp_recover_verification(restored, inventory, stream, receipt, request, recheck, policy=_rp_policy(b, inventory),root_creation=_rp_creation_policy(b))
                     receipt['verification'] = {'directory_pins': '', 'links': [], 'regular_done': 0, 'current': None, 'intent': None}
                     receipt['verification_cleanup'] = {'removed_count': 0, 'remove_intent': None}
                     _pg_event(request, receipt, 'retired-restore-intent', path=str(restored))
                     note = _rp_restore_progress(receipt, request, restored, recheck, inventory=inventory)
-                    proof = _rp_restore_check(stream, inventory, restored, checkpoint=recheck, progress=note, policy=_rp_policy(b, inventory))
+                    proof = _rp_restore_check(stream, inventory, restored, checkpoint=recheck, progress=note, policy=_rp_policy(b, inventory),root_creation=_rp_creation_policy(b))
                     _pg_require(proof['graph'] == plan['graph'] and _rp_inventory(root) == inventory,
                                 'retired source/graph drift after restore')
                     receipt['restore_proof'] = proof; _pg_save(request, receipt)
-                    scratch = _rp_partial_restore_inventory(restored, inventory, stream, receipt, request, recheck, policy=_rp_policy(b, inventory))
+                    scratch = _rp_partial_restore_inventory(restored, inventory, stream, receipt, request, recheck, policy=_rp_policy(b, inventory),root_creation=_rp_creation_policy(b))
                     _rp_cleanup_scratch(restored, scratch, receipt, request, recheck, source_inventory=inventory)
-                    _rp_recover_verification(restored, inventory, stream, receipt, request, recheck, policy=_rp_policy(b, inventory))
+                    _rp_recover_verification(restored, inventory, stream, receipt, request, recheck, policy=_rp_policy(b, inventory),root_creation=_rp_creation_policy(b))
                     receipt['status'] = 'VERIFIED'; _pg_save(request, receipt)
             if receipt['status'] == 'VERIFIED':
                 fullcheck(); _pg_require(_rp_inventory(root) == inventory, 'retired source drift before claim')
@@ -6256,7 +6545,8 @@ def _rp_cleanup_scratch(root, inventory, receipt, request, recheck, *, source_in
             expected = {os.fsdecode(bytes.fromhex(c[0])) for c in entry['children']
                         if (f'{name}/{os.fsdecode(bytes.fromhex(c[0]))}' if name else os.fsdecode(bytes.fromhex(c[0]))) not in removed}
             _pg_require(set(os.listdir(fd)) == expected, 'retired scratch foreign child')
-            metadata = _rp_metadata(root / name)
+            witness=receipt['verification'].get('root_creation_witness') if not name else None
+            metadata = _rp_metadata(root/name,**({'_root_context':_rp_root_context(root,fd,witness)} if witness else {}))
             _pg_require(all(metadata[k] == entry['metadata'][k] for k in metadata if k != 'mtime_ns'),
                         'retired scratch directory metadata drift')
         else:

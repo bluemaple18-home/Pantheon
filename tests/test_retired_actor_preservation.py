@@ -141,6 +141,357 @@ def test_checkpoint_path_reuse_still_refuses_revoked_go(case):
         with pytest.raises(activation.RuntimeActivationError,match='go revoked'):check()
 
 
+def test_creation_identity_is_durable_before_metadata_reader_can_refuse(case,monkeypatch):
+    c=case;plan=_plan(c);reader=promotion._rp_restored_entry;observed=[]
+    def refused(path,fd,parent_fd,leaf,**kwargs):
+        if Path(path)==c['tx']/'retired-verify':
+            observed.append(promotion._rp_identity(os.fstat(fd)))
+            raise promotion.PromotionError('fixture metadata reader refused before owned')
+        return reader(path,fd,parent_fd,leaf,**kwargs)
+    monkeypatch.setattr(promotion,'_rp_restored_entry',refused)
+    with pytest.raises(promotion.PromotionError,match='fixture metadata reader'):_run(c,plan)
+    receipt=json.loads((c['tx']/'publisher-guard-receipt.json').read_bytes())
+    pending=receipt['verification'].get('pending_directory')
+    assert observed and pending and pending['relative']=='' and pending['identity']==observed[0]
+    assert pending['parent']['inode']==c['tx'].stat().st_ino and pending['leaf']=='retired-verify'
+    assert receipt['status']=='ARCHIVED' and receipt['removed_count']==0
+    monkeypatch.setattr(promotion,'_rp_restored_entry',reader)
+    assert _run(c,plan,recovering=True)['status']=='COMPLETE'
+
+
+@contextmanager
+def _creation_root_sample(tmp_path,monkeypatch):
+    """真FD與metadata syscall；僅MACL讀值是明示替身，不建立安全grant。"""
+    root=tmp_path/'retired-verify';root.mkdir(mode=0o700)
+    fd=os.open(root,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+    parent=os.open(tmp_path,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+    native=promotion._rp_raw_directory_attrs(fd)
+    macl='11'*72;attrs={**native,promotion._RP_MACL:macl};writes=[]
+    birth={'relative':'','identity':promotion._rp_identity(os.fstat(fd)),
+           'parent':promotion._rp_identity(os.fstat(parent)),'leaf':root.name}
+    policy={'kind':'restore-root-macl-v1','root':str(tmp_path/'source'),
+            'transaction_root':str(tmp_path),'restore_root':str(root),'xattrs_hex':dict(attrs)}
+    witness={'policy':policy,'birth':birth}
+    context=promotion._rp_root_context(root,fd,witness)
+    raw=promotion._rp_libc()
+    def named(args):
+        if isinstance(args[0],int):return args[0]==fd
+        return os.fsdecode(args[0])==str(root)
+    def listing(function):
+        def invoke(*args):
+            if not named(args):return function(*args)
+            body=b''.join(os.fsencode(n)+b'\0' for n in attrs)
+            if args[1] is not None:ctypes.memmove(args[1],body,len(body))
+            return len(body)
+        return invoke
+    def reading(function):
+        def invoke(*args):
+            if not named(args):return function(*args)
+            body=bytes.fromhex(attrs[os.fsdecode(args[1])])
+            if args[2] is not None:ctypes.memmove(args[2],body,len(body))
+            return len(body)
+        return invoke
+    def writing(function):
+        def invoke(*args):
+            writes.append(os.fsdecode(args[1]))
+            assert args[1]!=b'com.apple.macl','不得對安全grant做set/remove'
+            return function(*args)
+        return invoke
+    class Lib:
+        def __init__(self):
+            for name in ('listxattr','flistxattr'):setattr(self,name,listing(getattr(raw,name)))
+            for name in ('getxattr','fgetxattr'):setattr(self,name,reading(getattr(raw,name)))
+            for name in ('fsetxattr','fremovexattr'):setattr(self,name,writing(getattr(raw,name)))
+        def __getattr__(self,name):return getattr(raw,name)
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(promotion,'_rp_libc',Lib)
+            yield root,fd,parent,context,attrs,writes,native,patch
+    finally:os.close(fd);os.close(parent)
+
+
+def test_creation_root_reader_setter_preserves_macl_without_grant_write(tmp_path,monkeypatch):
+    with _creation_root_sample(tmp_path,monkeypatch) as (root,fd,parent,context,attrs,writes,native,patch):
+        with pytest.raises(promotion.PromotionError,match='unknown xattr'):promotion._rp_metadata(root)
+        expected=promotion._rp_metadata(root,_root_context=context)
+        assert expected['xattrs']==attrs and len(bytes.fromhex(attrs['com.apple.macl']))==72
+        expected['xattrs']=dict(native);expected['mode']=0o750;expected['mtime_ns']=1700000000123456789
+        promotion._rp_set_metadata(root,expected,fd=fd,parent_fd=parent,leaf=root.name,
+                                   root_context=context,preserve_creation=True)
+        observed=promotion._rp_restored_entry(root,fd,parent,root.name,root_context=context)
+        assert observed['metadata']=={**expected,'xattrs':attrs}
+        assert promotion._rp_inventory(root,root_context=context)['']['metadata']==observed['metadata']
+        assert 'com.apple.macl' not in writes
+    # 離開讀值替身後，真FD reader證實測試沒有寫入MACL或其他新attr。
+    reopened=os.open(root,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+    try:assert promotion._rp_raw_directory_attrs(reopened)==native
+    finally:os.close(reopened)
+
+
+@pytest.mark.parametrize('bad',['value','length','unknown','identity','parent','scope','birth','acl'])
+def test_creation_root_reader_rejects_mismatch_before_setter(tmp_path,monkeypatch,bad):
+    with _creation_root_sample(tmp_path,monkeypatch) as (root,fd,parent,context,attrs,writes,native,patch):
+        expected=promotion._rp_metadata(root,_root_context=context);before=os.fstat(fd)
+        if bad=='value':attrs['com.apple.macl']='22'*72
+        elif bad=='length':attrs['com.apple.macl']='11'*71
+        elif bad=='unknown':attrs['com.apple.unknown']='ff'
+        elif bad=='identity':context['identity']={**context['identity'],'inode':-1}
+        elif bad=='parent':context['birth']['parent']['inode']=-1
+        elif bad=='scope':context['restore_root']=str(root/'child')
+        elif bad=='birth':context['birth']=None
+        else:
+            import struct
+            original=promotion._rp_libc
+            class ACL:
+                def __init__(self):self.raw=original()
+                def __getattr__(self,n):return getattr(self.raw,n)
+                @staticmethod
+                def getattrlist(path,attributes,buffer,size,options):
+                    ctypes.memmove(buffer,struct.pack('=IiI',12,8,4),12);return 0
+            patch.setattr(promotion,'_rp_libc',ACL)
+        with pytest.raises(promotion.PromotionError):
+            promotion._rp_set_metadata(root,expected,fd=fd,parent_fd=parent,leaf=root.name,root_context=context,preserve_creation=True)
+        assert promotion._rp_identity(os.fstat(fd))==promotion._rp_identity(before) and not writes
+
+
+@contextmanager
+def _creation_grant_reads(c,monkeypatch):
+    """僅自有scratch/保留根讀值注入72B MACL；所有寫入與其餘native API仍是真實。"""
+    original=promotion._rp_libc;writes=[]
+    def operand(value):
+        if not c.get('_creation_grant_enabled',False):return False
+        if not isinstance(value,int):
+            p=Path(os.fsdecode(value));return p.parent==c['tx'] and p.name.startswith('retired-verify')
+        actual=os.fstat(value)
+        for p in c['tx'].iterdir():
+            if p.name.startswith('retired-verify') and p.is_dir():
+                now=p.lstat()
+                if (now.st_dev,now.st_ino)==(actual.st_dev,actual.st_ino):return True
+        return False
+    class Lib:
+        def __init__(self):
+            self.raw=original()
+            for n in ('listxattr','flistxattr'):setattr(self,n,self.listing(getattr(self.raw,n)))
+            for n in ('getxattr','fgetxattr'):setattr(self,n,self.reading(getattr(self.raw,n)))
+            for n in ('fsetxattr','fremovexattr'):setattr(self,n,self.writing(getattr(self.raw,n)))
+        def __getattr__(self,n):return getattr(self.raw,n)
+        def listing(self,fn):
+            def call(*a):
+                if not operand(a[0]):return fn(*a)
+                size=fn(a[0],None,0,*a[3:]);assert 0<=size<65536
+                buf=ctypes.create_string_buffer(max(1,size));assert fn(a[0],buf,size,*a[3:])==size
+                body=buf.raw[:size]+b'com.apple.macl\0'
+                if a[1] is not None:ctypes.memmove(a[1],body,len(body))
+                return len(body)
+            return call
+        def reading(self,fn):
+            def call(*a):
+                if not operand(a[0]) or a[1]!=b'com.apple.macl':return fn(*a)
+                if a[2] is not None:ctypes.memmove(a[2],b'\x11'*72,72)
+                return 72
+            return call
+        def writing(self,fn):
+            def call(*a):
+                writes.append(os.fsdecode(a[1]));assert a[1]!=b'com.apple.macl'
+                return fn(*a)
+            return call
+    with monkeypatch.context() as patch:
+        patch.setattr(promotion,'_rp_libc',Lib)
+        yield writes
+
+
+def _creation_failed_seed(c,monkeypatch):
+    """重建c003已觀測形狀；明示舊created-note缺口替身，不聲稱在跑舊binary。"""
+    c=_local_source_case(c,monkeypatch);plan=_local_legacy_seed(c,monkeypatch)
+    factory=promotion._rp_restore_progress;reader=promotion._rp_restored_entry;started=[]
+    def progress(*a,**kw):
+        note=factory(*a,**kw);started.append(True)
+        def old_note(action,*args,**facts):
+            if action=='created':return None
+            return note(action,*args,**facts)
+        return old_note
+    def refused(path,*a,**kw):
+        if started and Path(path)==c['tx']/'retired-verify':
+            raise promotion.PromotionError('retired unknown xattr/ACL')
+        return reader(path,*a,**kw)
+    with monkeypatch.context() as patch:
+        patch.setattr(promotion,'_rp_restore_progress',progress);patch.setattr(promotion,'_rp_restored_entry',refused)
+        with pytest.raises(promotion.PromotionError,match='unknown xattr'):_run(c,plan,recovering=True)
+    receipt=activation.load_action_receipt(c['tx']/'publisher-guard-receipt.json')
+    assert receipt['verification']['directory_pins']=='' and 'pending_directory' not in receipt['verification']
+    c['_creation_grant_enabled']=True
+    old=c['scratch']/'executed-c003-binding.json';_write(old,c['binding'])
+    def descriptor(path):return {'path':str(path),'sha256':promotion.file_sha256(path)}
+    failed=c['scratch']/'failed-c003.json';_write(failed,receipt)
+    root=c['tx']/'retired-verify';s=root.lstat();fd=os.open(root,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+    try:attrs=promotion._rp_raw_directory_attrs(fd)
+    finally:os.close(fd)
+    snapshot={'path':str(root),'device':s.st_dev,'inode':s.st_ino,'mode':s.st_mode,'uid':s.st_uid,'gid':s.st_gid,
+              'mtime_ns':s.st_mtime_ns,'ctime_ns':s.st_ctime_ns,'flags':s.st_flags,'names':[],'xattrs_hex':attrs}
+    snap=c['scratch']/'unknown-empty-root.json';_write(snap,snapshot)
+    stack=c['scratch']/'creation-stack.txt';stack.write_bytes(b'captured synthetic retired unknown xattr/ACL\n');stack.chmod(0o600)
+    predecessor_go=dict(c['binding']['approval'])
+    c['go_path']=c['scratch']/'creation-new-go.json';c['binding']['approval']={'path':str(c['go_path']),'sha256':''}
+    c['binding']['restore_root_creation']={'kind':'restore-root-macl-v1','root':str(c['root']),
+        'transaction_root':str(c['tx']),'restore_root':str(root),'xattrs_hex':attrs}
+    target={k:c['binding'].get(k) for k in ('source_head','source_files','metadata_policy','restore_root_creation')}
+    c['binding']['creation_recovery']={'kind':'edc-creation-recovery-v1','predecessor_binding':descriptor(old),
+        'predecessor_go':predecessor_go,'failed_receipt':descriptor(failed),'failed_directory':descriptor(snap),
+        'failure_stack':descriptor(stack),'retained_leaf':'retired-verify.unowned-'+promotion.file_sha256(failed)[:20],
+        'target':target}
+    c['go']['creation_recovery_operations']=['retain-unknown-empty-root','one-c003-successor'];_reseal(c)
+    return c,plan,receipt,snapshot
+
+
+def test_creation_public_custody_and_one_successor_keep_original_fact(case,monkeypatch):
+    c=case
+    with _creation_grant_reads(c,monkeypatch) as writes:
+        c,plan,failed,snapshot=_creation_failed_seed(c,monkeypatch)
+        result=_run(c,plan,recovering=True)
+        assert result['status']=='COMPLETE' and result['plan']==failed['plan']
+        assert result['executor_adoption']==failed['executor_adoption']
+        assert result['executor_creation_recovery']['to']==c['binding']['creation_recovery']['target']
+        retained=c['tx']/c['binding']['creation_recovery']['retained_leaf']
+        assert retained.stat().st_ino==snapshot['inode'] and list(retained.iterdir())==[]
+        assert 'com.apple.macl' not in writes
+        assert _run(c,plan,recovering=True)['status']=='COMPLETE'
+
+
+@pytest.mark.parametrize('bad',['no-scope','namespace','target','snapshot','foreign-retained'])
+def test_creation_unknown_root_authority_failure_preserves_originals(case,monkeypatch,bad):
+    c=case
+    with _creation_grant_reads(c,monkeypatch):
+        c,plan,failed,snapshot=_creation_failed_seed(c,monkeypatch)
+        path=c['tx']/'publisher-guard-receipt.json';before=path.read_bytes()
+        archive=promotion.file_sha256(c['tx']/'retired-complete.tar');source=promotion._rp_inventory(c['root'])
+        root=c['tx']/'retired-verify';retained=c['tx']/c['binding']['creation_recovery']['retained_leaf']
+        if bad=='no-scope':c['go'].pop('creation_recovery_operations');_reseal(c)
+        elif bad=='namespace':(root/'foreign').write_bytes(b'foreign body')
+        elif bad=='target':
+            c['binding']['creation_recovery']['target']={**c['binding']['creation_recovery']['target'],'source_head':'f'*40};_reseal(c)
+        elif bad=='snapshot':
+            descriptor=c['binding']['creation_recovery']['failed_directory'];p=Path(descriptor['path'])
+            value=json.loads(p.read_bytes());value['inode']+=1;descriptor['sha256']=_write(p,value);_reseal(c)
+        else:retained.mkdir();(retained/'foreign').write_bytes(b'leave retained foreign')
+        stat_before=root.lstat();raw=promotion._rp_raw_directory_attrs
+        with pytest.raises((promotion.PromotionError,activation.RuntimeActivationError,OSError)):_run(c,plan,recovering=True)
+        assert path.read_bytes()==before and root.lstat()==stat_before
+        assert promotion.file_sha256(c['tx']/'retired-complete.tar')==archive and promotion._rp_inventory(c['root'])==source
+        if bad=='namespace':assert (root/'foreign').read_bytes()==b'foreign body'
+        if bad=='foreign-retained':assert (retained/'foreign').read_bytes()==b'leave retained foreign'
+
+
+@pytest.mark.parametrize('point',['intent','renamed','enospc'])
+def test_creation_custody_interruption_same_receipt_recovers_without_repin(case,monkeypatch,point):
+    c=case
+    with _creation_grant_reads(c,monkeypatch):
+        c,plan,failed,snapshot=_creation_failed_seed(c,monkeypatch)
+        event=promotion._pg_event;finish=promotion._pg_finish;save=promotion._pg_save;hit=[]
+        def interrupted_event(request,receipt,action,**facts):
+            result=event(request,receipt,action,**facts)
+            if action=='retired-retain-unknown-creation':hit.append(action);raise promotion.PromotionCrashStop('intent crash')
+            return result
+        def interrupted_finish(request,receipt,item,**facts):
+            if item['action']=='retired-retain-unknown-creation':hit.append('renamed');raise promotion.PromotionCrashStop('rename crash')
+            return finish(request,receipt,item,**facts)
+        def no_space(request,receipt):
+            if any(e['action']=='retired-retain-unknown-creation' for e in receipt['events']):
+                import errno
+                hit.append('enospc');raise OSError(errno.ENOSPC,'synthetic receipt full')
+            return save(request,receipt)
+        with monkeypatch.context() as patch:
+            patch.setattr(promotion,{'intent':'_pg_event','renamed':'_pg_finish','enospc':'_pg_save'}[point],
+                              {'intent':interrupted_event,'renamed':interrupted_finish,'enospc':no_space}[point])
+            with pytest.raises((promotion.PromotionCrashStop,OSError)):_run(c,plan,recovering=True)
+        assert hit
+        result=_run(c,plan,recovering=True)
+        assert result['status']=='COMPLETE' and result['executor_adoption']==failed['executor_adoption']
+        retained=c['tx']/c['binding']['creation_recovery']['retained_leaf']
+        assert retained.stat().st_ino==snapshot['inode'] and list(retained.iterdir())==[]
+        assert len([e for e in result['events'] if e['action']=='retired-retain-unknown-creation'])==1
+
+
+def test_creation_profile_public_pending_recover_all_consumers(case,monkeypatch):
+    c=case;c['_creation_grant_enabled']=True
+    c['binding']['restore_root_creation']=_creation_probe_profile(c);_reseal(c)
+    with _creation_grant_reads(c,monkeypatch) as writes:
+        plan=_plan(c);reader=promotion._rp_restored_entry
+        def interrupted(path,*a,**kw):
+            if Path(path)==c['tx']/'retired-verify':raise promotion.PromotionCrashStop('after durable birth')
+            return reader(path,*a,**kw)
+        with monkeypatch.context() as patch:
+            patch.setattr(promotion,'_rp_restored_entry',interrupted)
+            with pytest.raises(promotion.PromotionCrashStop):_run(c,plan)
+        failed=activation.load_action_receipt(c['tx']/'publisher-guard-receipt.json')
+        assert failed['verification']['pending_directory']['relative']==''
+        result=_run(c,plan,recovering=True)
+        assert result['status']=='COMPLETE' and 'com.apple.macl' not in writes
+        witnesses=[v['root_creation_witness'] for v in result['verification_history'] if 'root_creation_witness' in v]
+        assert len(witnesses)==2 and all(w['policy']==c['binding']['restore_root_creation'] for w in witnesses)
+        assert 'com.apple.macl' not in plan['inventory']['']['metadata']['xattrs']
+
+
+def test_creation_profile_same_full_restorer_small_tree(case,monkeypatch):
+    c=case;c['_creation_grant_enabled']=True
+    source=c['scratch']/'micro-source';(source/'nested').mkdir(parents=True)
+    (source/'nested/leaf').write_bytes(b'payload');os.symlink('nested',source/'alias')
+    inventory=promotion._rp_inventory(source);archive=c['tx']/'micro-complete.tar';promotion._rp_pack(source,archive)
+    root=c['tx']/'retired-verify';receipt={}
+    request=promotion._RetiredControllerRequest(c['tx'],Path(c['binding']['manifest_path']))
+    progress=promotion._rp_restore_progress(receipt,request,root,lambda:None,inventory=inventory)
+    profile=_creation_probe_profile(c);profile['root']=str(source)
+    with _creation_grant_reads(c,monkeypatch) as writes:
+        setter=promotion._rp_set_metadata
+        def diagnosed(path,expected,**kw):
+            try:return setter(path,expected,**kw)
+            except promotion.PromotionError as error:
+                raise AssertionError({'path':str(path),'root_context':bool(kw.get('root_context')),
+                                      'attrs':promotion._rp_raw_directory_attrs(kw['fd']),'error':str(error)}) from error
+        monkeypatch.setattr(promotion,'_rp_set_metadata',diagnosed)
+        result=promotion._rp_restore_check(archive,inventory,root,full=True,progress=progress,root_creation=profile)
+        assert result['full_tree'] and result['root_creation_witness']['birth']['identity']['inode']==root.stat().st_ino
+        assert (root/'nested/leaf').read_bytes()==b'payload' and os.readlink(root/'alias')=='nested'
+        assert 'com.apple.macl' not in writes
+
+
+@pytest.mark.parametrize('parent_swap',[False,True])
+def test_creation_custody_post_intent_foreign_name_or_parent_untouched(case,monkeypatch,parent_swap):
+    c=case
+    with _creation_grant_reads(c,monkeypatch):
+        c,plan,failed,snapshot=_creation_failed_seed(c,monkeypatch)
+        original=promotion._pg_event;foreign=[];held=c['scratch']/'held-original'
+        def replace(request,receipt,action,**facts):
+            event=original(request,receipt,action,**facts)
+            if action=='retired-retain-unknown-creation':
+                path=c['tx'] if parent_swap else c['tx']/'retired-verify'
+                path.rename(held);path.mkdir(mode=0o751);(path/'foreign-body').write_bytes(b'foreign')
+                c['_creation_grant_enabled']=False
+                try:foreign.append((path,_fd_fix_snapshot(path)))
+                finally:c['_creation_grant_enabled']=True
+            return event
+        with monkeypatch.context() as patch:
+            patch.setattr(promotion,'_pg_event',replace)
+            with pytest.raises((promotion.PromotionError,activation.RuntimeActivationError,OSError,ValueError)) as caught:_run(c,plan,recovering=True)
+        assert foreign,str(caught.value)
+        c['_creation_grant_enabled']=False
+        try:assert _fd_fix_snapshot(foreign[0][0])==foreign[0][1]
+        finally:c['_creation_grant_enabled']=True
+        own=held/'retired-verify' if parent_swap else held
+        assert own.stat().st_ino==snapshot['inode']
+        assert promotion._rp_inventory(c['root'])==plan['inventory']
+
+
+def _creation_probe_profile(c):
+    """fixture明列自身native建立attrs，不把未列provenance假設成空值。"""
+    root=c['tx']/'profile-probe';root.mkdir(mode=0o700)
+    fd=os.open(root,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+    try:attrs=promotion._rp_raw_directory_attrs(fd)
+    finally:os.close(fd)
+    root.rmdir()
+    return {'kind':'restore-root-macl-v1','root':str(c['root']),'transaction_root':str(c['tx']),
+            'restore_root':str(c['tx']/'retired-verify'),'xattrs_hex':{**attrs,'com.apple.macl':'11'*72}}
+
+
 def _write(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(value, sort_keys=True))

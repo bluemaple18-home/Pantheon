@@ -394,6 +394,109 @@ def retired_operator_identity(pid: int | None = None) -> dict:
     return {'pid': pid, 'uid': os.getuid(), 'birth': birth}
 
 
+def retired_creation_profile(binding):
+    """只驗本筆go所明列的restore根，不變更Source/archive的metadata profile。"""
+    policy=binding.get('restore_root_creation')
+    if policy is None:return None
+    _require(type(policy) is dict and set(policy)=={'kind','root','transaction_root','restore_root','xattrs_hex'}
+             and policy['kind']=='restore-root-macl-v1' and policy['root']==binding['root']
+             and policy['transaction_root']==binding['transaction_root']
+             and policy['restore_root']==str(Path(binding['transaction_root'])/'retired-verify'),
+             'maintenance creation profile scope invalid')
+    attrs=policy['xattrs_hex']
+    _require(type(attrs) is dict and 'com.apple.macl' in attrs
+             and set(attrs)<={'com.apple.macl','com.apple.provenance'}
+             and all(isinstance(v,str) and len(v)%2==0 and re.fullmatch('[0-9a-f]*',v) for v in attrs.values())
+             and len(attrs['com.apple.macl'])==144 and sum(len(v) for v in attrs.values())<=131072,
+             'maintenance creation profile bytes invalid')
+    return policy
+
+
+def retired_creation_recovery_authority(binding):
+    """只為原EDC故障原件的一次具名繼任；不授未知殘根刪除權。"""
+    c=binding.get('creation_recovery')
+    if c is None:return None,{}
+    _require(type(c) is dict and set(c)=={'kind','predecessor_binding','predecessor_go','failed_receipt',
+             'failed_directory','failure_stack','retained_leaf','target'} and c['kind']=='edc-creation-recovery-v1',
+             'maintenance creation recovery schema invalid')
+    stamps={}
+    def raw_read(d):
+        _require(type(d) is dict and set(d)=={'path','sha256'},'maintenance creation evidence descriptor invalid')
+        path=Path(d['path']);stamp=_retired_file_stamp(path);raw=_exact_bytes(path)
+        _require(_digest(raw)==d['sha256'] and _retired_file_stamp(path)==stamp
+                 and stat.S_IMODE(path.stat().st_mode)==0o600,'maintenance creation evidence drift')
+        if binding['purpose']=='fixture':
+            _require(path.resolve(strict=True).is_relative_to(Path(binding['fixture_root'])),
+                     'fixture creation evidence escapes fixture')
+        stamps[str(path)]=stamp;return raw
+    predecessor=json.loads(raw_read(c['predecessor_binding']))
+    old_go=json.loads(raw_read(c['predecessor_go']))
+    _require(c['predecessor_go']['sha256']==predecessor['approval']['sha256']
+             and old_go.get('authorization_status')=='AUTHORIZED' and old_go.get('revoked') is False
+             and old_go.get('kind')==predecessor['kind'] and old_go.get('purpose')==binding['purpose']
+             and old_go.get('operations')==['preserve-retired-actor','recover-retired-actor']
+             and all(old_go.get(k)==v for k,v in predecessor.items() if k not in ('schema_version','kind','purpose','approval')),
+             'maintenance creation predecessor go/binding mismatch')
+    _require('creation_recovery' not in predecessor and 'restore_root_creation' not in predecessor,
+             'maintenance creation second successor refused')
+    origin,origin_stamps=retired_adoption_origin(predecessor);stamps.update(origin_stamps)
+    _require(origin is not None,'maintenance creation requires original EDC adoption')
+    mutable={'source_head','source_files','operator','window','approval','creation_recovery','restore_root_creation'}
+    _require({k:v for k,v in binding.items() if k not in mutable and not k.startswith('_checked_')}
+             == {k:v for k,v in predecessor.items() if k not in mutable},
+             'maintenance creation original control/policy drift')
+    _require(binding['source_files']['scripts/pantheon_runtime_fs_authority.py']
+             == predecessor['source_files']['scripts/pantheon_runtime_fs_authority.py'],
+             'maintenance creation fs authority changed')
+    profile=retired_creation_profile(binding)
+    target={'source_head':binding['source_head'],'source_files':binding['source_files'],
+            'metadata_policy':binding.get('metadata_policy'),'restore_root_creation':profile}
+    _require(profile is not None and c['target']==target,'maintenance creation fixed successor mismatch')
+    go=json.loads(raw_read(binding['approval']))
+    _require(go.get('authorization_status')=='AUTHORIZED' and go.get('revoked') is False
+             and go.get('kind')==binding['kind'] and go.get('purpose')==binding['purpose']
+             and all(go.get(k)==v for k,v in binding.items() if k not in ('schema_version','kind','purpose','approval') and not k.startswith('_checked_'))
+             and go.get('creation_recovery_operations')==['retain-unknown-empty-root','one-c003-successor']
+             and go.get('operations')==['preserve-retired-actor','recover-retired-actor'],
+             'maintenance creation native scope missing')
+    if binding['purpose']=='production':
+        _require(predecessor['source_head']=='c003365fb761f59d47abebc5ed4565b5e0609077'
+                 and binding['source_head']!=predecessor['source_head']
+                 and c['predecessor_binding']['sha256']=='c209d87841d567b827756a5d37aaa9a7504cb691df3242aa025a4e26bc3606fa'
+                 and c['predecessor_go']['sha256']=='7481e250937667e831588ff788afc46a1823076811129a379b0ab77bc54306cd'
+                 and c['failed_receipt']['sha256']=='7280cc741c3b10606abb50ac78ad8c21e074939da2a6ed72ec7e1183fa8a6f09'
+                 and c['failed_directory']['sha256']=='123c077960b40ed1c7be91a3b5b19223638794d52313706516b09258d700dc68',
+                 'maintenance creation is only original c003 EDC failure')
+        event=go.get('native_owner_event',{})
+        _require(go.get('origin')=='native-owner-interaction' and event!=old_go.get('native_owner_event')
+                 and all(isinstance(event.get(k),str) and event[k] for k in ('thread_id','event_id'))
+                 and re.fullmatch('[0-9a-f]{64}',event.get('owner_message_sha256','')) is not None,
+                 'maintenance creation needs distinct native Owner scope')
+    else:_require(go.get('origin')=='fixture','fixture creation cannot authorize production')
+    failed=json.loads(raw_read(c['failed_receipt']));snapshot=json.loads(raw_read(c['failed_directory']))
+    stack=raw_read(c['failure_stack'])
+    _require(b'retired unknown xattr/ACL' in stack,'maintenance original creation failure stack missing')
+    v=failed.get('verification',{})
+    _require(failed.get('kind')=='retired-actor-preservation' and failed.get('status')=='ARCHIVED'
+             and failed.get('removed_count')==0 and failed.get('remove_intent') is None
+             and failed.get('remove_event',{}).get('outcome')!='INTENT'
+             and failed.get('executor_adoption',{}).get('to')=={
+                 'source_head':predecessor['source_head'],'source_files':predecessor['source_files'],
+                 'metadata_policy':predecessor.get('metadata_policy')}
+             and not any(k in failed for k in ('executor_creation_recovery',))
+             and set(v)=={'intent','directory_pins','links','regular_done','current'}
+             and v=={'intent':{'relative':'','operation':'mkdir'},'directory_pins':'','links':[],
+                      'regular_done':0,'current':None},'maintenance creation failed receipt shape invalid')
+    _require(snapshot['path']==str(Path(binding['transaction_root'])/'retired-verify')
+             and snapshot['names']==[] and snapshot['mode']==stat.S_IFDIR|0o700
+             and snapshot['uid']==os.getuid() and snapshot['flags']==0
+             and set(snapshot['xattrs_hex'])<={'com.apple.macl','com.apple.provenance'}
+             and len(bytes.fromhex(snapshot['xattrs_hex']['com.apple.macl']))==72
+             and c['retained_leaf']=='retired-verify.unowned-'+c['failed_receipt']['sha256'][:20],
+             'maintenance unknown root exact snapshot/scope invalid')
+    return {'predecessor':predecessor,'failed':failed,'snapshot':snapshot,'target':target},stamps
+
+
 def retired_adoption_origin(binding):
     """原sealed binding＋go逐欄錨定；歷史窗口只作原件，不復活其操作權限。"""
     a = binding.get('adoption')
@@ -560,7 +663,14 @@ def retired_maintenance_binding(binding_path: Path, expected_digest: str, *, rec
     # 只作本次呼叫的唯讀 cache，原 go/binding bytes 不新增欄位。
     _require(_retired_file_stamp(binding_path) == binding_stamp
              and _retired_file_stamp(Path(b['approval']['path'])) == approval_stamp, 'maintenance authority changed while reading')
-    origin, origin_stamps = retired_adoption_origin(b)
+    retired_creation_profile(b)
+    recovery,recovery_stamps=retired_creation_recovery_authority(b)
+    if recovery is None:
+        origin,origin_stamps=retired_adoption_origin(b)
+    else:
+        origin,origin_stamps=retired_adoption_origin(recovery['predecessor'])
+        origin_stamps.update(recovery_stamps)
+        b['_checked_creation_info']=recovery
     if origin is not None:
         b['_checked_adoption'] = origin_stamps
     b['_checked_code'] = code_stamps
