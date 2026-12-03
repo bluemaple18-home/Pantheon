@@ -2,6 +2,15 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1534] - 2026-12-03
+
+- Release tag：`v0.3.1534`
+- 公開文章總數：1128
+- 發布範圍：補齊單筆模型回應的 API 讀取、結果與落盤容量封套；超界整筆拒絕並由原消費端辨認限定終態，保留模型、LOW、品質、配額、排序、排程與原停損語義。
+- 相容界線：API 新增 2MiB 結果與 64KiB 封套界；新增限定的 `response_bytes_exceeded=true` 失敗欄位。舊版消費端遇此新欄會 fail-closed，正式換版仍須完整適用性與恢復驗證。
+- 驗證：作者 65 項限定回歸通過，原 Reviewer B 獨立 128 PASS 並給限定 code GO；兩項既有基線測試失敗保留。未宣稱完整發布閘門、正式部署、自然復刊或下一週期已驗收。
+- 證據：`.work/publisher-retired-actor-implementation-20261202/astra-cc-prework-review-20261203/response-bytes-implementation/RESULT.md`、`response-bytes-review-b/REPORT.md`。
+
 ## [0.3.1533] - 2026-12-03
 
 - Release tag：`v0.3.1533`
