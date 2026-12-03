@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1533] - 2026-12-03
+
+- Release tag：`v0.3.1533`
+- 公開文章總數：1128
+- 發布範圍：修正退役 actor 還原的建立物件與父目錄所有權核對；限原逐名 metadata 政策與原收據跨版本接續，保留原四線品質、模型、排序、容量與發布守衛。
+- 驗證：固定程式候選經原 A／B 獨立本地 GO；作者 349 項 PASS、A 219 項 PASS、B 251 項 PASS；EDC 與 6dad 真資料 codec 驗回通過。這些結果不代表正式 controller 全週期、復刊或下一週期已驗收。
+- 證據：`.work/publisher-retired-actor-implementation-20261202/review-a/narrow-20261203/creation-fix2-review/REPORT.json`、`review-b/narrow-20261203/creation-fix2-review/REPORT.json`、`astra-cc-prework-review-20261203/REAL-CODEC-RESULTS-CREATION-FIX2.json`。
+
 ## [0.3.1532] - 2026-12-03
 
 - Release tag：`v0.3.1532`
