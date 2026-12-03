@@ -938,3 +938,262 @@ def test_repair3_preserved_barrier_retains_authority_fences(case,fault):
     else:
         with pytest.raises(activation.RuntimeActivationError):_plan(c)
     assert _repair_snapshot(c['tx'])==before and c['root'].is_dir()
+
+
+_LOCAL_NAMES=('.DS_Store','artifacts/.DS_Store','artifacts/fortune_council/.DS_Store','app/.DS_Store','app/web/.DS_Store')
+_LOCAL_PROVENANCE='01020030bc9b4446856a4d'
+
+
+def _local_source_case(c,monkeypatch):
+    """原archive的來源缺標記作明示oracle；還原inode/FD/實際OS標記與所有bytes仍真讀寫。"""
+    import ctypes
+    for name in _LOCAL_NAMES:
+        path=c['root']/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(b'original Finder data'+b'\0'*(6148-20))
+        lib=promotion._rp_libc();lib.setxattr.argtypes=[ctypes.c_char_p,ctypes.c_char_p,ctypes.c_void_p,ctypes.c_size_t,ctypes.c_uint32,ctypes.c_int]
+        assert lib.setxattr(os.fsencode(path),b'com.apple.FinderInfo',bytes.fromhex('2020202020202020401000000000000000000000000000000000000000000000'),32,0,1)==0
+        os.chflags(path,32768)
+    original=promotion._rp_xattrs
+    def source_oracle(path):
+        attrs=original(path);p=Path(path)
+        claim=c['root'].with_name(c['root'].name+'.retired-'+hashlib.sha256(str(c['tx']).encode()).hexdigest()[:20])
+        for source in (c['root'],claim):
+            if p.is_relative_to(source) and str(p.relative_to(source)) in _LOCAL_NAMES:attrs.pop('com.apple.provenance',None)
+        return attrs
+    monkeypatch.setattr(promotion,'_rp_xattrs',source_oracle)
+    c['binding']['root_identity']=activation._file_identity(c['root']);_reseal(c)
+    return c
+
+
+
+def _local_policy(c,inventory):
+    return {'kind':'creation-provenance-v1','root':str(c['root']),'transaction_root':str(c['tx']),
+            'inventory_digest':promotion._json_digest(inventory),'creation_value':_LOCAL_PROVENANCE,
+            'members':{n:promotion._json_digest(inventory[n]['metadata']) for n in _LOCAL_NAMES}}
+
+
+def _local_legacy_seed(c,monkeypatch):
+    """legacy原writer的ARCHIVED半樹；舊setter RED已另留，只重建其已觀測終態不重試刪OS標記。"""
+    c['go_path']=c['scratch']/'origin-owner-go.json';c['binding']['approval']['path']=str(c['go_path']);_reseal(c)
+    plan=_plan(c);setter=promotion._rp_set_metadata
+    def legacy_failure(path,expected,**kwargs):
+        desired=json.loads(json.dumps(expected))
+        if Path(path).name=='.DS_Store' and Path(path).is_relative_to(c['tx']):
+            desired['xattrs']['com.apple.provenance']=_LOCAL_PROVENANCE
+            setter(path,desired,checkpoint=kwargs.get('checkpoint'),preserve_creation=True)
+            raise promotion.PromotionError('captured legacy metadata restore readback mismatch')
+        return setter(path,expected,**kwargs)
+    with monkeypatch.context() as patch:
+        patch.setattr(promotion,'_rp_set_metadata',legacy_failure)
+        with pytest.raises(promotion.PromotionError,match='captured legacy'):_run(c,plan)
+    old=c['scratch']/'origin-binding.json';old.write_bytes(c['bp'].read_bytes());old.chmod(0o600)
+    receipt=json.loads((c['tx']/'publisher-guard-receipt.json').read_bytes())
+    assert receipt['status']=='ARCHIVED' and receipt['removed_count']==0
+    c['go_path']=c['scratch']/'new-owner-go.json';c['binding']['approval']['path']=str(c['go_path'])
+    c['binding']['metadata_policy']=_local_policy(c,plan['inventory'])
+    c['binding']['adoption']={'kind':'edc-fixed-executor-v1','origin_binding':{'path':str(old),'sha256':promotion.file_sha256(old)},
+        'plan_digest':plan['plan_digest'],'inventory_digest':plan['inventory_digest'],'archive_sha256':receipt['archive_sha256'],
+        'to_source_head':c['binding']['source_head'],'to_source_files':c['binding']['source_files'],
+        'metadata_policy_digest':promotion._json_digest(c['binding']['metadata_policy'])}
+    _reseal(c);return plan
+
+
+def test_local_public_recover_metadata_policy_and_retained_witnesses(case,monkeypatch):
+    c=_local_source_case(case,monkeypatch);plan=_local_legacy_seed(c,monkeypatch)
+    original=json.loads((c['tx']/'publisher-guard-receipt.json').read_bytes())['plan']
+    result=_run(c,plan,recovering=True)
+    assert result['status']=='COMPLETE' and result['plan']==original
+    assert result['executor_adoption']['to']['metadata_policy']==c['binding']['metadata_policy']
+    records=[v for h in result['verification_history'] for v in h['metadata_witnesses']]
+    assert len(records)==5 and all(v['sealed']['metadata']['xattrs']['com.apple.provenance']==_LOCAL_PROVENANCE for v in records)
+    assert _run(c,plan,recovering=True)['status']=='COMPLETE'
+
+
+@pytest.mark.parametrize('point',['owned','sealed','absent','purging'])
+def test_local_adopted_same_to_reentry_after_actual_side_effect(case,monkeypatch,point):
+    c=_local_source_case(case,monkeypatch);plan=_local_legacy_seed(c,monkeypatch)
+    factory=promotion._rp_restore_progress;hit=[]
+    def progress(*args,**kwargs):
+        note=factory(*args,**kwargs)
+        def observed(action,name,**facts):
+            note(action,name,**facts)
+            if name in _LOCAL_NAMES and action==point:
+                hit.append(name);raise promotion.PromotionCrashStop('new executor actual '+point)
+        return observed
+    with monkeypatch.context() as patch:
+        if point!='purging':patch.setattr(promotion,'_rp_restore_progress',progress)
+        with pytest.raises(promotion.PromotionCrashStop):_run(c,plan,recovering=True,**({'failure_injection':'purge'} if point=='purging' else {}))
+    receipt=json.loads((c['tx']/'publisher-guard-receipt.json').read_bytes());assert receipt.get('executor_adoption')
+    if point=='purging':assert receipt['status']=='PURGING'
+    else:assert hit
+    c['binding']['window'].update(nonce='same-to-new-window-0001',start=time.time()-1,expires=time.time()+590);_reseal(c)
+    assert _run(c,plan,recovering=True)['status']=='COMPLETE'
+
+
+@pytest.mark.parametrize('field',['manifest_path','manifest_sha256','installed','barrier','lease','controller_locks','control','dependencies','capacity','historical_coverage','source_root'])
+def test_local_adoption_cannot_wash_original_control_both_sides(case,monkeypatch,field):
+    c=_local_source_case(case,monkeypatch);plan=_local_legacy_seed(c,monkeypatch)
+    # 新go同時跟著變仍不能冒充原sealed binding；不走錯值的現場操作。
+    b=c['binding'];old=json.loads(Path(b['adoption']['origin_binding']['path']).read_bytes())
+    changed=json.loads(json.dumps(b));changed[field]={'washed':True}
+    if field in ('manifest_path','manifest_sha256','barrier','source_root'):changed[field]='washed'
+    # 此層唯讀validator先對原件比較；外部控制面不需也不准執行。
+    with pytest.raises((activation.RuntimeActivationError,KeyError,TypeError)):
+        activation.retired_adoption_origin(changed)
+    assert c['root'].is_dir() and old[field] if field in old else c['root'].is_dir()
+
+
+def test_local_policy_full_same_restorer_and_source_stays_raw(case,monkeypatch):
+    c=_local_source_case(case,monkeypatch);inventory=promotion._rp_inventory(c['root']);policy=_local_policy(c,inventory)
+    archive=c['tx']/'full-fixture.tar';promotion._rp_pack(c['root'],archive)
+    proof=promotion._rp_restore_check(archive,inventory,c['tx']/'full-fixture',full=True,policy=policy)
+    assert proof['full_tree'] and set(proof['creation_witnesses'])==set(_LOCAL_NAMES)
+    assert all('com.apple.provenance' not in inventory[n]['metadata']['xattrs'] for n in _LOCAL_NAMES)
+
+
+@pytest.mark.parametrize('bad',['different-name','alias','source-mark','FinderInfo','flags','missing-witness','wrong-name','wrong-tx','wrong-root','creation-value','borrowed-fd','hardlink'])
+def test_local_effective_expectation_requires_actual_creation_witness(case,monkeypatch,bad):
+    c=_local_source_case(case,monkeypatch);inventory=promotion._rp_inventory(c['root']);policy=_local_policy(c,inventory)
+    name='.DS_Store';root=c['tx']/'witness-check';root.mkdir();path=root/name
+    fd=os.open(path,os.O_RDWR|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+    try:
+        entry=json.loads(json.dumps(inventory[name]));created=promotion._rp_entry(path)
+        witness={'relative':name,'transaction_root':str(c['tx']),'restore_root':str(root),'created':created}
+        identity=promotion._rp_identity(os.fstat(fd));actual=promotion._rp_effective(entry,name,witness,policy,identity,root)
+        assert actual['metadata']['xattrs']['com.apple.provenance']==_LOCAL_PROVENANCE
+        assert 'com.apple.provenance' not in entry['metadata']['xattrs']
+        if bad in ('different-name','alias'):
+            other='ordinary.bin' if bad=='different-name' else 'nested/.DS_Store'
+            got=promotion._rp_effective(entry,other,witness,policy,identity,root)
+            assert 'com.apple.provenance' not in got['metadata']['xattrs'];return
+        if bad=='source-mark':entry['metadata']['xattrs']['com.apple.provenance']='00'
+        elif bad=='FinderInfo':entry['metadata']['xattrs'].pop('com.apple.FinderInfo')
+        elif bad=='flags':entry['metadata']['flags']=0
+        elif bad=='missing-witness':witness=None
+        elif bad=='wrong-name':witness['relative']='app/.DS_Store'
+        elif bad=='wrong-tx':witness['transaction_root']=str(c['scratch'])
+        elif bad=='wrong-root':witness['restore_root']=str(c['scratch'])
+        elif bad=='creation-value':witness['created']['metadata']['xattrs']['com.apple.provenance']='00'
+        elif bad=='borrowed-fd':
+            other=root/'equal-empty-bytes';other.touch();identity=promotion._rp_entry(other)['identity']
+        elif bad=='hardlink':os.link(path,root/'other-name');identity=promotion._rp_identity(os.fstat(fd))
+        with pytest.raises(promotion.PromotionError):promotion._rp_effective(entry,name,witness,policy,identity,root)
+    finally:os.close(fd)
+
+
+@pytest.mark.parametrize('drift',['missing','changed'])
+def test_local_sealed_mark_drift_public_recover_does_not_reapprove_source_equal(case,monkeypatch,drift):
+    c=_local_source_case(case,monkeypatch);plan=_local_legacy_seed(c,monkeypatch);factory=promotion._rp_restore_progress
+    def factory_stop(*args,**kwargs):
+        note=factory(*args,**kwargs)
+        def observed(action,name,**facts):
+            note(action,name,**facts)
+            if action=='sealed' and name=='.DS_Store':raise promotion.PromotionCrashStop('sealed special leaf')
+        return observed
+    with monkeypatch.context() as patch:
+        patch.setattr(promotion,'_rp_restore_progress',factory_stop)
+        with pytest.raises(promotion.PromotionCrashStop):_run(c,plan,recovering=True)
+    reader=promotion._rp_xattrs
+    def changed(path):
+        values=reader(path)
+        if Path(path)==c['tx']/'retired-verify/.DS_Store':
+            if drift=='missing':values.pop('com.apple.provenance',None)
+            else:values['com.apple.provenance']='00'
+        return values
+    before=(c['tx']/'publisher-guard-receipt.json').read_bytes()
+    with monkeypatch.context() as patch:
+        patch.setattr(promotion,'_rp_xattrs',changed)  # 明示讀回故障；不寫或刪OS生成屬性。
+        with pytest.raises(promotion.PromotionError):_run(c,plan,recovering=True)
+    assert (c['tx']/'publisher-guard-receipt.json').read_bytes()==before and c['root'].is_dir()
+
+
+@pytest.mark.parametrize('bad',['new-policy','downgrade','archive','inventory','pending-remove','source','helper','go','origin-go','origin-both'])
+def test_local_public_recover_adoption_rejects_changed_authority(case,monkeypatch,bad):
+    c=_local_source_case(case,monkeypatch);plan=_local_legacy_seed(c,monkeypatch)
+    if bad in ('new-policy','downgrade'):
+        factory=promotion._rp_restore_progress
+        def stop(*a,**kw):
+            note=factory(*a,**kw)
+            def observed(action,name,**facts):
+                note(action,name,**facts)
+                if action=='owned' and name=='.DS_Store':raise promotion.PromotionCrashStop('adopted')
+            return observed
+        with monkeypatch.context() as patch:
+            patch.setattr(promotion,'_rp_restore_progress',stop)
+            with pytest.raises(promotion.PromotionCrashStop):_run(c,plan,recovering=True)
+        if bad=='new-policy':
+            c['binding']['metadata_policy']['creation_value']='00'
+            c['binding']['adoption']['metadata_policy_digest']=promotion._json_digest(c['binding']['metadata_policy'])
+        else:
+            c['binding'].pop('adoption');c['binding'].pop('metadata_policy')
+    elif bad in ('archive','inventory'):c['binding']['adoption'][bad+'_sha256' if bad=='archive' else 'inventory_digest']='0'*64
+    elif bad=='source':c['binding']['source_head']='2'*40;c['binding']['adoption']['to_source_head']='2'*40
+    elif bad=='helper':c['binding']['source_files'][activation.RETIRED_MAINTENANCE_CODE[0]]='0'*64
+    elif bad=='go':c['go']['revoked']=True
+    elif bad in ('origin-go','origin-both'):
+        origin_path=Path(c['binding']['adoption']['origin_binding']['path']);origin=json.loads(origin_path.read_bytes())
+        old_go_path=Path(origin['approval']['path']);old_go=json.loads(old_go_path.read_bytes());old_go['revoked']=True
+        changed=_write(old_go_path,old_go)
+        if bad=='origin-both':
+            origin['approval']['sha256']=changed;c['binding']['adoption']['origin_binding']['sha256']=_write(origin_path,origin)
+    else:
+        receipt=json.loads((c['tx']/'publisher-guard-receipt.json').read_bytes());receipt['remove_event']={'outcome':'INTENT'}
+        _write(c['tx']/'publisher-guard-receipt.json',receipt)
+    _reseal(c);before=(c['tx']/'publisher-guard-receipt.json').read_bytes()
+    with pytest.raises((promotion.PromotionError,activation.RuntimeActivationError)):_run(c,plan,recovering=True)
+    assert (c['tx']/'publisher-guard-receipt.json').read_bytes()==before and c['root'].is_dir()
+
+
+def test_local_adoption_budget_refusal_precedes_first_receipt_update(case,monkeypatch):
+    c=_local_source_case(case,monkeypatch);plan=_local_legacy_seed(c,monkeypatch)
+    before=(c['tx']/'publisher-guard-receipt.json').read_bytes()
+    monkeypatch.setattr(guard,'_host_capacity_sample',lambda path:{'disk_total_bytes':200*1024**3,
+        'admission_available_bytes':1,'capacity_available':True,'capacity_source':'explicit fixture insufficient'})
+    with pytest.raises(promotion.PromotionError,match='host/restart'):_run(c,plan,recovering=True)
+    assert (c['tx']/'publisher-guard-receipt.json').read_bytes()==before and c['root'].is_dir()
+
+
+def test_local_adoption_durable_ack_response_loss_reenters(case,monkeypatch):
+    c=_local_source_case(case,monkeypatch);plan=_local_legacy_seed(c,monkeypatch);save=promotion._pg_save;hit=[]
+    def interrupted(request,receipt):
+        save(request,receipt)
+        if receipt.get('executor_adoption') and not hit:
+            hit.append(True);raise promotion.PromotionCrashStop('durable adoption ack then response loss')
+    with monkeypatch.context() as patch:
+        patch.setattr(promotion,'_pg_save',interrupted)
+        with pytest.raises(promotion.PromotionCrashStop):_run(c,plan,recovering=True)
+    assert hit and _run(c,plan,recovering=True)['status']=='COMPLETE'
+
+
+def test_local_historical_operator_not_reactivated_or_immutable(case,monkeypatch):
+    c=_local_source_case(case,monkeypatch);plan=_local_legacy_seed(c,monkeypatch)
+    # 舊go只讀作歷史；這兩個合法變動不落入舊control逐欄相等要求。
+    fresh=json.loads(json.dumps(c['binding']));fresh['operator']={'pid':123,'uid':os.getuid(),'birth':[1,2]}
+    fresh['window']={'nonce':'next-legal-window-00001','start':0,'expires':1}
+    origin,_=activation.retired_adoption_origin(fresh)
+    assert origin['operator']!=fresh['operator']
+    # 真正public入口仍必拒絕這個當前無效operator/window，不能靠歷史核對通過授權。
+    c['binding']=fresh;_reseal(c)
+    with pytest.raises(activation.RuntimeActivationError):_run(c,plan,recovering=True)
+
+
+@pytest.mark.parametrize('with_policy',[False,True])
+def test_local_foreign_replacement_before_owned_never_becomes_receipt_authority(case,monkeypatch,with_policy):
+    c=case
+    if with_policy:
+        _local_source_case(c,monkeypatch);c['binding']['metadata_policy']=_local_policy(c,promotion._rp_inventory(c['root']));_reseal(c)
+    plan=_plan(c);entry=promotion._rp_entry;target=c['tx']/'retired-verify/.DS_Store';hit=[]
+    def swapped(path):
+        p=Path(path)
+        if p==target and p.exists() and p.stat().st_size==0 and not hit:
+            p.rename(c['scratch']/'original-created-held');p.write_bytes(b'');p.chmod(0o600);hit.append(p.stat().st_ino)
+        return entry(path)
+    with monkeypatch.context() as patch:
+        patch.setattr(promotion,'_rp_entry',swapped)
+        with pytest.raises(Exception):_run(c,plan)
+    assert len(hit)==1 and target.exists() and target.stat().st_ino==hit[0] and c['root'].is_dir()
+    receipt=json.loads((c['tx']/'publisher-guard-receipt.json').read_bytes());current=receipt.get('verification',{}).get('current')
+    assert current is None or current['created']['identity']['inode']!=hit[0]
+    with pytest.raises(Exception):_run(c,plan,recovering=True)
+    assert target.exists() and target.stat().st_ino==hit[0] and c['root'].is_dir()
+    assert promotion._rp_inventory(c['root'])==plan['inventory']
+    assert promotion.file_sha256(Path(receipt['archive']))==receipt['archive_sha256']

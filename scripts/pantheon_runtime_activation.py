@@ -394,6 +394,53 @@ def retired_operator_identity(pid: int | None = None) -> dict:
     return {'pid': pid, 'uid': os.getuid(), 'birth': birth}
 
 
+def retired_adoption_origin(binding):
+    """原sealed binding＋go逐欄錨定；歷史窗口只作原件，不復活其操作權限。"""
+    a = binding.get('adoption')
+    if a is None:
+        return None, {}
+    _require(set(a) == {'kind', 'origin_binding', 'plan_digest', 'inventory_digest', 'archive_sha256',
+                        'to_source_head', 'to_source_files', 'metadata_policy_digest'}
+             and a['kind'] == 'edc-fixed-executor-v1', 'maintenance adoption schema invalid')
+    _require(binding.get('metadata_policy') is not None, 'maintenance adoption policy missing')
+    _require(a['to_source_head'] == binding['source_head'] and a['to_source_files'] == binding['source_files']
+             and a['metadata_policy_digest'] == _digest(json.dumps(binding.get('metadata_policy'), sort_keys=True,
+                  separators=(',', ':')).encode()), 'maintenance adoption target mismatch')
+    stamps = {}
+    def read(descriptor):
+        p = Path(descriptor['path']); stamp = _retired_file_stamp(p); raw = _exact_bytes(p)
+        _require(_digest(raw) == descriptor['sha256'] and _retired_file_stamp(p) == stamp
+                 and stat.S_IMODE(p.stat().st_mode) == 0o600, 'maintenance adoption origin drift')
+        stamps[str(p)] = stamp
+        return json.loads(raw)
+    old = read(a['origin_binding']); old_go = read(old['approval'])
+    _require(old.get('kind') == RETIRED_MAINTENANCE_KIND and old.get('purpose') == binding['purpose']
+             and old_go.get('kind') == old['kind'] and old_go.get('purpose') == old['purpose']
+             and old_go.get('authorization_status') == 'AUTHORIZED' and old_go.get('revoked') is False,
+             'maintenance adoption original approval invalid')
+    _require(old_go.get('operations') == ['preserve-retired-actor', 'recover-retired-actor']
+             and old_go.get('dispatch_closed') == {n:'NOT_AUTHORIZED_DURING_WINDOW' for n in RETIRED_MAINTENANCE_CALLERS}
+             and all(old_go.get(k) == [] for k in ('pending_requests','other_operators','other_runtimes')),
+             'maintenance original go operation/caller scope invalid')
+    _require(all(old_go.get(k) == v for k, v in old.items() if k not in ('schema_version','kind','purpose','approval')),
+             'maintenance adoption original go/binding mismatch')
+    if binding['purpose'] == 'production':
+        _require(binding['source_head'] != old['source_head'], 'production adoption must pin the new reviewed head')
+        _require(a['origin_binding']['sha256'] == '97f73bcaa3c5e2d7313a52cec8ee9ee331475d410cd974a2b841360a735398ee'
+                 and old['root'] == '/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/actors/guard-b0cf-edc69e81c449decb'
+                 and old['root_identity']['inode'] == 312315387, 'maintenance adoption is only original EDC')
+    else:
+        _require(Path(a['origin_binding']['path']).is_relative_to(Path(binding['fixture_root']))
+                 and Path(old['approval']['path']).is_relative_to(Path(binding['fixture_root'])), 'fixture adoption escapes fixture')
+    mutable = {'source_head','source_files','metadata_policy','adoption','window','operator','approval'}
+    # 不以兩邊一起洗pin冒充原installed/control/manifest/依賴；未知欄位也逐欄鎖住。
+    _require({k:v for k,v in binding.items() if k not in mutable and not k.startswith('_checked_')}
+             == {k:v for k,v in old.items() if k not in mutable}, 'maintenance adoption original control field drift')
+    _require(old['source_files'].get('scripts/pantheon_runtime_fs_authority.py')
+             == binding['source_files'].get('scripts/pantheon_runtime_fs_authority.py'), 'maintenance adoption authority helper changed')
+    return old, stamps
+
+
 def retired_maintenance_binding(binding_path: Path, expected_digest: str, *, recovering=False):
     """新操作的唯讀接點；不接受舊 rollback binding，也不改普通服務准入。
 
@@ -405,6 +452,7 @@ def retired_maintenance_binding(binding_path: Path, expected_digest: str, *, rec
     _require(re.fullmatch(r'[0-9a-f]{64}', expected_digest or '') is not None
              and _digest(raw) == expected_digest, 'maintenance binding digest mismatch')
     b = json.loads(raw)
+    _require(not any(k.startswith('_') for k in b), 'maintenance raw binding contains reserved cache fields')
     _require(b.get('kind') == RETIRED_MAINTENANCE_KIND and b.get('schema_version') == 1,
              'maintenance kind mismatch')
     _require(stat.S_IMODE(binding_path.stat().st_mode) == 0o600, 'maintenance binding not private')
@@ -512,6 +560,9 @@ def retired_maintenance_binding(binding_path: Path, expected_digest: str, *, rec
     # 只作本次呼叫的唯讀 cache，原 go/binding bytes 不新增欄位。
     _require(_retired_file_stamp(binding_path) == binding_stamp
              and _retired_file_stamp(Path(b['approval']['path'])) == approval_stamp, 'maintenance authority changed while reading')
+    origin, origin_stamps = retired_adoption_origin(b)
+    if origin is not None:
+        b['_checked_adoption'] = origin_stamps
     b['_checked_code'] = code_stamps
     b['_checked_binding'] = (str(binding_path), expected_digest, binding_stamp)
     b['_checked_approval'] = approval_stamp
@@ -591,6 +642,10 @@ def retired_maintenance_checkpoint(path, digest, binding, manifest, fd, *, resou
         _require(_digest(_exact_bytes(Path(binding['approval']['path']))) == binding['approval']['sha256'],
                  'maintenance Owner go revoked/changed during window')
     source = Path(binding['source_root'])
+    for evidence, stamp in binding.get('_checked_dependencies', {}).items():
+        _require(_retired_file_stamp(Path(evidence)) == stamp, 'maintenance dependency evidence changed')
+    for evidence, stamp in binding.get('_checked_adoption', {}).items():
+        _require(_retired_file_stamp(Path(evidence)) == stamp, 'maintenance original adoption evidence changed')
     for evidence, stamp in binding.get('_checked_historical', {}).items():
         _require(_retired_file_stamp(Path(evidence)) == stamp, 'historical evidence changed during window')
     for name, code_digest in binding['source_files'].items():

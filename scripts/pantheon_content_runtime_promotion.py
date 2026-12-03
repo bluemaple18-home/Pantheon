@@ -1835,6 +1835,9 @@ def _pg_save(request: PublisherGuardRequest, receipt: dict[str, Any]) -> None:
     if checkpoint is not None:
         receipt['resources_last'] = checkpoint()
     receipt["updated_at"] = _utc_now()
+    if checkpoint is not None and receipt.get('kind') == 'retired-actor-preservation':
+        _pg_require(type(request.retired_control_bound) is int
+                    and len(json.dumps(receipt).encode()) <= request.retired_control_bound, 'retired original control reservation exhausted')
     if checkpoint is None:
         _pg_activation()._write_private_json(_pg_receipt_path(request), receipt)
     else:
@@ -4592,7 +4595,59 @@ def _rp_metadata(path):
             'mtime_ns': s.st_mtime_ns, 'flags': flags, 'xattrs': _rp_xattrs(path)}
 
 
-def _rp_set_metadata(path, expected, *, checkpoint=None):
+_RP_PROVENANCE = 'com.apple.provenance'
+_RP_SPECIAL_NAMES = ('.DS_Store', 'artifacts/.DS_Store', 'artifacts/fortune_council/.DS_Store', 'app/.DS_Store', 'app/web/.DS_Store')
+
+
+def _rp_policy(binding, inventory):
+    """規則只對本筆原inventory的五個具名葉；不改source或capsule期望。"""
+    p = binding.get('metadata_policy')
+    if p is None:
+        return None
+    _pg_require(set(p) == {'kind', 'root', 'transaction_root', 'inventory_digest', 'creation_value', 'members'}
+                and p['kind'] == 'creation-provenance-v1' and p['root'] == binding['root']
+                and p['transaction_root'] == binding['transaction_root']
+                and p['inventory_digest'] == _json_digest(inventory)
+                and set(p['members']) == set(_RP_SPECIAL_NAMES), 'retired metadata policy scope mismatch')
+    value = p['creation_value']
+    _pg_require(isinstance(value, str) and 0 < len(value) <= 131072 and len(value) % 2 == 0
+                and re.fullmatch('[0-9a-f]+', value), 'retired creation value invalid')
+    if binding['purpose'] == 'production':
+        subjects = {'guard-b0cf-edc69e81c449decb': 312315387, 'article-sidecar-6dadfd72eead-20261124': 295014599}
+        _pg_require(Path(binding['root']).parent == Path('/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/actors')
+                    and subjects.get(Path(binding['root']).name) == inventory['']['identity']['inode'], 'retired policy root excluded')
+    for name, digest in p['members'].items():
+        entry = inventory.get(name, {}); m = entry.get('metadata', {})
+        _pg_require(m.get('kind') == 'file' and m.get('flags') == 32768
+                    and set(m.get('xattrs', {})) == {'com.apple.FinderInfo'}
+                    and len(m.get('xattrs', {}).get('com.apple.FinderInfo', '')) == 64
+                    and digest == _json_digest(m), 'retired policy original profile mismatch')
+    return p
+
+
+def _rp_effective(entry, name, witness, policy, identity, root):
+    """局部有效期望；不得把建立見證借給不同fd／名稱／交易。"""
+    if policy is None or name not in policy['members']:
+        return entry
+    _pg_require(name in _RP_SPECIAL_NAMES and witness is not None and witness['relative'] == name
+                and witness['transaction_root'] == policy['transaction_root']
+                and witness['restore_root'] == str(root)
+                and Path(root).is_relative_to(Path(policy['transaction_root'])), 'retired creation witness scope missing')
+    created = witness['created']; before = created['identity']; m = entry['metadata']
+    _pg_require(m['kind'] == 'file' and m['flags'] == 32768 and set(m['xattrs']) == {'com.apple.FinderInfo'}
+                and len(m['xattrs'].get('com.apple.FinderInfo', '')) == 64
+                and _json_digest(m) == policy['members'][name]
+                and created['metadata']['kind'] == 'file' and created['size'] == 0
+                and created['metadata']['xattrs'].get(_RP_PROVENANCE) == policy['creation_value']
+                and identity['nlink'] == before['nlink'] == 1
+                and (identity['device'], identity['inode'], stat.S_IFMT(identity['mode'])) ==
+                    (before['device'], before['inode'], stat.S_IFMT(before['mode'])), 'retired creation witness fd/value mismatch')
+    result = json.loads(json.dumps(entry))
+    result['metadata']['xattrs'][_RP_PROVENANCE] = policy['creation_value']
+    return result
+
+
+def _rp_set_metadata(path, expected, *, checkpoint=None, preserve_creation=False):
     import ctypes
     check = checkpoint or (lambda: None)
     lib = _rp_libc()
@@ -4604,6 +4659,9 @@ def _rp_set_metadata(path, expected, *, checkpoint=None):
         check()
         _pg_require(lib.removexattr(os.fsencode(path), name.encode(), 1) == 0, 'retired xattr removal failed')
     for name, value in expected['xattrs'].items():
+        if preserve_creation and name == _RP_PROVENANCE:
+            _pg_require(current.get(name) == value, 'retired creation mark changed before setter')
+            continue
         body = bytes.fromhex(value)
         check()
         _pg_require(lib.setxattr(os.fsencode(path), name.encode(), body, len(body), 0, 1) == 0,
@@ -5035,7 +5093,7 @@ def _rp_capsule_rename(request, receipt, checkpoint):
             return _rp_identity(os.fstat(stream.fileno()))
 
 
-def _rp_restore_leaf(tf, member, root, name, entry, *, checkpoint=None, progress=None):
+def _rp_restore_leaf(tf, member, root, name, entry, *, checkpoint=None, progress=None, policy=None, witnesses=None):
     """單葉還原器不看兄弟是否存在，不覆寫、不執行 hook、不解參照連結。"""
     check = checkpoint or (lambda: None)
     note = progress or (lambda *a, **k: None)
@@ -5052,7 +5110,17 @@ def _rp_restore_leaf(tf, member, root, name, entry, *, checkpoint=None, progress
             from scripts.pantheon_runtime_fs_authority import TrustedSandboxDirectoryAuthority
             TrustedSandboxDirectoryAuthority._sealed_name(parent, leaf, fd)
             check(); os.fsync(parent)
-            note('owned', name, entry=_rp_entry(root / name))
+            created = _rp_entry(root / name)
+            # 先核持有fd與具名讀回；不能先把路徑替代物耐久升格為owned。
+            TrustedSandboxDirectoryAuthority._sealed_name(parent, leaf, fd)
+            _pg_require(created['identity'] == _rp_identity(os.fstat(fd)), 'retired creation readback not held fd')
+            witness = None
+            if policy is not None and name in policy['members']:
+                witness = {'relative': name, 'transaction_root': policy['transaction_root'], 'restore_root': str(root), 'created': created}
+            note('owned', name, entry=created, witness=witness)
+            effective = _rp_effective(entry, name, witness, policy, _rp_identity(os.fstat(fd)), root)
+            if witnesses is not None and witness is not None:
+                witnesses[name] = witness
             if entry['metadata']['kind'] == 'file':
                 stream = tf.extractfile(member)
                 offset = 0
@@ -5067,7 +5135,7 @@ def _rp_restore_leaf(tf, member, root, name, entry, *, checkpoint=None, progress
                     check(); os.fsync(fd)
                     note('written', name, end=offset)
             note('intent', name, operation='metadata')
-            _rp_set_metadata(root / name, entry['metadata'], checkpoint=check)
+            _rp_set_metadata(root / name, effective['metadata'], checkpoint=check, preserve_creation=witness is not None)
             TrustedSandboxDirectoryAuthority._sealed_name(parent, leaf, fd)
             note('sealed', name, entry=_rp_entry(root / name))
         finally:
@@ -5080,12 +5148,13 @@ def _rp_content(entry):
     return {k: v for k, v in entry.items() if k not in ('identity', 'children')}
 
 
-def _rp_restore_check(archive, inventory, target, *, full=False, checkpoint=None, progress=None):
+def _rp_restore_check(archive, inventory, target, *, full=False, checkpoint=None, progress=None, policy=None):
     """全骨架＋完整 link 圖同存；普通葉在完整相對路徑真正建立、重開驗回。"""
     import tarfile
     check = checkpoint or (lambda: None)
     note = progress or (lambda *a, **k: None)
     decoded = _rp_decode(archive, inventory, checkpoint=check)
+    witnesses = {}
     note('intent', '', operation='mkdir')
     check()
     target.mkdir(mode=0o700)
@@ -5108,9 +5177,11 @@ def _rp_restore_check(archive, inventory, target, *, full=False, checkpoint=None
         for kind in ('link', 'file'):
             for name in sorted((n for n, e in inventory.items() if e['metadata']['kind'] == kind), key=os.fsencode):
                 check()
-                _rp_restore_leaf(tf, decoded[name], target, name, inventory[name], checkpoint=check, progress=note)
+                _rp_restore_leaf(tf, decoded[name], target, name, inventory[name], checkpoint=check, progress=note, policy=policy, witnesses=witnesses)
                 check()
-                _pg_require(_rp_content(_rp_entry(target / name)) == _rp_content(inventory[name]),
+                observed = _rp_entry(target / name)
+                effective = _rp_effective(inventory[name], name, witnesses.get(name), policy, observed['identity'], target)
+                _pg_require(_rp_content(observed) == _rp_content(effective),
                             'retired leaf actual restore mismatch')
                 parent = str(Path(name).parent)
                 witnessed['' if parent == '.' else parent].add(os.fsencode(Path(name).name).hex())
@@ -5122,7 +5193,7 @@ def _rp_restore_check(archive, inventory, target, *, full=False, checkpoint=None
                         fd = os.open(leaf, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=parent_fd)
                         try:
                             from scripts.pantheon_runtime_fs_authority import TrustedSandboxDirectoryAuthority
-                            _pg_require(_rp_fd_content(fd, target / name) == _rp_content(inventory[name]),
+                            _pg_require(_rp_fd_content(fd, target / name) == _rp_content(_rp_effective(inventory[name], name, witnesses.get(name), policy, _rp_identity(os.fstat(fd)), target)),
                                         'retired restored leaf changed before recycle')
                             check(); TrustedSandboxDirectoryAuthority._sealed_name(parent_fd, leaf, fd)
                             os.unlink(leaf, dir_fd=parent_fd); os.fsync(parent_fd)
@@ -5145,9 +5216,9 @@ def _rp_restore_check(archive, inventory, target, *, full=False, checkpoint=None
     if full:
         actual = _rp_inventory(target)
         _pg_require({n: _rp_content(e) for n, e in actual.items()} ==
-                    {n: _rp_content(e) for n, e in inventory.items()}, 'retired full fixture tree mismatch')
+                    {n: _rp_content(_rp_effective(e, n, witnesses.get(n), policy, actual[n]['identity'], target)) for n, e in inventory.items()}, 'retired full fixture tree mismatch')
     return {'graph': graph, 'verified_leaves': sum(e['metadata']['kind'] != 'dir' for e in inventory.values()),
-            'namespace_sha256': _canonical_json_sha256(_rp_witnessed_to_json(witnessed)), 'full_tree': full}
+            'namespace_sha256': _canonical_json_sha256(_rp_witnessed_to_json(witnessed)), 'full_tree': full, 'creation_witnesses': witnesses}
 
 
 def _rp_witnessed_to_json(witnessed):
@@ -5263,6 +5334,12 @@ def _rp_restore_progress(receipt, request, root, checkpoint, *, inventory):
             else:
                 _pg_require(v['current'] is None and name == files[v['regular_done']], 'retired regular creation prefix drift')
                 v['current'] = {'name': name, 'created': entry, 'max_extent': 0}
+                if facts.get('witness') is not None:
+                    observations = v.setdefault('metadata_witnesses', [])
+                    v['current']['metadata_witness_index'] = len(observations)
+                    observations.append({'attempt': len(receipt.get('verification_history', [])),
+                        'witness': facts['witness'], 'source_metadata_digest': _json_digest(inventory[name]['metadata']),
+                        'source_provenance_absent': True, 'sealed': None})
             v['intent'] = None
         elif action == 'written':
             record(name)['written_extent'] = facts['end']; v['intent'] = None
@@ -5272,6 +5349,8 @@ def _rp_restore_progress(receipt, request, root, checkpoint, *, inventory):
                 rows[directory_index[name]][2] = entry['identity']['ctime_ns']; _rp_set_directory_pins(v, rows)
             else:
                 record(name)['sealed'] = entry
+                if 'metadata_witness_index' in record(name):
+                    v['metadata_witnesses'][record(name)['metadata_witness_index']]['sealed'] = entry
             v['intent'] = None
         elif action == 'absent':
             _pg_require(not os.path.lexists(root / name) and v['intent']
@@ -5306,7 +5385,7 @@ def _rp_restore_parent(root, name, members):
         os.close(parent); raise
 
 
-def _rp_partial_restore_inventory(root, inventory, archive, receipt, request, checkpoint, *, persist=True, spent=None):
+def _rp_partial_restore_inventory(root, inventory, archive, receipt, request, checkpoint, *, persist=True, spent=None, policy=None):
     """按已記錄的存活身分和完成前綴驗殘樹，不掃描後重授刪除權。"""
     import tarfile
     verification = receipt['verification']
@@ -5396,6 +5475,15 @@ def _rp_partial_restore_inventory(root, inventory, archive, receipt, request, ch
                             remaining -= len(actual)
                     sealed = record.get('sealed'); metadata = observed['metadata']
                     if sealed and created['metadata']['kind'] != 'dir':
+                        if policy is not None and name in policy['members']:
+                            index = record.get('metadata_witness_index')
+                            observations = verification.get('metadata_witnesses', [])
+                            _pg_require(type(index) is int and 0 <= index < len(observations), 'retired sealed creation audit missing')
+                            witness = observations[index]['witness']
+                            _pg_require(witness['created'] == created and observations[index]['sealed'] == sealed,
+                                        'retired sealed creation audit borrowed/changed')
+                            effective = _rp_effective(expected, name, witness, policy, _rp_identity(value), root)
+                            _pg_require(_rp_content(sealed) == _rp_content(effective), 'retired sealed policy expectation drift')
                         _pg_require(_rp_identity(value) == sealed['identity'] and _rp_content(observed) == _rp_content(sealed),
                                     'retired sealed restore member drift')
                     elif sealed:
@@ -5425,17 +5513,18 @@ def _rp_partial_restore_inventory(root, inventory, archive, receipt, request, ch
     return result
 
 
-def _rp_recover_verification(root, inventory, archive, receipt, request, checkpoint):
+def _rp_recover_verification(root, inventory, archive, receipt, request, checkpoint, *, policy=None):
     if 'verification' not in receipt:
         _pg_require(not os.path.lexists(root), 'retired foreign verification tree without ownership')
         return
-    residual = _rp_partial_restore_inventory(root, inventory, archive, receipt, request, checkpoint)
+    residual = _rp_partial_restore_inventory(root, inventory, archive, receipt, request, checkpoint, policy=policy)
     if residual: _rp_cleanup_scratch(root, residual, receipt, request, checkpoint, source_inventory=inventory)
     _pg_require(not os.path.lexists(root), 'retired verification cleanup incomplete')
     verification = receipt.pop('verification'); cleanup = receipt.pop('verification_cleanup', {})
     summary = {'ownership_digest': _json_digest(verification), 'cleanup_digest': _json_digest(cleanup),
                'directories': len(_rp_directory_pins(verification)), 'links': len(verification.get('links', [])),
-               'regular_verified': verification.get('regular_done', 0), 'cleanup_completed': cleanup.get('removed_count', 0)}
+               'regular_verified': verification.get('regular_done', 0), 'cleanup_completed': cleanup.get('removed_count', 0),
+               'metadata_witnesses': verification.get('metadata_witnesses', [])}
     receipt.setdefault('verification_history', []).append(summary)
     checkpoint(); _pg_save(request, receipt)
 
@@ -5447,7 +5536,15 @@ def _rp_qualify(binding, root, observed_head=None):
     if historical is not None:
         result.append(historical)
     _pg_require(binding.get('dependencies') or historical is not None, 'retired producer/dependency evidence missing')
+    stamps = binding.setdefault('_checked_dependencies', {})
     for dependency in binding['dependencies']:
+        for key in ('receipt', 'prepared_manifest'):
+            descriptor = dependency.get(key)
+            if descriptor:
+                operand = Path(descriptor['path']); stamp = _pg_activation()._retired_file_stamp(operand)
+                _pg_require(file_sha256(operand) == descriptor['sha256']
+                            and _pg_activation()._retired_file_stamp(operand) == stamp, 'retired dependency evidence changed while reading')
+                stamps[str(operand)] = stamp
         p = Path(dependency['receipt']['path'])
         _pg_require(file_sha256(p) == dependency['receipt']['sha256'], 'retired dependency receipt drift')
         receipt = _read_json(p)
@@ -5612,7 +5709,7 @@ def _rp_cancelled_readback(receipt, request, independent=None):
     return readback
 
 
-def _rp_owned_spent(request, receipt, inventory, scratch, checkpoint):
+def _rp_owned_spent(request, receipt, inventory, scratch, checkpoint, *, policy=None):
     """只抵扣本筆已封定 capsule／原 receipt／驗過的局部還原，未知暫檔不抵扣。"""
     from scripts.pantheon_runtime_fs_authority import TrustedSandboxDirectoryAuthority
     spent = {'logical_bytes': 0, 'allocated_bytes': 0, 'files': 0, 'archive_bytes': 0, 'receipt_bytes': 0}
@@ -5640,7 +5737,7 @@ def _rp_owned_spent(request, receipt, inventory, scratch, checkpoint):
                 # 缺失 intent 的回應遺失可在副本推演，准入完成前絕不寫原 receipt。
                 copy = json.loads(json.dumps(receipt))
                 _rp_partial_restore_inventory(scratch, inventory, source, copy, request, checkpoint,
-                                              persist=False, spent=spent)
+                                              persist=False, spent=spent, policy=policy)
             else:
                 _pg_require(not os.path.lexists(scratch), 'retired foreign scratch cannot receive capacity credit')
     else:
@@ -5702,6 +5799,7 @@ class _RetiredControllerRequest:
     transaction_root: Path
     old_manifest_path: Path
     retired_checkpoint: Any = None
+    retired_control_bound: int | None = None
 
 
 def _rp_immutable(binding):
@@ -5712,6 +5810,8 @@ def _rp_immutable(binding):
         result['historical_coverage'] = binding['historical_coverage']
     if 'barrier_identity' in binding:
         result['barrier_identity'] = binding['barrier_identity']
+    if 'metadata_policy' in binding:
+        result['metadata_policy'] = binding['metadata_policy']
     return result
 
 
@@ -5719,6 +5819,7 @@ def _rp_preflight(binding, manifest):
     root = Path(binding['root'])
     inventory = _rp_inventory(root)
     graph = _rp_graph(root, inventory)
+    _rp_policy(binding, inventory)
     git = _rp_git(root)
     _pg_require(not git or not git['head'].startswith(('a7fb6736', '3d')), 'retired protected actor excluded')
     dependencies = _rp_qualify(binding, root, git['head'] if git else None)
@@ -5808,6 +5909,31 @@ def _rp_remove(root, inventory, *, receipt, request, recheck):
                               verify=lambda fd: member('', fd), verify_member=member, removal=event)
 
 
+def _rp_recover_executor(binding, receipt, plan, claim):
+    """一次接手與同to重入分開；原plan、source pin及控制原件永不重寫。"""
+    record = receipt.get('executor_adoption')
+    request = binding.get('adoption')
+    if request is None:
+        _pg_require(record is None and plan['binding'] == _rp_immutable(binding), 'retired same receipt/plan authority mismatch')
+        return None
+    old, _ = _pg_activation().retired_adoption_origin(binding)
+    _pg_require(old is not None and plan['binding'] == _rp_immutable(old)
+                and request['origin_binding']['sha256'] in receipt['binding_history']
+                and request['plan_digest'] == plan['plan_digest']
+                and request['inventory_digest'] == plan['inventory_digest']
+                and request['archive_sha256'] == receipt.get('archive_sha256'), 'retired adoption original plan/archive mismatch')
+    target = {'source_head': binding['source_head'], 'source_files': binding['source_files'],
+              'metadata_policy': binding.get('metadata_policy')}
+    expected = {'request': request, 'from_source_head': old['source_head'], 'from_source_files': old['source_files'], 'to': target}
+    if record is not None:
+        _pg_require(all(record.get(k) == v for k,v in expected.items()), 'retired second executor/policy or downgrade refused')
+        return None
+    _pg_require(receipt['status'] == 'ARCHIVED' and receipt.get('removed_count') == 0
+                and receipt.get('remove_intent') is None and receipt.get('remove_event', {}).get('outcome') != 'INTENT'
+                and not os.path.lexists(claim), 'retired first adoption not pristine ARCHIVED')
+    return expected
+
+
 def preserve_retired_actor(binding_path: Path, *, expected_binding_digest: str,
                           expected_plan_digest: str | None = None, recovering=False,
                           failure_injection: str | None = None):
@@ -5840,12 +5966,14 @@ def preserve_retired_actor(binding_path: Path, *, expected_binding_digest: str,
             fullcheck()
             path = _pg_receipt_path(request)
             if not recovering:
+                _pg_require('adoption' not in b, 'retired adoption requires original receipt recover')
                 _pg_require(not os.path.lexists(path) and not any(os.path.lexists(p) for p in (archive, temporary, restored, claim)),
                             'retired existing transaction requires same receipt recover')
                 plan = _rp_preflight(b, m)
                 _pg_require(expected_plan_digest == plan['plan_digest'], 'retired explicit plan digest required/mismatch')
                 inventory = plan.pop('inventory')
                 baseline = plan['peak']['resources']
+                request = _RetiredControllerRequest(request.transaction_root, request.old_manifest_path, recheck, plan['peak']['control_bound'])
                 telemetry_cache.clear()
                 receipt = {'kind': 'retired-actor-preservation', 'plan': plan, 'plan_digest': plan['plan_digest'],
                            'status': 'PREPARED', 'events': [], 'removed_count': 0, 'remove_intent': None,
@@ -5859,10 +5987,11 @@ def preserve_retired_actor(binding_path: Path, *, expected_binding_digest: str,
                 _pg_require(receipt.get('kind') == 'retired-actor-preservation'
                             and receipt.get('plan_digest') == expected_plan_digest == plan['plan_digest']
                             and _json_digest({k: v for k, v in plan.items() if k not in ('peak', 'plan_digest')}) == expected_plan_digest
-                            and plan['binding'] == _rp_immutable(b) and receipt.get('claim') == str(claim)
+                            and receipt.get('claim') == str(claim)
                             and receipt.get('archive') == str(archive)
                             and receipt.get('transaction_identity') == _finalize_directory_identity(request.transaction_root),
                             'retired same receipt/plan authority mismatch')
+                pending_adoption = _rp_recover_executor(b, receipt, plan, claim)
                 _rp_qualify(b, root, plan['git']['head'] if plan['git'] else None)
                 if receipt['status'] == 'PREPARED':
                     inventory = _rp_inventory(root)
@@ -5870,12 +5999,21 @@ def preserve_retired_actor(binding_path: Path, *, expected_binding_digest: str,
                 else:
                     with _rp_owned_capsule(request, receipt, checkpoint=recheck) as stream:
                         inventory = _rp_capsule_inventory(stream, plan['inventory_digest'], checkpoint=recheck)
-                spent = _rp_owned_spent(request, receipt, inventory, restored, recheck)
+                _rp_policy(b, inventory)
+                if pending_adoption is not None:
+                    _pg_require(_rp_inventory(root) == inventory, 'retired adoption source witness drift')
+                spent = _rp_owned_spent(request, receipt, inventory, restored, recheck, policy=_rp_policy(b, inventory))
                 receipt['recovery_peak'] = _rp_peak(b, m, inventory, owned_spent=spent)
                 baseline = receipt['recovery_peak']['resources']
+                request = _RetiredControllerRequest(request.transaction_root, request.old_manifest_path, recheck, receipt['recovery_peak']['control_bound'])
                 telemetry_cache.clear()
                 recheck()
-                receipt.setdefault('binding_history', []).append(expected_binding_digest)
+                if pending_adoption is not None:
+                    receipt['executor_adoption'] = pending_adoption
+                    receipt.setdefault('binding_history', []).append(expected_binding_digest)
+                    _pg_save(request, receipt)
+                elif expected_binding_digest not in receipt.setdefault('binding_history', []):
+                    receipt['binding_history'].append(expected_binding_digest)
             if receipt['status'] == 'COMPLETE':
                 with _rp_owned_capsule(request, receipt, checkpoint=recheck) as stream:
                     _pg_require(_rp_hash_stream(stream, recheck) == receipt['archive_sha256']
@@ -5914,18 +6052,18 @@ def preserve_retired_actor(binding_path: Path, *, expected_binding_digest: str,
                 _pg_require(_rp_hash_stream(stream, recheck) == receipt['archive_sha256'], 'retired archive changed')
                 _rp_decode(stream, inventory, checkpoint=recheck)
                 if receipt['status'] == 'ARCHIVED':
-                    _rp_recover_verification(restored, inventory, stream, receipt, request, recheck)
+                    _rp_recover_verification(restored, inventory, stream, receipt, request, recheck, policy=_rp_policy(b, inventory))
                     receipt['verification'] = {'directory_pins': '', 'links': [], 'regular_done': 0, 'current': None, 'intent': None}
                     receipt['verification_cleanup'] = {'removed_count': 0, 'remove_intent': None}
                     _pg_event(request, receipt, 'retired-restore-intent', path=str(restored))
                     note = _rp_restore_progress(receipt, request, restored, recheck, inventory=inventory)
-                    proof = _rp_restore_check(stream, inventory, restored, checkpoint=recheck, progress=note)
+                    proof = _rp_restore_check(stream, inventory, restored, checkpoint=recheck, progress=note, policy=_rp_policy(b, inventory))
                     _pg_require(proof['graph'] == plan['graph'] and _rp_inventory(root) == inventory,
                                 'retired source/graph drift after restore')
                     receipt['restore_proof'] = proof; _pg_save(request, receipt)
-                    scratch = _rp_partial_restore_inventory(restored, inventory, stream, receipt, request, recheck)
+                    scratch = _rp_partial_restore_inventory(restored, inventory, stream, receipt, request, recheck, policy=_rp_policy(b, inventory))
                     _rp_cleanup_scratch(restored, scratch, receipt, request, recheck, source_inventory=inventory)
-                    _rp_recover_verification(restored, inventory, stream, receipt, request, recheck)
+                    _rp_recover_verification(restored, inventory, stream, receipt, request, recheck, policy=_rp_policy(b, inventory))
                     receipt['status'] = 'VERIFIED'; _pg_save(request, receipt)
             if receipt['status'] == 'VERIFIED':
                 fullcheck(); _pg_require(_rp_inventory(root) == inventory, 'retired source drift before claim')
