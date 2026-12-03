@@ -357,12 +357,16 @@ def test_complete_tar_omission_even_with_new_hash_is_rejected(case):
 
 
 def test_real_restorer_corruption_cannot_be_hash_only_green(case,monkeypatch):
-    c=case; plan=_plan(c); restore=promotion._rp_restore_leaf
+    c=case; plan=_plan(c); restore=promotion._rp_restore_leaf; corrupted=[]
     def wrong(tf,member,root,name,entry,**kwargs):
-        restore(tf,member,root,name,entry,**kwargs)
-        if name=='ignored':(root/name).write_bytes(b'wrong decoded bytes')
+        owned=restore(tf,member,root,name,entry,**kwargs)
+        if name=='ignored':
+            (root/name).write_bytes(b'wrong decoded bytes');corrupted.append(name)
+        return owned
     monkeypatch.setattr(promotion,'_rp_restore_leaf',wrong)
-    with pytest.raises(promotion.PromotionError,match='actual restore'):_run(c,plan)
+    with pytest.raises(promotion.PromotionError,match='actual restore') as caught:_run(c,plan)
+    assert corrupted==['ignored']
+    print(json.dumps({'case':'actual-restorer-corruption','injected':corrupted,'error':str(caught.value)}),flush=True)
     assert c['root'].is_dir()
     receipt=activation.load_action_receipt(c['tx']/'publisher-guard-receipt.json')
     assert receipt['status']=='ARCHIVED' and Path(receipt['archive']).exists()
@@ -979,7 +983,7 @@ def _local_legacy_seed(c,monkeypatch):
         desired=json.loads(json.dumps(expected))
         if Path(path).name=='.DS_Store' and Path(path).is_relative_to(c['tx']):
             desired['xattrs']['com.apple.provenance']=_LOCAL_PROVENANCE
-            setter(path,desired,checkpoint=kwargs.get('checkpoint'),preserve_creation=True)
+            setter(path,desired,**{**kwargs,'preserve_creation':True})
             raise promotion.PromotionError('captured legacy metadata restore readback mismatch')
         return setter(path,expected,**kwargs)
     with monkeypatch.context() as patch:
@@ -1197,3 +1201,201 @@ def test_local_foreign_replacement_before_owned_never_becomes_receipt_authority(
     assert target.exists() and target.stat().st_ino==hit[0] and c['root'].is_dir()
     assert promotion._rp_inventory(c['root'])==plan['inventory']
     assert promotion.file_sha256(Path(receipt['archive']))==receipt['archive_sha256']
+
+
+# 後審修正1：完整外來原件與真 Darwin descriptor 能力，不以晚到拒絕冒充保全。
+def _fd_fix_snapshot(path):
+    entry = promotion._rp_entry(path)
+    s = path.lstat()
+    fields = ('st_dev','st_ino','st_mode','st_nlink','st_uid','st_gid','st_size',
+              'st_atime_ns','st_mtime_ns','st_ctime_ns','st_birthtime','st_flags','st_blocks')
+    result = {'entry':entry,'stat':{n:getattr(s,n) for n in fields}}
+    if path.is_dir() and not path.is_symlink():
+        result['children'] = {p.name:_fd_fix_snapshot(p) for p in path.iterdir()}
+    return result
+
+
+def _fd_fix_foreign(path, kind, scratch):
+    held = scratch/'held-original'
+    path.rename(held)
+    if kind == 'dir':
+        path.mkdir();(path/'foreign-body').write_bytes(b'FOREIGN DIRECTORY CONTENT')
+    elif kind == 'link':
+        os.symlink(str(scratch/'foreign-target'),path)
+    else:
+        path.write_bytes(b'FOREIGN SENTINEL')
+    os.chmod(path,0o750 if kind=='dir' else 0o640,follow_symlinks=False)
+    os.utime(path,ns=(1700000010000000000,1700000010000000000),follow_symlinks=False)
+    lib=promotion._rp_libc();body=b'FREN'.ljust(32,b'\0')
+    assert lib.setxattr(os.fsencode(path),b'com.apple.FinderInfo',body,32,0,1)==0
+    return _fd_fix_snapshot(path)
+
+
+@pytest.mark.parametrize('with_policy',[False,True])
+@pytest.mark.parametrize('kind',['file','dir','link'])
+def test_fd_fix_durable_metadata_intent_keeps_foreign_and_receipt(case,monkeypatch,kind,with_policy):
+    """原public writer三類INTENT後換名；foreign不變且同receipt recover不能認領。"""
+    from scripts.pantheon_runtime_fs_authority import FilesystemAuthorityError
+    c=case
+    if with_policy:
+        _local_source_case(c,monkeypatch)
+        c['binding']['metadata_policy']=_local_policy(c,promotion._rp_inventory(c['root']));_reseal(c)
+    plan=_plan(c);factory=promotion._rp_restore_progress;hit=[]
+    name='.DS_Store' if kind=='file' else '.venv/bin/python' if kind=='link' else '.venv'
+    target=c['tx']/'retired-verify'/name
+    def factory_with_swap(*a,**kw):
+        note=factory(*a,**kw)
+        def observe(action,relative,**facts):
+            note(action,relative,**facts)
+            if action=='intent' and relative==name and facts.get('operation')=='metadata' and not hit:
+                hit.append(_fd_fix_foreign(target,kind,c['scratch']))
+        return observe
+    with monkeypatch.context() as patch:
+        patch.setattr(promotion,'_rp_restore_progress',factory_with_swap)
+        with pytest.raises((promotion.PromotionError,FilesystemAuthorityError)):_run(c,plan)
+    assert len(hit)==1 and _fd_fix_snapshot(target)==hit[0]
+    print(json.dumps({'case':'fd-durable-intent','kind':kind,'policy':with_policy,'name':name,
+                      'fired':len(hit),'before':hit[0],'after':_fd_fix_snapshot(target)},sort_keys=True),flush=True)
+    receipt=json.loads((c['tx']/'publisher-guard-receipt.json').read_bytes())
+    assert receipt['status']=='ARCHIVED' and receipt['removed_count']==0
+    members=promotion._rp_verification_members(receipt,plan['inventory'])
+    assert members[name]['created']['identity']['inode']!=target.lstat().st_ino
+    with pytest.raises((promotion.PromotionError,FilesystemAuthorityError)):_run(c,plan,recovering=True)
+    assert _fd_fix_snapshot(target)==hit[0] and promotion._rp_inventory(c['root'])==plan['inventory']
+    assert promotion.file_sha256(Path(receipt['archive']))==receipt['archive_sha256']
+
+
+def _fd_fix_operand(tmp_path,kind):
+    target=tmp_path/'external-target';target.write_bytes(b'EXTERNAL MUST NOT CHANGE')
+    path=tmp_path/('.DS_Store' if kind=='file' else kind)
+    if kind=='file':path.write_bytes(b'OWNED BODY')
+    elif kind=='dir':path.mkdir()
+    else:os.symlink(str(target),path)
+    flags=os.O_RDONLY|os.O_NONBLOCK
+    flags|=0x00200000 if kind=='link' else os.O_NOFOLLOW
+    if kind=='dir':flags|=os.O_DIRECTORY
+    fd=os.open(path,flags);parent=os.open(tmp_path,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+    return path,fd,parent,target
+
+
+@pytest.mark.parametrize('kind',['file','dir','link'])
+def test_fd_fix_native_descriptor_metadata_and_symlink_target(tmp_path,kind):
+    """真f*支援含FinderInfo刪/寫與ns時間；外部target完整stat/body不變。"""
+    path,fd,parent,target=_fd_fix_operand(tmp_path,kind)
+    before=_fd_fix_snapshot(target)
+    try:
+        expected=promotion._rp_metadata(path);expected['mode']=0o640;expected['mtime_ns']=1700000000123456789
+        expected['flags']=32768 if kind=='file' else 0
+        expected['xattrs']['com.apple.FinderInfo']=(b'FDFX'.ljust(32,b'\0')).hex()
+        promotion._rp_set_metadata(path,expected,fd=fd,parent_fd=parent,leaf=path.name)
+        assert promotion._rp_metadata(path)==expected
+        del expected['xattrs']['com.apple.FinderInfo']
+        promotion._rp_set_metadata(path,expected,fd=fd,parent_fd=parent,leaf=path.name)
+        assert promotion._rp_metadata(path)==expected and _fd_fix_snapshot(target)==before
+    finally:os.close(fd);os.close(parent)
+
+
+@pytest.mark.parametrize('kind',['file','dir','link'])
+@pytest.mark.parametrize('operation',['remove','set','owner','mode','time','flags'])
+@pytest.mark.parametrize('boundary',['checkpoint','syscall','failure'])
+def test_fd_fix_metadata_operation_boundary_never_changes_foreign(tmp_path,monkeypatch,kind,operation,boundary):
+    """逐副作用矩陣：回呼後／最後seal之後換名，或原生失敗，均不作用外來名稱。"""
+    from scripts.pantheon_runtime_fs_authority import FilesystemAuthorityError
+    path,fd,parent,external=_fd_fix_operand(tmp_path,kind);external_before=_fd_fix_snapshot(external)
+    desired=promotion._rp_metadata(path);desired['mode']=0o644;desired['mtime_ns']=1700000000000000000
+    lib=promotion._rp_libc();finder=b'OWND'.ljust(32,b'\0')
+    if operation=='remove':
+        assert lib.fsetxattr(fd,b'com.apple.FinderInfo',finder,32,0,0)==0
+    else:desired['xattrs']['com.apple.FinderInfo']=finder.hex()
+    # 已存在provenance只走原保留分支，不把OS標記當可寫測試資料。
+    hit=[];checks=[0];calls=[];original_lib=promotion._rp_libc
+    names={'remove':'fremovexattr','set':'fsetxattr','owner':'fchown','mode':'fchmod','time':'utime','flags':'fchflags'}
+    # setter依序：初始讀取、xattr、owner、mode、time、flags、結尾。
+    index={'remove':2,'set':2,'owner':3,'mode':4,'time':5,'flags':6}[operation]
+    def swap():
+        if not hit:hit.append(_fd_fix_foreign(path,kind,tmp_path))
+    def checkpoint():
+        checks[0]+=1
+        if boundary=='checkpoint' and checks[0]==index:swap()
+    def wrap(function):
+        def invoke(*a,**kw):
+            if a[0]!=fd:return function(*a,**kw)
+            calls.append(names[operation])
+            if boundary=='syscall':swap()
+            if boundary=='failure':raise OSError('synthetic descriptor failure')
+            return function(*a,**kw)
+        return invoke
+    class Lib:
+        def __init__(self):
+            self.raw=raw=original_lib()
+            for name in ('flistxattr','fgetxattr','fsetxattr','fremovexattr','fchflags'):
+                value=getattr(raw,name)
+                setattr(self,name,wrap(value) if name==names[operation] else value)
+        def __getattr__(self,name):return getattr(self.raw,name)
+    try:
+        with monkeypatch.context() as patch:
+            if operation in ('remove','set','flags'):patch.setattr(promotion,'_rp_libc',Lib)
+            else:patch.setattr(os,names[operation],wrap(getattr(os,names[operation])))
+            with pytest.raises((promotion.PromotionError,FilesystemAuthorityError,OSError)):
+                promotion._rp_set_metadata(path,desired,fd=fd,parent_fd=parent,leaf=path.name,
+                                           checkpoint=checkpoint,preserve_creation=True)
+        if boundary=='failure':assert calls and not hit
+        else:assert len(hit)==1 and _fd_fix_snapshot(path)==hit[0]
+        assert _fd_fix_snapshot(external)==external_before
+    finally:os.close(fd);os.close(parent)
+
+
+@pytest.mark.parametrize('kind',['file','dir','link'])
+def test_fd_fix_final_named_readback_rejects_foreign_without_mutation(tmp_path,monkeypatch,kind):
+    from scripts.pantheon_runtime_fs_authority import FilesystemAuthorityError
+    path,fd,parent,external=_fd_fix_operand(tmp_path,kind);before=_fd_fix_snapshot(external)
+    expected=promotion._rp_metadata(path);entry=promotion._rp_metadata;swapped=[];hit=[]
+    def readback(candidate):
+        if Path(candidate)==path and not swapped:
+            swapped.append(True);hit.append(_fd_fix_foreign(path,kind,tmp_path))
+        return entry(candidate)
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(promotion,'_rp_metadata',readback)
+            with pytest.raises((promotion.PromotionError,FilesystemAuthorityError)):
+                promotion._rp_set_metadata(path,expected,fd=fd,parent_fd=parent,leaf=path.name,preserve_creation=True)
+        assert len(hit)==1 and _fd_fix_snapshot(path)==hit[0] and _fd_fix_snapshot(external)==before
+    finally:os.close(fd);os.close(parent)
+
+
+@pytest.mark.parametrize('with_policy',[False,True])
+@pytest.mark.parametrize('kind',['file','dir','link'])
+def test_fd_fix_full_restore_intent_foreign_retained(case,monkeypatch,kind,with_policy):
+    from scripts.pantheon_runtime_fs_authority import FilesystemAuthorityError
+    c=case
+    if with_policy:_local_source_case(c,monkeypatch)
+    inventory=promotion._rp_inventory(c['root']);policy=_local_policy(c,inventory) if with_policy else None
+    archive=c['tx']/'full-fd.tar';promotion._rp_pack(c['root'],archive);digest=promotion.file_sha256(archive)
+    target=c['tx']/'full-fd';name='.DS_Store' if kind=='file' else '.venv/bin/python' if kind=='link' else '.venv';hit=[]
+    def note(action,relative,**facts):
+        if action=='intent' and relative==name and facts.get('operation')=='metadata' and not hit:
+            hit.append(_fd_fix_foreign(target/name,kind,c['scratch']))
+    with pytest.raises((promotion.PromotionError,FilesystemAuthorityError)):
+        promotion._rp_restore_check(archive,inventory,target,full=True,policy=policy,progress=note)
+    assert len(hit)==1 and _fd_fix_snapshot(target/name)==hit[0]
+    assert promotion._rp_inventory(c['root'])==inventory and promotion.file_sha256(archive)==digest
+
+
+def test_fd_fix_directory_owned_identity_checked_before_metadata_intent(case,monkeypatch):
+    from scripts.pantheon_runtime_fs_authority import FilesystemAuthorityError
+    c=case;plan=_plan(c);graph=promotion._rp_graph;hit=[];intents=[];factory=promotion._rp_restore_progress
+    target=c['tx']/'retired-verify/.venv/bin'
+    def replaced_before_open(root,inventory):
+        result=graph(root,inventory)
+        if root==c['tx']/'retired-verify' and not hit:hit.append(_fd_fix_foreign(target,'dir',c['scratch']))
+        return result
+    def observed(*a,**kw):
+        note=factory(*a,**kw)
+        def progress(action,name,**facts):
+            if action=='intent' and name=='.venv/bin' and facts.get('operation')=='metadata':intents.append(True)
+            note(action,name,**facts)
+        return progress
+    with monkeypatch.context() as patch:
+        patch.setattr(promotion,'_rp_graph',replaced_before_open);patch.setattr(promotion,'_rp_restore_progress',observed)
+        with pytest.raises((promotion.PromotionError,FilesystemAuthorityError)):_run(c,plan)
+    assert len(hit)==1 and not intents and _fd_fix_snapshot(target)==hit[0]

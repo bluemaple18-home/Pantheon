@@ -4647,30 +4647,80 @@ def _rp_effective(entry, name, witness, policy, identity, root):
     return result
 
 
-def _rp_set_metadata(path, expected, *, checkpoint=None, preserve_creation=False):
+def _rp_fd_xattrs(fd):
+    """Darwin sys/xattr.h：連結的 O_SYMLINK fd 也只操作本體。"""
     import ctypes
-    check = checkpoint or (lambda: None)
     lib = _rp_libc()
-    lib.setxattr.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p,
-                            ctypes.c_size_t, ctypes.c_uint32, ctypes.c_int]
-    lib.removexattr.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int]
-    current = _rp_xattrs(path)
-    for name in set(current) - set(expected['xattrs']):
+    lib.flistxattr.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int]
+    lib.flistxattr.restype = ctypes.c_ssize_t
+    lib.fgetxattr.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_void_p,
+                             ctypes.c_size_t, ctypes.c_uint32, ctypes.c_int]
+    lib.fgetxattr.restype = ctypes.c_ssize_t
+    size = lib.flistxattr(fd, None, 0, 0)
+    _pg_require(0 <= size <= 65536, 'retired fd xattr listing UNKNOWN')
+    buf = ctypes.create_string_buffer(max(1, size))
+    _pg_require(lib.flistxattr(fd, buf, size, 0) == size, 'retired fd xattr list drift')
+    result = {}
+    for name in buf.raw[:size].split(b'\0'):
+        if not name:
+            continue
+        _pg_require(name in (b'com.apple.provenance', b'com.apple.FinderInfo'), 'retired unknown fd xattr/ACL')
+        n = lib.fgetxattr(fd, name, None, 0, 0, 0)
+        _pg_require(0 <= n <= 65536, 'retired fd xattr unreadable')
+        value = ctypes.create_string_buffer(max(1, n))
+        _pg_require(lib.fgetxattr(fd, name, value, n, 0, 0) == n, 'retired fd xattr value drift')
+        _pg_require(name != b'com.apple.FinderInfo' or n == 32, 'retired fd FinderInfo invalid')
+        result[name.decode('ascii')] = value.raw[:n].hex()
+    return result
+
+
+def _rp_restored_entry(path, fd, parent_fd, leaf):
+    """具名讀回不能把替代物升格為 held fd 的 owned／sealed 原件。"""
+    from scripts.pantheon_runtime_fs_authority import TrustedSandboxDirectoryAuthority
+    seal = TrustedSandboxDirectoryAuthority._sealed_name
+    seal(parent_fd, leaf, fd)
+    entry = _rp_entry(path)
+    seal(parent_fd, leaf, fd)
+    _pg_require(entry['identity'] == _rp_identity(os.fstat(fd)), 'retired restore readback not held fd')
+    return entry
+
+
+def _rp_set_metadata(path, expected, *, fd, parent_fd, leaf, checkpoint=None, preserve_creation=False):
+    """所有副作用只走原 owned fd；回呼後先核 parent/name，絕不退回 path setter。"""
+    import ctypes
+    from scripts.pantheon_runtime_fs_authority import TrustedSandboxDirectoryAuthority
+    check = checkpoint or (lambda: None)
+    def sealed():
         check()
-        _pg_require(lib.removexattr(os.fsencode(path), name.encode(), 1) == 0, 'retired xattr removal failed')
+        TrustedSandboxDirectoryAuthority._sealed_name(parent_fd, leaf, fd)
+    lib = _rp_libc()
+    lib.fsetxattr.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_void_p,
+                             ctypes.c_size_t, ctypes.c_uint32, ctypes.c_int]
+    lib.fremovexattr.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int]
+    lib.fchflags.argtypes = [ctypes.c_int, ctypes.c_uint32]
+    sealed()
+    current = _rp_fd_xattrs(fd)
+    for name in set(current) - set(expected['xattrs']):
+        sealed()
+        _pg_require(lib.fremovexattr(fd, name.encode(), 0) == 0, 'retired xattr removal failed')
     for name, value in expected['xattrs'].items():
         if preserve_creation and name == _RP_PROVENANCE:
             _pg_require(current.get(name) == value, 'retired creation mark changed before setter')
             continue
         body = bytes.fromhex(value)
-        check()
-        _pg_require(lib.setxattr(os.fsencode(path), name.encode(), body, len(body), 0, 1) == 0,
+        sealed()
+        _pg_require(lib.fsetxattr(fd, name.encode(), body, len(body), 0, 0) == 0,
                     'retired xattr restore failed')
-    check(); os.chown(path, expected['uid'], expected['gid'], follow_symlinks=False)
-    check(); os.chmod(path, expected['mode'], follow_symlinks=False)
-    check(); os.utime(path, ns=(expected['mtime_ns'], expected['mtime_ns']), follow_symlinks=False)
-    check(); os.chflags(path, expected['flags'], follow_symlinks=False)
-    _pg_require(_rp_metadata(path) == expected, 'retired metadata restore readback mismatch')
+    sealed(); os.fchown(fd, expected['uid'], expected['gid'])
+    sealed(); os.fchmod(fd, expected['mode'])
+    sealed(); os.utime(fd, ns=(expected['mtime_ns'], expected['mtime_ns']))
+    sealed(); _pg_require(lib.fchflags(fd, expected['flags']) == 0, 'retired flags restore failed')
+    sealed()
+    before = _rp_identity(os.fstat(fd))
+    observed = _rp_metadata(path)
+    TrustedSandboxDirectoryAuthority._sealed_name(parent_fd, leaf, fd)
+    _pg_require(before == _rp_identity(os.fstat(fd)) and observed == expected,
+                'retired metadata restore readback mismatch')
 
 
 def _rp_identity(s):
@@ -5135,9 +5185,14 @@ def _rp_restore_leaf(tf, member, root, name, entry, *, checkpoint=None, progress
                     check(); os.fsync(fd)
                     note('written', name, end=offset)
             note('intent', name, operation='metadata')
-            _rp_set_metadata(root / name, effective['metadata'], checkpoint=check, preserve_creation=witness is not None)
+            _rp_set_metadata(root / name, effective['metadata'], fd=fd, parent_fd=parent, leaf=leaf,
+                             checkpoint=check, preserve_creation=witness is not None)
             TrustedSandboxDirectoryAuthority._sealed_name(parent, leaf, fd)
-            note('sealed', name, entry=_rp_entry(root / name))
+            sealed = _rp_restored_entry(root / name, fd, parent, leaf)
+            note('sealed', name, entry=sealed)
+            check(); TrustedSandboxDirectoryAuthority._sealed_name(parent, leaf, fd)
+            _pg_require(sealed['identity'] == _rp_identity(os.fstat(fd)), 'retired sealed fd changed after callback')
+            return sealed['identity']
         finally:
             os.close(fd)
     finally:
@@ -5159,7 +5214,8 @@ def _rp_restore_check(archive, inventory, target, *, full=False, checkpoint=None
     check()
     target.mkdir(mode=0o700)
     _pg_activation()._fsync_directory(target.parent)
-    note('owned', '', entry=_rp_entry(target))
+    directory_owned = {'': _rp_entry(target)}
+    note('owned', '', entry=directory_owned[''])
     directories = sorted((n for n, e in inventory.items() if n and e['metadata']['kind'] == 'dir'),
                          key=lambda n: (len(Path(n).parts), os.fsencode(n)))
     for name in directories:
@@ -5169,7 +5225,8 @@ def _rp_restore_check(archive, inventory, target, *, full=False, checkpoint=None
             check()
             os.mkdir(leaf, 0o700, dir_fd=fd)
             os.fsync(fd)
-            note('owned', name, entry=_rp_entry(target / name))
+            directory_owned[name] = _rp_entry(target / name)
+            note('owned', name, entry=directory_owned[name])
         finally:
             os.close(fd)
     witnessed = {n: set() for n, e in inventory.items() if e['metadata']['kind'] == 'dir'}
@@ -5177,9 +5234,10 @@ def _rp_restore_check(archive, inventory, target, *, full=False, checkpoint=None
         for kind in ('link', 'file'):
             for name in sorted((n for n, e in inventory.items() if e['metadata']['kind'] == kind), key=os.fsencode):
                 check()
-                _rp_restore_leaf(tf, decoded[name], target, name, inventory[name], checkpoint=check, progress=note, policy=policy, witnesses=witnesses)
+                owned = _rp_restore_leaf(tf, decoded[name], target, name, inventory[name], checkpoint=check, progress=note, policy=policy, witnesses=witnesses)
                 check()
                 observed = _rp_entry(target / name)
+                _pg_require(observed['identity'] == owned, 'retired leaf actual restore mismatch: reopened fd not owned')
                 effective = _rp_effective(inventory[name], name, witnesses.get(name), policy, observed['identity'], target)
                 _pg_require(_rp_content(observed) == _rp_content(effective),
                             'retired leaf actual restore mismatch')
@@ -5193,6 +5251,7 @@ def _rp_restore_check(archive, inventory, target, *, full=False, checkpoint=None
                         fd = os.open(leaf, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=parent_fd)
                         try:
                             from scripts.pantheon_runtime_fs_authority import TrustedSandboxDirectoryAuthority
+                            _pg_require(_rp_identity(os.fstat(fd)) == owned, 'retired recycle fd not restored owned leaf')
                             _pg_require(_rp_fd_content(fd, target / name) == _rp_content(_rp_effective(inventory[name], name, witnesses.get(name), policy, _rp_identity(os.fstat(fd)), target)),
                                         'retired restored leaf changed before recycle')
                             check(); TrustedSandboxDirectoryAuthority._sealed_name(parent_fd, leaf, fd)
@@ -5209,9 +5268,25 @@ def _rp_restore_check(archive, inventory, target, *, full=False, checkpoint=None
         _pg_require(names == {x[0] for x in inventory[parent]['children']}, 'retired restore namespace edge omitted')
     graph = _rp_graph(target, inventory)
     for name in sorted(['', *directories], key=lambda n: len(Path(n).parts), reverse=True):
-        note('intent', name, operation='metadata')
-        _rp_set_metadata(target / name, inventory[name]['metadata'], checkpoint=check)
-        note('sealed', name, entry=_rp_entry(target / name))
+        parent_fd, leaf = _rp_safe_parent(target, name) if name else _rp_safe_parent(target.parent, target.name)
+        try:
+            fd = os.open(leaf, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent_fd)
+            try:
+                # 必須先核原 owned inode，再允許 durable intent 回呼；不能事後開替代目錄。
+                from scripts.pantheon_runtime_fs_authority import TrustedSandboxDirectoryAuthority
+                TrustedSandboxDirectoryAuthority._sealed_name(parent_fd, leaf, fd)
+                before = directory_owned[name]['identity']; now = _rp_identity(os.fstat(fd))
+                _pg_require((before['device'], before['inode'], stat.S_IFMT(before['mode'])) ==
+                            (now['device'], now['inode'], stat.S_IFMT(now['mode'])), 'retired metadata directory not owned')
+                note('intent', name, operation='metadata')
+                _rp_set_metadata(target / name, inventory[name]['metadata'], fd=fd, parent_fd=parent_fd,
+                                 leaf=leaf, checkpoint=check)
+                note('sealed', name, entry=_rp_restored_entry(target / name, fd, parent_fd, leaf))
+                check(); _rp_restored_entry(target / name, fd, parent_fd, leaf)
+            finally:
+                os.close(fd)
+        finally:
+            os.close(parent_fd)
     _pg_require(_rp_graph(target, inventory) == graph, 'retired final permission link graph changed')
     if full:
         actual = _rp_inventory(target)
