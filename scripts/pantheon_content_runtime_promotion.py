@@ -5710,6 +5710,8 @@ def _rp_immutable(binding):
                                    'lease', 'controller_locks', 'dependencies', 'capacity')}
     if 'historical_coverage' in binding:
         result['historical_coverage'] = binding['historical_coverage']
+    if 'barrier_identity' in binding:
+        result['barrier_identity'] = binding['barrier_identity']
     return result
 
 

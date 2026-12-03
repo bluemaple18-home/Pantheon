@@ -714,3 +714,227 @@ def test_repair2_shared_state_scope_does_not_exempt_resource_references(case,bad
     with pytest.raises((promotion.PromotionError,runtime.RuntimeManifestError)):
         promotion._rp_qualify(b,c['root'])
     assert _repair_snapshot(c['tx'])==before
+
+
+def _repair3_barrier(c):
+    ready=c['scratch']/'barrier-readiness'
+    for label in runtime.SERVICE_LABELS:runtime.write_readiness_ack(ready,c['manifest'],label)
+    path=Path(c['binding']['barrier']);runtime.activate_barrier(path,ready,c['manifest'])
+    c['binding']['barrier_identity']=activation.capture_file_identity(path)
+    c['binding']['parent_identity']=activation._file_identity(c['root'].parent)
+    _reseal(c)
+    return path
+
+
+def _repair3_quiesce(c):
+    """沿既有微型normal plist template，真跑原quiesce；只有Git/launchctl runner離線。"""
+    import importlib.util
+    template_root=Path(promotion.__file__).resolve().parents[1]/'tests'
+    spec=importlib.util.spec_from_file_location('repair3_normal_templates',template_root/'test_p1_07_pubguard_controller.py')
+    saved_path=list(sys.path);saved_alias=sys.modules.get('pubguard_controller_under_test')
+    try:
+        unit=importlib.util.module_from_spec(spec);spec.loader.exec_module(unit)
+    finally:
+        sys.path[:]=saved_path
+        if saved_alias is None:sys.modules.pop('pubguard_controller_under_test',None)
+        else:sys.modules['pubguard_controller_under_test']=saved_alias
+    # 舊檔只供plist template與offline runner；產品呼叫固定為本SOURCE模組。
+    unit.controller=promotion;unit.manifest=runtime;unit.activation=activation
+    assert unit.controller is promotion and unit.manifest is runtime
+    host=unit.PublisherGuardControllerUnit();host.setUp()
+    try:
+        host._mixed_previous_full_target_fixture()
+        old=host.new
+        replacements={str(host.new_path):c['binding']['manifest_path'],
+                      str(host.state/f"four-lane-activation-{old['generation']}.barrier"):c['binding']['barrier'],
+                      str(host.ready):str(c['scratch']/'barrier-readiness')}
+        for key,value in old.items():
+            if isinstance(value,str) and isinstance(c['manifest'].get(key),str):replacements[value]=c['manifest'][key]
+        for label in runtime.SERVICE_LABELS:
+            payload=plistlib.loads((host.stage/f'{label}.plist').read_bytes())
+            def relocate(value):
+                if isinstance(value,dict):return {k:relocate(v) for k,v in value.items()}
+                if isinstance(value,list):return [relocate(v) for v in value]
+                if isinstance(value,str):
+                    if value in replacements:return replacements[value]
+                    for prefix in sorted(replacements,key=len,reverse=True):
+                        if prefix.startswith('/') and value.startswith(prefix+'/'):
+                            return replacements[prefix]+value[len(prefix):]
+                return value
+            payload=relocate(payload)
+            lane=label.removeprefix('com.pantheon.agy-gemini-')
+            if lane in ('new','rewrite','i18n-new','i18n-rewrite'):
+                # 真normal尾參依原契約構造，不能把lane字串當成generation一起搬移。
+                payload['ProgramArguments'][17:]=[c['manifest']['python_executable'],'-m','scripts.agy_gemini_runner',
+                    '--queue-root',str(Path(c['manifest']['queue_root'])/'lanes'/lane),'--lane',lane,'process-once']
+                if 'AGY_GEMINI_LANE' in payload['EnvironmentVariables']:payload['EnvironmentVariables']['AGY_GEMINI_LANE']=lane
+            path=Path(c['binding']['installed'][label]['path']);path.write_bytes(plistlib.dumps(payload));path.chmod(0o600)
+            c['binding']['installed'][label]['sha256']=promotion.file_sha256(path)
+        capacity=c['scratch']/'quiesce-capacity.json';capacity.write_bytes(host.capacity_path.read_bytes())
+        q=promotion.PublisherGuardQuiesceRequest(source_repo=Path(promotion.__file__).resolve().parents[1],
+            expected_remote=host.request.expected_remote,old_manifest_path=Path(c['binding']['manifest_path']),
+            launch_agents_dir=Path(c['binding']['installed'][runtime.SERVICE_LABELS[0]]['path']).parent,
+            transaction_root=c['scratch']/'quiesce-transaction',capacity_receipt_path=capacity,
+            capacity_receipt_digest=promotion.file_sha256(capacity),wait_timeout_seconds=5,command_timeout_seconds=2)
+        host.source=q.source_repo;host.old_actor=Path(c['manifest']['actor_root']);host.launch=q.launch_agents_dir
+        host.old_path=q.old_manifest_path;host.old=c['manifest'];host.state=Path(c['manifest']['publisher_state_root']);host.request=q
+        unit.OLD=c['manifest']['actor_head']
+        runner=host.runner;runner.loaded={label:True for label in runtime.SERVICE_LABELS};runner.disabled=set()
+    finally:
+        host.doCleanups()  # template自有暫檔及其actor-head mock在產品執行前已結束。
+    def offline(argv,*,timeout):
+        if argv[:2] in (['/bin/launchctl','enable'],['/bin/launchctl','disable']):
+            label=argv[2].split('/')[-1];assert label in runtime.SERVICE_LABELS
+            if argv[1]=='disable':
+                runtime.assert_runtime_shutdown_lease(host.state);runner.disabled.add(label)
+            else:runner.disabled.discard(label)
+            return subprocess.CompletedProcess(argv,0,'','')
+        return runner(argv,timeout=timeout)
+    barrier=_repair3_barrier(c);before=activation.capture_file_identity(barrier)
+    receipt=promotion.quiesce_publisher_guard(q,runner=offline)
+    assert receipt['status']=='QUIESCED' and receipt['errors']==[] and receipt['quiesce']['proof']['ex_released']
+    assert runner.disabled==set(runtime.SERVICE_LABELS) and not any(runner.loaded.values())
+    seals=[r['barrier'] for r in receipt['quiesce']['authority']['files']['previous_authorities'].values()]
+    assert len(seals)==7 and all(seal==before for seal in seals)
+    assert activation.capture_file_identity(barrier)==before
+    c['binding']['barrier_identity']=seals[0];_reseal(c)
+    evidence=os.environ.get('REPAIR1_OBSERVATIONS')
+    if evidence:
+        raw=Path(evidence);raw.mkdir(exist_ok=True)
+        prefix=Path(os.environ['TMPDIR']).name
+        (raw/(prefix+'-quiesce-receipt.json')).write_bytes(promotion._pg_receipt_path(q).read_bytes())
+        (raw/(prefix+'-barrier.json')).write_bytes(barrier.read_bytes())
+        _repair_observe(prefix+'-barrier-handoff',{'barrier_identity':before,'seven_seals':seals,'status':receipt['status']})
+    return barrier,receipt
+
+
+def test_repair3_original_quiesce_to_preservation_retains_sealed_barrier(case):
+    c=case;barrier,qreceipt=_repair3_quiesce(c);before=activation.capture_file_identity(barrier)
+    plan=_plan(c)
+    assert plan['binding']['barrier_identity']==before
+    result=_run(c,plan)
+    assert result['status']=='COMPLETE' and activation.capture_file_identity(barrier)==before
+    assert qreceipt['status']=='QUIESCED'
+
+
+@pytest.mark.parametrize('bad',['unsealed','seal-path','binding-path','generation','manifest','owner','labels','symlink','inode','missing','bytes','mtime','mode','owner-go'])
+def test_repair3_barrier_admission_rejects_drift(case,bad):
+    c=case;path=_repair3_barrier(c)
+    if bad=='unsealed':c['binding'].pop('barrier_identity')
+    elif bad=='seal-path':c['binding']['barrier_identity']['path']=str(c['scratch']/'another.barrier')
+    elif bad=='binding-path':c['binding']['barrier']=str(c['scratch']/'another.barrier')
+    elif bad in ('generation','manifest','owner','labels'):
+        value=json.loads(path.read_bytes());key={'generation':'generation','manifest':'manifest_digest','owner':'owner_uid','labels':'service_labels'}[bad]
+        value[key]={'generation':'wrong-generation','manifest':'0'*64,'owner':os.getuid()+1,'labels':[]}[bad]
+        _write(path,value);c['binding']['barrier_identity']=activation.capture_file_identity(path)
+    elif bad in ('symlink','inode','missing'):
+        moved=path.with_name('original-barrier-held');path.rename(moved)
+        if bad=='symlink':os.symlink(moved,path)
+        elif bad=='inode':path.write_bytes(moved.read_bytes());path.chmod(0o600)
+    elif bad=='bytes':path.write_bytes(path.read_bytes()+b' ')
+    elif bad=='mtime':os.utime(path,ns=(path.stat().st_atime_ns,path.stat().st_mtime_ns+1000000))
+    elif bad=='mode':path.chmod(0o640)
+    elif bad=='owner-go':c['binding']['barrier_identity']['sha256']='0'*64
+    _reseal(c,go=bad!='owner-go');before=_repair_snapshot(c['tx'])
+    with pytest.raises((activation.RuntimeActivationError,promotion.PromotionError,runtime.RuntimeManifestError,OSError)):_plan(c)
+    assert _repair_snapshot(c['tx'])==before and c['root'].is_dir()
+
+
+@pytest.mark.parametrize('sealed',[False,True])
+def test_repair3_barrier_checkpoint_before_first_save(case,monkeypatch,sealed):
+    c=case
+    if sealed:_repair3_barrier(c)
+    plan=_plan(c);preflight=promotion._rp_preflight
+    def drift(*args,**kwargs):
+        value=preflight(*args,**kwargs)
+        path=Path(c['binding']['barrier'])
+        if sealed:os.utime(path,ns=(path.stat().st_atime_ns,path.stat().st_mtime_ns+1000000))
+        else:path.write_bytes(b'foreign barrier appeared')
+        return value
+    before=_repair_snapshot(c['tx'])
+    with monkeypatch.context() as patch:
+        patch.setattr(promotion,'_rp_preflight',drift)
+        with pytest.raises(activation.RuntimeActivationError):_run(c,plan)
+    assert _repair_snapshot(c['tx'])==before and c['root'].is_dir()
+
+
+@pytest.mark.parametrize('phase',['pack','restore'])
+def test_repair3_barrier_drift_stops_next_owned_write(case,monkeypatch,phase):
+    c=case;path=_repair3_barrier(c);plan=_plan(c);hit=[]
+    def drift():
+        os.utime(path,ns=(path.stat().st_atime_ns,path.stat().st_mtime_ns+1000000))
+        hit.append(_repair_snapshot(c['tx']))
+    with monkeypatch.context() as patch:
+        if phase=='pack':
+            pack=promotion._rp_pack
+            def intercepted(*args,**kwargs):
+                opened=kwargs['opened']
+                def owned(*a,**k):opened(*a,**k);drift()
+                return pack(*args,**{**kwargs,'opened':owned})
+            patch.setattr(promotion,'_rp_pack',intercepted)
+        else:
+            factory=promotion._rp_restore_progress
+            def progress(*args,**kwargs):
+                note=factory(*args,**kwargs)
+                def observed(action,name,**facts):
+                    note(action,name,**facts)
+                    if action=='owned' and facts['entry']['metadata']['kind']=='file':drift()
+                return observed
+            patch.setattr(promotion,'_rp_restore_progress',progress)
+        with pytest.raises(activation.RuntimeActivationError):_run(c,plan)
+    assert len(hit)==1 and _repair_snapshot(c['tx'])==hit[0] and c['root'].is_dir()
+
+
+@pytest.mark.parametrize('bad',['inode','missing','bytes','mtime','mode','new-seal','drop-seal'])
+def test_repair3_same_receipt_barrier_seal_cannot_change(case,bad):
+    c=case;path=_repair3_barrier(c);plan=_plan(c)
+    with pytest.raises(promotion.PromotionCrashStop):_run(c,plan,failure_injection='archive-fsync')
+    if bad in ('inode','missing','new-seal','drop-seal'):
+        moved=path.with_name('recover-original-held');path.rename(moved)
+        if bad in ('inode','new-seal'):path.write_bytes(moved.read_bytes());path.chmod(0o600)
+        if bad=='new-seal':c['binding']['barrier_identity']=activation.capture_file_identity(path);_reseal(c)
+        if bad=='drop-seal':c['binding'].pop('barrier_identity');_reseal(c)
+    elif bad=='bytes':path.write_bytes(path.read_bytes()+b' ')
+    elif bad=='mtime':os.utime(path,ns=(path.stat().st_atime_ns,path.stat().st_mtime_ns+1000000))
+    elif bad=='mode':path.chmod(0o640)
+    before=_repair_snapshot(c['tx'])
+    with pytest.raises((activation.RuntimeActivationError,promotion.PromotionError,OSError)):_run(c,plan,recovering=True)
+    assert _repair_snapshot(c['tx'])==before and c['root'].is_dir()
+
+
+def test_repair3_preserved_barrier_same_receipt_recover(case):
+    c=case;path=_repair3_barrier(c);before=activation.capture_file_identity(path);plan=_plan(c)
+    with pytest.raises(promotion.PromotionCrashStop):_run(c,plan,failure_injection='archive-fsync')
+    assert _run(c,plan,recovering=True)['status']=='COMPLETE'
+    assert activation.capture_file_identity(path)==before
+
+
+@pytest.mark.parametrize('label',runtime.SERVICE_LABELS)
+@pytest.mark.parametrize('fault',['loaded','enabled'])
+def test_repair3_preserved_barrier_does_not_bypass_service_fence(case,label,fault):
+    c=case;_repair3_barrier(c);control=Path(c['binding']['control']['path'])
+    script='#!'+sys.executable+'\nimport sys\nlabels='+repr(runtime.SERVICE_LABELS)+'\n'
+    script+='if sys.argv[1]=="print-disabled":\n print("{\\n"+"\\n".join(\'"\'+n+\'" => \'+(\'enabled\' if n=='+repr(label)+' and '+repr(fault=='enabled')+' else \'disabled\') for n in labels)+"\\n}");sys.exit(0)\n'
+    script+='if sys.argv[1]=="print":sys.exit(0 if sys.argv[2].split("/")[-1]=='+repr(label)+' and '+repr(fault=='loaded')+' else 113)\nraise SystemExit("NO NATIVE FORWARDING")\n'
+    control.write_text(script);control.chmod(0o700)
+    c['binding']['control']={'path':str(control),'sha256':promotion.file_sha256(control),**activation._file_identity(control)}
+    _reseal(c);before=_repair_snapshot(c['tx'])
+    with pytest.raises(activation.RuntimeActivationError,match='loaded/UNKNOWN|disabled identity'):_plan(c)
+    assert _repair_snapshot(c['tx'])==before and c['root'].is_dir()
+
+
+@pytest.mark.parametrize('fault',['expired','operator','code','ex'])
+def test_repair3_preserved_barrier_retains_authority_fences(case,fault):
+    c=case;_repair3_barrier(c)
+    if fault=='expired':c['binding']['window']['expires']=time.time()-1
+    elif fault=='operator':c['binding']['operator']['birth']='wrong-birth'
+    elif fault=='code':c['binding']['source_files'][activation.RETIRED_MAINTENANCE_CODE[0]]='0'*64
+    _reseal(c);before=_repair_snapshot(c['tx'])
+    if fault=='ex':
+        import fcntl
+        with (Path(c['manifest']['publisher_state_root'])/'runtime-work.lock').open('rb') as held:
+            fcntl.flock(held,fcntl.LOCK_SH|fcntl.LOCK_NB)
+            with pytest.raises(runtime.RuntimeWorkBusy):_plan(c)
+    else:
+        with pytest.raises(activation.RuntimeActivationError):_plan(c)
+    assert _repair_snapshot(c['tx'])==before and c['root'].is_dir()

@@ -490,7 +490,18 @@ def retired_maintenance_binding(binding_path: Path, expected_digest: str, *, rec
     formal_runtime.aggregate_plist_preflight(manifest, [Path(x['path']) for x in b['installed'].values()],
                                            expected_activation_mode='normal')
     barrier = Path(manifest['publisher_state_root']) / f"four-lane-activation-{manifest['generation']}.barrier"
-    _require(b['barrier'] == str(barrier) and not os.path.lexists(barrier), 'maintenance barrier not fenced')
+    _require(b['barrier'] == str(barrier), 'maintenance barrier path mismatch')
+    barrier_stamp = None
+    if 'barrier_identity' in b:
+        seal = b['barrier_identity']
+        _require(valid_file_identity_record(seal) and seal['path'] == str(barrier),
+                 'maintenance barrier seal path/identity invalid')
+        barrier_stamp = _retired_file_stamp(barrier)
+        _require(capture_file_identity(barrier) == seal, 'maintenance sealed barrier drift')
+        formal_runtime.validate_barrier(barrier, manifest)
+        _require(_retired_file_stamp(barrier) == barrier_stamp, 'maintenance barrier changed during validation')
+    else:
+        _require(not os.path.lexists(barrier), 'maintenance barrier not fenced')
     maintenance_control_identity(b['control'], purpose)
     if purpose == 'fixture':
         sandbox = Path(b['fixture_root'])
@@ -504,6 +515,9 @@ def retired_maintenance_binding(binding_path: Path, expected_digest: str, *, rec
     b['_checked_code'] = code_stamps
     b['_checked_binding'] = (str(binding_path), expected_digest, binding_stamp)
     b['_checked_approval'] = approval_stamp
+    if barrier_stamp is not None:
+        _require(_retired_file_stamp(barrier) == barrier_stamp, 'maintenance barrier changed while reading authority')
+        b['_checked_barrier'] = barrier_stamp
     return b, manifest, _digest(raw)
 
 
@@ -557,6 +571,15 @@ def retired_maintenance_resources(binding, reference=None):
 
 def retired_maintenance_checkpoint(path, digest, binding, manifest, fd, *, resources=None, telemetry_cache=None):
     """每個 fd 副作用前核值守、撤銷與 lease；全量控制面另於各階段核。"""
+    barrier = Path(binding['barrier'])
+    if 'barrier_identity' in binding:
+        if '_checked_barrier' in binding:
+            _require(_retired_file_stamp(barrier) == binding['_checked_barrier'], 'maintenance barrier changed during window')
+        else:
+            _require(capture_file_identity(barrier) == binding['barrier_identity'], 'maintenance sealed barrier drift')
+            formal_runtime.validate_barrier(barrier, manifest)
+    else:
+        _require(not os.path.lexists(barrier), 'maintenance barrier appeared during window')
     if '_checked_binding' in binding:
         checked_path, checked_digest, checked_stamp = binding['_checked_binding']
         _require(str(path) == checked_path and digest == checked_digest and _retired_file_stamp(path) == checked_stamp,
