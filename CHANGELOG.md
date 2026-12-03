@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1535] - 2026-12-04
+
+- Release tag：`v0.3.1535`
+- 公開文章總數：1128
+- 發布範圍：僅重用維護守衛的不可變路徑物件，保留每次原生檔案戳、撤銷、operator birth、lease、資源檢查與原時限；不快取檢查結果，不改保存政策或資料。
+- 驗證：作者57項PASS、原A獨立58項PASS及原B獨立59項PASS，兩位均限定code GO。完整590秒控制器週期仍須實跑；原失敗與成本完整保留，未宣稱正式退役、復刊或下一週期驗收。
+- 證據：`.work/publisher-retired-actor-implementation-20261202/astra-cc-prework-review-20261203/performance-path-cache/RESULT.md`、`performance-path-cache-review-a/REPORT.md`、`performance-path-cache-review-b/REPORT.md`。
+
 ## [0.3.1534] - 2026-12-03
 
 - Release tag：`v0.3.1534`
