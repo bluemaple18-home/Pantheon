@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1532] - 2026-12-03
+
+- Release tag：`v0.3.1532`
+- 公開文章總數：1128
+- 發布範圍：修正退役 actor 保存對原 quiesce barrier 的封印接續，保留原保存、依賴、容量與單一 writer 守衛；沿原流程恢復 publisher 准入。
+- 驗證：固定三檔候選由原兩名 Reviewer 獨立 GO；45 個新增案例及 90 個適用回歸通過；正式自然發文與持續准入另依現場原流程驗收。
+- 證據：`.work/publisher-retired-actor-implementation-20261202/repair3/RESULT.json`、`review-a/repair3/REPORT.json`、`review-b/repair3/REPORT.json`。
+
 ## [0.3.1531] - 2026-12-02
 
 - Release tag：`v0.3.1531`
