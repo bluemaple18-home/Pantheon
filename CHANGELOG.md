@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1539] - 2026-12-05
+
+- Release tag：`v0.3.1539`
+- 公開文章總數：1128
+- 發布範圍：僅補原EDC跨重啟容量入口遺漏的same-filesystem consumer；沿已覆核具名expected-device resolver核對，原raw inventory不變，未驗epoch／錯誤來源或目標裝置仍拒絕。其餘1538契約與四線政策不變。
+- 驗證：主線及原B對1538獨立重現B-PB-PEAK-DEVICE-001；原GO更正NO_GO並保留，修正後21項受影響驗證PASS，包含原RED→GREEN、未授／錯epoch拒絕與原public保全恢復；原B finding閉合另附原件。未開正式窗口、未推送部署、未宣稱復刊驗收。
+- 證據：`.work/publisher-retired-actor-implementation-20261202/astra-cc-prework-review-20261203/bounded-native-diagnostic/local-initialization/release-materials-1537/postboot-code-review-b/REPORT.md`、`postboot-integration-tests/missing-peak-consumer-red.json`、`postboot-integration-tests/peak-consumer-fixed.json`。
+
 ## [0.3.1538] - 2026-12-05
 
 - Release tag：`v0.3.1538`

@@ -2852,3 +2852,26 @@ def test_postboot_control_binary_keeps_canonical_hash_owner_and_identity(tmp_pat
             activation.maintenance_control_identity(record,'fixture',identity_binding=binding)
     else:activation.maintenance_control_identity(record,'fixture',identity_binding=binding)
     assert record==raw
+
+
+@pytest.mark.parametrize('epoch',['checked','none','wrong-target','wrong-origin','ordinary'])
+def test_postboot_peak_expected_device_keeps_raw_and_foreign_filesystem_refusal(case,epoch):
+    from copy import deepcopy
+    b=deepcopy(case['binding']);inventory=promotion._rp_inventory(case['root'])
+    current=case['tx'].stat().st_dev;old=current-1
+    if epoch!='ordinary':
+        for entry in inventory.values():
+            entry['identity']['device']=old
+            for child in entry.get('children',[]):child[1]=old
+    raw=deepcopy(inventory)
+    if epoch not in ('none','ordinary'):
+        b['_checked_postboot']={'kind':'edc-postboot-recovery-v1','from_device':old,'device':current}
+        if epoch=='wrong-target':b['_checked_postboot']['device']=current+1
+        if epoch=='wrong-origin':b['_checked_postboot']['from_device']=old-1
+    if epoch in ('checked','ordinary'):
+        result=promotion._rp_peak(b,case['manifest'],inventory)
+        assert result['actual_files']>=0
+    else:
+        with pytest.raises(promotion.PromotionError,match='destination not same filesystem'):
+            promotion._rp_peak(b,case['manifest'],inventory)
+    assert inventory==raw

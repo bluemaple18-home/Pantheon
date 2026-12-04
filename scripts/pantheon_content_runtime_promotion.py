@@ -6227,7 +6227,8 @@ def _rp_peak(binding, manifest, inventory, *, owned_spent=None):
     _pg_require(all(Path(binding['transaction_root']).is_relative_to(Path(manifest[k]))
                     or k != 'publisher_state_root' for k in ('publisher_state_root',)),
                 'retired archive must remain in guarded state')
-    _pg_require(Path(binding['transaction_root']).stat().st_dev == inventory['']['identity']['device'],
+    expected_root = _pg_activation().retired_postboot_expected_identity(binding, inventory['']['identity'], Path(binding['root']))
+    _pg_require(Path(binding['transaction_root']).stat().st_dev == expected_root['device'],
                 'retired restore destination not same filesystem')
     return {'actual_files': actual_files, 'actual_bytes': actual_bytes, 'extra_files': extra_files,
             'extra_bytes': extra_bytes, 'archive_bound': archive, 'control_bound': control,
