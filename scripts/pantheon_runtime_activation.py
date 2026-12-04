@@ -218,6 +218,191 @@ def _file_identity(path: Path) -> dict[str, int]:
                 mode=stat.S_IMODE(value.st_mode), nlink=value.st_nlink)
 
 
+def retired_postboot_volume_identity(path: Path) -> dict[str, Any]:
+    """讀取本次具名接續的原生卷與開機身分；不回填歷史卷身分。"""
+    _require(sys.platform == 'darwin', 'postboot native volume platform unavailable')
+    _require(path.resolve(strict=True) == path, 'postboot native volume noncanonical path')
+    before = _file_identity(path)
+    mount = Path('/System/Volumes/Data')
+    reply = subprocess.run(['/usr/sbin/diskutil', 'info', '-plist', str(mount)],
+                           capture_output=True, timeout=10)
+    _require(reply.returncode == 0 and not reply.stderr, 'postboot native volume UNKNOWN')
+    try:
+        volume = plistlib.loads(reply.stdout)
+    except (ValueError, TypeError, plistlib.InvalidFileException) as error:
+        raise RuntimeActivationError('postboot native volume invalid') from error
+    _require(isinstance(volume, dict), 'postboot native volume invalid')
+    _require(volume.get('MountPoint') == str(mount)
+             and volume.get('FilesystemType') == 'apfs'
+             and volume.get('APFSSnapshot') is False
+             and volume.get('WritableVolume') is True,
+             'postboot native volume is not writable original mount')
+    boot = subprocess.run(['/usr/sbin/sysctl', '-n', 'kern.bootsessionuuid'],
+                          capture_output=True, text=True, timeout=5)
+    uuid_pattern = r'[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}'
+    volume_uuid = volume.get('VolumeUUID')
+    boot_uuid = boot.stdout.strip()
+    _require(isinstance(volume_uuid, str) and re.fullmatch(uuid_pattern, volume_uuid)
+             and boot.returncode == 0 and not boot.stderr
+             and re.fullmatch(uuid_pattern, boot_uuid), 'postboot native UUID UNKNOWN')
+    _require(_file_identity(mount)['device'] == before['device']
+             and _file_identity(path) == before, 'postboot native volume changed during read')
+    return {'device': before['device'], 'volume_uuid': volume_uuid.upper(),
+            'boot_uuid': boot_uuid.upper(), 'mount_point': str(mount)}
+
+
+def retired_postboot_expected_identity(binding: dict, recorded: dict, operand: Path) -> dict:
+    """只解析已驗具名接續的歷史預期值；原件與現場原生值不變。"""
+    info = binding.get('_checked_postboot')
+    if info is None or recorded.get('device') != info['from_device']:
+        return recorded
+    _require(info.get('kind') == 'edc-postboot-recovery-v1'
+             and type(info['from_device']) is int and type(info['device']) is int
+             and info['from_device'] != info['device'], 'postboot checked identity invalid')
+    root = Path(binding['root']); transaction = Path(binding['transaction_root'])
+    claim = root.with_name(root.name + '.retired-' + hashlib.sha256(str(transaction).encode()).hexdigest()[:20])
+    exact = {root.parent, transaction.parent / 'runtime-work.lock', Path(binding['manifest_path']),
+             *map(Path, binding['controller_locks'])}
+    if binding.get('barrier_identity') is not None:
+        exact.add(Path(binding['barrier_identity']['path']))
+    _require(operand.is_absolute() and '..' not in operand.parts
+             and (operand in exact or any(operand.is_relative_to(base) for base in (root, claim, transaction))),
+             'postboot identity outside named scope')
+    return {**recorded, 'device': info['device']}
+
+
+def retired_postboot_inventory_equal(binding: dict, observed: dict, recorded: dict) -> bool:
+    """對原始兩側逐欄比較；只解析具名接續的預期 device，不產生替代 inventory。"""
+    if set(observed) != set(recorded):
+        return False
+    root = Path(binding['root'])
+    for relative, old in recorded.items():
+        current = observed[relative]
+        if set(current) != set(old):
+            return False
+        expected_identity = retired_postboot_expected_identity(binding, old['identity'], root / relative)
+        if current['identity'] != expected_identity:
+            return False
+        for key in old:
+            if key == 'identity':
+                continue
+            if key != 'children':
+                if current[key] != old[key]:
+                    return False
+                continue
+            if len(current[key]) != len(old[key]):
+                return False
+            for actual_child, old_child in zip(current[key], old[key]):
+                if len(actual_child) != 3 or len(old_child) != 3 or actual_child[0] != old_child[0]:
+                    return False
+                child = root / relative / os.fsdecode(bytes.fromhex(old_child[0]))
+                expected_device = retired_postboot_expected_identity(binding, {'device': old_child[1]}, child)['device']
+                if actual_child != [old_child[0], expected_device, old_child[2]]:
+                    return False
+    return True
+
+
+def retired_postboot_recovery_authority(binding: dict):
+    """原 EDC 的一次身分／Source 後繼；舊資料只讀，當前控制仍由原入口取得。"""
+    authority = binding.get('postboot_recovery')
+    if authority is None:
+        return None, {}
+    _require(set(authority) == {'kind', 'predecessor_binding', 'failed_receipt', 'observation',
+                               'nonce', 'target'}, 'postboot recovery fields mismatch')
+    _require(authority['kind'] == 'edc-postboot-recovery-v1'
+             and isinstance(authority['nonce'], str)
+             and re.fullmatch(r'[0-9a-f]{32}', authority['nonce']), 'postboot recovery kind/nonce invalid')
+    stamps = {}
+    def read(descriptor):
+        _require(set(descriptor) == {'path', 'sha256'}, 'postboot descriptor fields mismatch')
+        path = Path(descriptor['path']); before = _retired_file_stamp(path)
+        raw = _exact_bytes(path)
+        _require(_digest(raw) == descriptor['sha256'] and _retired_file_stamp(path) == before,
+                 'postboot original descriptor changed')
+        stamps[str(path)] = before
+        return json.loads(raw)
+    previous = read(authority['predecessor_binding'])
+    old_go = read(previous['approval'])
+    failed = read(authority['failed_receipt'])
+    observation = read(authority['observation'])
+    _require(old_go.get('authorization_status') == 'AUTHORIZED' and old_go.get('revoked') is False
+             and old_go.get('kind') == RETIRED_MAINTENANCE_KIND
+             and old_go.get('purpose') == previous.get('purpose') == binding['purpose']
+             and old_go.get('operations') == ['preserve-retired-actor', 'recover-retired-actor']
+             and all(old_go.get(k) == v for k, v in previous.items()
+                     if k not in ('schema_version', 'kind', 'purpose', 'approval')),
+             'postboot original approval mismatch')
+    mutable = {'source_head', 'source_files', 'operator', 'window', 'approval', 'postboot_recovery'}
+    _require({k: v for k, v in binding.items() if k not in mutable and not k.startswith('_')}
+             == {k: v for k, v in previous.items() if k not in mutable},
+             'postboot original binding changed outside scope')
+    target = {k: binding[k] for k in ('source_head', 'source_files')}
+    _require(authority['target'] == target
+             and binding['source_files']['scripts/pantheon_runtime_fs_authority.py']
+                 == previous['source_files']['scripts/pantheon_runtime_fs_authority.py'],
+             'postboot target/authority helper mismatch')
+    original_target = {k: previous.get(k) for k in
+                       ('source_head', 'source_files', 'metadata_policy', 'restore_root_creation')}
+    _require('postboot_recovery' not in previous
+             and previous.get('creation_recovery', {}).get('kind') == 'edc-native-initialization-recovery-v1'
+             and failed.get('kind') == RETIRED_MAINTENANCE_KIND
+             and failed.get('status') == 'ARCHIVED' and failed.get('removed_count') == 0
+             and failed.get('remove_intent') is None
+             and 'executor_postboot_recovery' not in failed
+             and failed.get('plan_digest') == failed['plan']['plan_digest']
+             and failed['executor_native_initialization']['to'] == original_target,
+             'postboot predecessor is not original pristine initialized receipt')
+    root = Path(binding['root']); transaction = Path(binding['transaction_root'])
+    _require(failed['archive'] == str(transaction / 'retired-complete.tar')
+             and failed['transaction_identity']['path'] == str(transaction), 'postboot transaction/archive mismatch')
+    expected_fields = {'kind', 'root', 'transaction_root', 'from_device', 'device',
+                       'volume_uuid_before', 'volume_uuid', 'boot_uuid', 'mount_point',
+                       'original_inventory_digest', 'current_inventory_digest', 'archive_sha256',
+                       'failed_receipt_sha256', 'member_count', 'entry_device_changes',
+                       'child_device_changes', 'other_changes'}
+    _require(set(observation) == expected_fields
+             and observation['kind'] == 'edc-postboot-observation-v1'
+             and observation['root'] == str(root) and observation['transaction_root'] == str(transaction)
+             and observation['volume_uuid_before'] == 'UNKNOWN'
+             and all(type(observation[k]) is int for k in
+                     ('from_device', 'device', 'member_count', 'entry_device_changes', 'child_device_changes'))
+             and observation['from_device'] == previous['root_identity']['device']
+             and type(observation['device']) is int
+             and observation['device'] != observation['from_device']
+             and observation['original_inventory_digest'] == failed['plan']['inventory_digest']
+             and re.fullmatch(r'[0-9a-f]{64}', observation['current_inventory_digest'])
+             and observation['archive_sha256'] == failed['archive_sha256']
+             and observation['failed_receipt_sha256'] == authority['failed_receipt']['sha256']
+             and observation['other_changes'] == []
+             and observation['member_count'] == failed['plan']['inventory_count']
+             and observation['entry_device_changes'] == observation['member_count']
+             and observation['child_device_changes'] == observation['member_count'] - 1,
+             'postboot observation scope/difference invalid')
+    if binding['purpose'] == 'production':
+        _require(str(root) == '/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/actors/guard-b0cf-edc69e81c449decb'
+                 and binding['root_identity']['inode'] == 312315387
+                 and previous['source_head'] == 'c8700748cf81dd5148f18f21350cb063dc0c5282'
+                 and binding['source_head'] != previous['source_head']
+                 and authority['predecessor_binding']['sha256'] == 'ed5e833b57767aed1f19acc3d9273312e3d9d10c199ac839e431359859625cab'
+                 and authority['failed_receipt']['sha256'] == '0e8d20b5180f0a133e3b1c737b572c4ddcb50fcc63871b6e0795b025857609b0'
+                 and failed['archive_sha256'] == '989baa905851b8ab4489ed6e3720b32fb2a24a9df198f8f3d3f76d90b712122f'
+                 and observation['from_device'] == 16777231 and observation['device'] == 16777234
+                 and observation['member_count'] == 14536, 'postboot production is only original EDC')
+    else:
+        fixture = Path(binding['fixture_root'])
+        _require(root.is_relative_to(fixture) and transaction.is_relative_to(fixture)
+                 and all(Path(d['path']).is_relative_to(fixture) for d in
+                         (authority['predecessor_binding'], previous['approval'],
+                          authority['failed_receipt'], authority['observation'])), 'postboot fixture escapes fixture')
+    native = retired_postboot_volume_identity(transaction)
+    _require(all(observation[k] == native[k] for k in ('device', 'volume_uuid', 'boot_uuid', 'mount_point')),
+             'postboot native volume/boot changed')
+    info = {'kind': authority['kind'], 'from_device': observation['from_device'],
+            **native, 'origin': previous, 'failed': failed, 'observation': observation,
+            'target': target, 'authority_digest': _digest(json.dumps(authority, sort_keys=True, separators=(',', ':')).encode())}
+    return info, stamps
+
+
 def _require(value: bool, reason: str) -> None:
     if not value:
         raise RuntimeActivationError(reason)
@@ -541,7 +726,9 @@ def retired_creation_recovery_authority(binding):
              and len(bytes.fromhex(snapshot['xattrs_hex']['com.apple.macl']))==72
              and c['retained_leaf']=='retired-verify.unowned-'+c['failed_receipt']['sha256'][:20],
              'maintenance unknown root exact snapshot/scope invalid')
-    return {'predecessor':predecessor,'failed':failed,'snapshot':snapshot,'target':target,'origin':origin},stamps
+    # 只沿本次完整驗證的回傳值傳遞；checkpoint 仍逐項核對合併後的證據 stamps。
+    return {'predecessor':predecessor,'predecessor_info':prior if initializing else None,
+            'failed':failed,'snapshot':snapshot,'target':target,'origin':origin},stamps
 
 
 def retired_adoption_origin(binding):

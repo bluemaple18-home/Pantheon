@@ -2355,6 +2355,35 @@ def test_native_initialization_successor_preserves_original_chain(case,monkeypat
             promotion._rp_recover_executor(predecessor,result,plan,Path(result['claim']))
 
 
+def test_native_initialization_custody_reuses_validated_predecessor(case,monkeypatch,readonly_source):
+    """重複 custody 不重讀歷史 JSON；保全根仍逐次做完整原生快照。"""
+    c=case
+    with _creation_grant_reads(c,monkeypatch):
+        c,plan,_,_=_native_initialization_failed_seed(c,monkeypatch)
+        result=_run(c,plan,recovering=True)
+        binding=json.loads(c['bp'].read_bytes())
+        info,stamps=activation.retired_creation_recovery_authority(binding)
+        checked={**binding,'_checked_creation_info':info}
+        request=promotion._RetiredControllerRequest(c['tx'],Path(c['binding']['manifest_path']))
+        snapshots=[];reader=promotion._rp_creation_snapshot
+        def observed(*args,**kwargs):
+            snapshots.append(args[0]);return reader(*args,**kwargs)
+        def no_reparse(*args,**kwargs):
+            raise AssertionError('已驗歷史權限不得在 custody 重新解析')
+        monkeypatch.setattr(promotion,'_rp_creation_snapshot',observed)
+        monkeypatch.setattr(activation,'retired_creation_recovery_authority',no_reparse)
+        for _ in range(3):
+            assert all(activation._retired_file_stamp(Path(path))==stamp for path,stamp in stamps.items())
+            promotion._rp_creation_custody(checked,result,request,lambda:None)
+        assert len(snapshots)==6 and len(set(snapshots))==2
+        retained=c['tx']/c['binding']['creation_recovery']['retained_leaf']
+        foreign='保留外來資料'.encode()
+        (retained/'foreign').write_bytes(foreign)
+        with pytest.raises(promotion.PromotionError,match='snapshot/namespace drift'):
+            promotion._rp_creation_custody(checked,result,request,lambda:None)
+        assert (retained/'foreign').read_bytes()==foreign
+
+
 @pytest.mark.parametrize('point',['intent','renamed','readback'])
 def test_native_initialization_custody_interruption_keeps_both_histories(case,monkeypatch,readonly_source,point):
     c=case
@@ -2409,3 +2438,206 @@ def test_native_initialization_successor_refuses_drift_before_write(case,monkeyp
         assert path.read_bytes()==before and promotion._rp_identity(root.lstat())==identity
         assert promotion._rp_inventory(c['root'])==inventory and promotion.file_sha256(c['tx']/'retired-complete.tar')==archive
         if bad=='prior-retained':assert (c['tx']/old['retained_leaf']/'foreign').read_bytes()==b'keep foreign bytes'
+
+
+def _postboot_identity_component(tmp_path):
+    root = tmp_path / 'state/actors/named-retired'
+    transaction = tmp_path / 'state/named-transaction'
+    binding = {'root': str(root), 'transaction_root': str(transaction),
+               'manifest_path': str(tmp_path / 'manifest.json'),
+               'controller_locks': {str(transaction / '.publisher-guard-controller.lock'): {}},
+               'barrier_identity': {'path': str(tmp_path / 'barrier')},
+               '_checked_postboot': {'kind': 'edc-postboot-recovery-v1',
+                                    'from_device': 31, 'device': 34}}
+    return binding, root, transaction
+
+
+def test_postboot_expected_identity_keeps_raw_records_and_live_epoch(tmp_path):
+    binding, root, transaction = _postboot_identity_component(tmp_path)
+    original = {'device': 31, 'inode': 42, 'ctime_ns': 123, 'mode': 0o40700}
+    before = dict(original)
+    actual = activation.retired_postboot_expected_identity(binding, original, root / 'article.json')
+    assert actual == {**before, 'device': 34} and original == before
+    current = {**original, 'device': 34}
+    assert activation.retired_postboot_expected_identity(binding, current, root) is current
+    plain = {k: v for k, v in binding.items() if not k.startswith('_')}
+    assert activation.retired_postboot_expected_identity(plain, original, root) is original
+
+
+@pytest.mark.parametrize('location', ['retained', 'claim', 'control', 'barrier', 'manifest', 'lease'])
+def test_postboot_expected_identity_only_resolves_named_operands(tmp_path, location):
+    binding, root, transaction = _postboot_identity_component(tmp_path)
+    claim = root.with_name(root.name + '.retired-' + hashlib.sha256(str(transaction).encode()).hexdigest()[:20])
+    operand = {'retained': transaction / 'retired-verify.unowned-original/child',
+               'claim': claim / 'child', 'control': Path(next(iter(binding['controller_locks']))),
+               'barrier': Path(binding['barrier_identity']['path']),
+               'manifest': Path(binding['manifest_path']),
+               'lease': transaction.parent / 'runtime-work.lock'}[location]
+    assert activation.retired_postboot_expected_identity(binding, {'device': 31, 'inode': 7}, operand) == {'device': 34, 'inode': 7}
+
+
+@pytest.mark.parametrize('location', ['active', 'foreign', 'parent_escape', 'relative'])
+def test_postboot_expected_identity_refuses_outside_scope(tmp_path, location):
+    binding, root, transaction = _postboot_identity_component(tmp_path)
+    operand = {'active': root.parent / 'active-a7/child', 'foreign': tmp_path / 'foreign',
+               'parent_escape': root / '../active-a7', 'relative': Path('relative')}[location]
+    with pytest.raises(activation.RuntimeActivationError, match='outside named scope'):
+        activation.retired_postboot_expected_identity(binding, {'device': 31, 'inode': 7}, operand)
+
+
+@pytest.mark.parametrize('fault', [None, 'snapshot', 'readonly', 'volume_unknown', 'boot_unknown', 'mount_drift'])
+def test_postboot_native_volume_probe_fails_closed(tmp_path, monkeypatch, fault):
+    path = tmp_path.resolve(); mount = Path('/System/Volumes/Data')
+    uuid = '0B3936E4-2F4C-4B9C-9F0D-650BE127C1E1'
+    boot_uuid = 'DC547884-9950-46BE-844D-DE3E1BAA5B38'
+    volume = {'MountPoint': str(mount), 'FilesystemType': 'apfs', 'APFSSnapshot': False,
+              'WritableVolume': True, 'VolumeUUID': uuid}
+    if fault == 'snapshot': volume['APFSSnapshot'] = True
+    if fault == 'readonly': volume['WritableVolume'] = False
+    if fault == 'volume_unknown': volume.pop('VolumeUUID')
+    if fault == 'boot_unknown': boot_uuid = ''
+    calls = []
+    native_run = subprocess.run
+    def run(argv, **kwargs):
+        if argv not in (['/usr/sbin/diskutil', 'info', '-plist', str(mount)],
+                        ['/usr/sbin/sysctl', '-n', 'kern.bootsessionuuid']):
+            return native_run(argv, **kwargs)
+        calls.append(argv)
+        if argv[0] == '/usr/sbin/diskutil':
+            return subprocess.CompletedProcess(argv, 0, plistlib.dumps(volume), b'')
+        assert argv == ['/usr/sbin/sysctl', '-n', 'kern.bootsessionuuid']
+        return subprocess.CompletedProcess(argv, 0, boot_uuid, '')
+    def identity(operand):
+        return {'device': 99 if fault == 'mount_drift' and operand == mount else 34,
+                'inode': 42, 'uid': os.getuid(), 'mode': 0o700, 'nlink': 2}
+    monkeypatch.setattr(activation.sys, 'platform', 'darwin')
+    monkeypatch.setattr(activation, '_file_identity', identity)
+    monkeypatch.setattr(activation.subprocess, 'run', run)
+    if fault:
+        with pytest.raises(activation.RuntimeActivationError):
+            activation.retired_postboot_volume_identity(path)
+    else:
+        assert activation.retired_postboot_volume_identity(path) == {
+            'device': 34, 'volume_uuid': uuid, 'boot_uuid': boot_uuid, 'mount_point': str(mount)}
+    assert calls[0] == ['/usr/sbin/diskutil', 'info', '-plist', str(mount)]
+
+
+def _postboot_authority_component(tmp_path):
+    root = tmp_path / 'state/actors/retired'; root.mkdir(parents=True)
+    transaction = tmp_path / 'state/transaction'; transaction.mkdir()
+    files = {'scripts/pantheon_runtime_fs_authority.py': 'a' * 64}
+    previous = {'kind': activation.RETIRED_MAINTENANCE_KIND, 'purpose': 'fixture',
+                'schema_version': 1, 'fixture_root': str(tmp_path), 'root': str(root),
+                'root_identity': {'device': 31, 'inode': root.stat().st_ino},
+                'source_head': 'a' * 40, 'source_files': files, 'transaction_root': str(transaction),
+                'creation_recovery': {'kind': 'edc-native-initialization-recovery-v1'},
+                'operator': {}, 'window': {}}
+    def descriptor(name, value):
+        path = tmp_path / name
+        return {'path': str(path), 'sha256': _write(path, value)}
+    go = {**previous, 'authorization_status': 'AUTHORIZED', 'revoked': False,
+          'operations': ['preserve-retired-actor', 'recover-retired-actor']}
+    previous['approval'] = descriptor('old-go.json', go)
+    original = descriptor('old-binding.json', previous)
+    target = {k: previous.get(k) for k in
+              ('source_head', 'source_files', 'metadata_policy', 'restore_root_creation')}
+    failed = {'kind': activation.RETIRED_MAINTENANCE_KIND, 'status': 'ARCHIVED',
+              'removed_count': 0, 'remove_intent': None, 'plan_digest': 'c' * 64,
+              'plan': {'plan_digest': 'c' * 64, 'inventory_digest': 'd' * 64, 'inventory_count': 2},
+              'executor_native_initialization': {'to': target},
+              'archive': str(transaction / 'retired-complete.tar'), 'archive_sha256': 'e' * 64,
+              'transaction_identity': {'path': str(transaction)}}
+    failed_descriptor = descriptor('failed.json', failed)
+    observation = {'kind': 'edc-postboot-observation-v1', 'root': str(root),
+                   'transaction_root': str(transaction), 'from_device': 31, 'device': 34,
+                   'volume_uuid_before': 'UNKNOWN',
+                   'volume_uuid': '0B3936E4-2F4C-4B9C-9F0D-650BE127C1E1',
+                   'boot_uuid': 'DC547884-9950-46BE-844D-DE3E1BAA5B38',
+                   'mount_point': '/System/Volumes/Data', 'original_inventory_digest': 'd' * 64,
+                   'current_inventory_digest': 'f' * 64, 'archive_sha256': 'e' * 64,
+                   'failed_receipt_sha256': failed_descriptor['sha256'], 'member_count': 2,
+                   'entry_device_changes': 2, 'child_device_changes': 1, 'other_changes': []}
+    current = {**previous, 'source_head': 'b' * 40,
+               'postboot_recovery': {'kind': 'edc-postboot-recovery-v1', 'nonce': '1' * 32,
+                                    'predecessor_binding': original, 'failed_receipt': failed_descriptor,
+                                    'observation': descriptor('observation.json', observation),
+                                    'target': {'source_head': 'b' * 40, 'source_files': files}}}
+    return current, previous, failed, observation, descriptor
+
+
+@pytest.mark.parametrize('fault', [None, 'old_uuid', 'non_device', 'member_count', 'target',
+                                   'helper', 'outside_field', 'volume', 'boot', 'raw_descriptor'])
+def test_postboot_authority_component_preserves_originals(tmp_path, monkeypatch, fault):
+    current, previous, failed, observation, descriptor = _postboot_authority_component(tmp_path)
+    original_bytes = {p: p.read_bytes() for p in tmp_path.glob('*.json')}
+    native = {k: observation[k] for k in ('device', 'volume_uuid', 'boot_uuid', 'mount_point')}
+    if fault == 'old_uuid': observation['volume_uuid_before'] = native['volume_uuid']
+    elif fault == 'non_device': observation['other_changes'] = ['metadata']
+    elif fault == 'member_count': observation['entry_device_changes'] = 1
+    elif fault == 'target': current['postboot_recovery']['target']['source_head'] = '9' * 40
+    elif fault == 'helper': current['source_files'] = {'scripts/pantheon_runtime_fs_authority.py': '9' * 64}
+    elif fault == 'outside_field': current['root_identity'] = {**current['root_identity'], 'inode': 9}
+    elif fault == 'volume': native['volume_uuid'] = '11111111-1111-4111-8111-111111111111'
+    elif fault == 'boot': native['boot_uuid'] = '22222222-2222-4222-8222-222222222222'
+    elif fault == 'raw_descriptor':
+        Path(current['postboot_recovery']['predecessor_binding']['path']).write_bytes(b'changed')
+    if fault in ('old_uuid', 'non_device', 'member_count'):
+        current['postboot_recovery']['observation'] = descriptor('observation.json', observation)
+    monkeypatch.setattr(activation, 'retired_postboot_volume_identity', lambda path: dict(native))
+    if fault:
+        with pytest.raises(activation.RuntimeActivationError):
+            activation.retired_postboot_recovery_authority(current)
+    else:
+        info, stamps = activation.retired_postboot_recovery_authority(current)
+        assert info['origin'] == previous and info['failed'] == failed
+        assert info['target']['source_head'] == 'b' * 40 and len(stamps) == 4
+    for path, raw in original_bytes.items():
+        if fault in ('old_uuid', 'non_device', 'member_count') and path.name == 'observation.json': continue
+        if fault == 'raw_descriptor' and path.name == 'old-binding.json': continue
+        assert path.read_bytes() == raw
+
+
+@pytest.mark.parametrize('fault', [None, 'content', 'inode', 'metadata', 'namespace', 'device'])
+def test_postboot_inventory_comparison_preserves_raw_sides(tmp_path, fault):
+    from copy import deepcopy
+    binding, root, _ = _postboot_identity_component(tmp_path)
+    old = {'': {'identity': {'device': 31, 'inode': 7}, 'metadata': {'mode': 0o700},
+                'children': [['61', 31, 8]]},
+           'a': {'identity': {'device': 31, 'inode': 8}, 'metadata': {'mode': 0o600}, 'sha256': 'a' * 64}}
+    live = deepcopy(old)
+    for entry in live.values(): entry['identity']['device'] = 34
+    live['']['children'][0][1] = 34
+    if fault == 'content': live['a']['sha256'] = 'b' * 64
+    elif fault == 'inode': live['a']['identity']['inode'] = 9
+    elif fault == 'metadata': live['a']['metadata']['mode'] = 0o644
+    elif fault == 'namespace': live['']['children'][0][0] = '62'
+    elif fault == 'device': live['a']['identity']['device'] = 99
+    before_old, before_live = deepcopy(old), deepcopy(live)
+    assert activation.retired_postboot_inventory_equal(binding, live, old) is (fault is None)
+    assert old == before_old and live == before_live
+
+
+def test_postboot_native_snapshot_resolves_only_explicit_expected_epoch(tmp_path):
+    binding, root, _ = _postboot_identity_component(tmp_path)
+    root.mkdir(parents=True)
+    parent = os.open(root.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    fd = os.open(root.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+    try:
+        attrs = promotion._rp_raw_directory_attrs(fd)
+        s = os.fstat(fd)
+        expected = {'path': str(root), 'device': s.st_dev - 1, 'inode': s.st_ino,
+                    'mode': s.st_mode, 'uid': s.st_uid, 'gid': s.st_gid,
+                    'mtime_ns': s.st_mtime_ns, 'ctime_ns': s.st_ctime_ns, 'flags': s.st_flags,
+                    'names': [], 'xattrs_hex': attrs}
+        before = json.loads(json.dumps(expected))
+        binding['_checked_postboot'].update(from_device=s.st_dev - 1, device=s.st_dev)
+        with pytest.raises(promotion.PromotionError, match='snapshot/namespace drift'):
+            promotion._rp_creation_snapshot(root, parent, root.name, fd, expected)
+        observed = promotion._rp_creation_snapshot(root, parent, root.name, fd, expected, binding=binding)
+        assert observed['device'] == s.st_dev and expected == before
+        (root / 'foreign').write_bytes(b'keep')
+        with pytest.raises(promotion.PromotionError, match='snapshot/namespace drift'):
+            promotion._rp_creation_snapshot(root, parent, root.name, fd, expected, binding=binding)
+        assert (root / 'foreign').read_bytes() == b'keep' and expected == before
+    finally:
+        os.close(fd); os.close(parent)

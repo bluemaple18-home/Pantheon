@@ -5867,6 +5867,12 @@ def _rp_partial_restore_inventory(root, inventory, archive, receipt, request, ch
     _pg_require('' in present, 'retired verification ownership prefix missing root')
     decoded = _rp_decode(archive, inventory, checkpoint=checkpoint)
     result = {}; removed = set(order[:cleanup['removed_count']])
+    children_by_parent = {}
+    for name in present:
+        if name:
+            parent_name = str(Path(name).parent)
+            parent_name = parent_name if parent_name != '.' else ''
+            children_by_parent.setdefault(parent_name, {})[os.fsencode(Path(name).name).hex()] = name
     from scripts.pantheon_runtime_fs_authority import TrustedSandboxDirectoryAuthority
     with _rp_reader(archive) as source, tarfile.open(fileobj=source, mode='r:') as tf:
         for name in sorted(present, key=lambda n: (len(Path(n).parts), os.fsencode(n))):
@@ -5886,8 +5892,7 @@ def _rp_partial_restore_inventory(root, inventory, archive, receipt, request, ch
                     observed = _rp_restored_entry(root/name,fd,parent,leaf,**({'root_context':context} if context else {}))
                     if not name:expected=_rp_root_effective(expected,verification.get('root_creation_witness'))
                     if created['metadata']['kind'] == 'dir':
-                        children = {os.fsencode(Path(n).name).hex(): n for n in present if n and
-                                    (str(Path(n).parent) if str(Path(n).parent) != '.' else '') == name}
+                        children = children_by_parent.get(name, {})
                         _pg_require({os.fsencode(n).hex() for n in os.listdir(fd)} == set(children),
                                     'retired partial restore foreign namespace')
                         observed['children'] = [[child, present[n]['created']['identity']['device'],
@@ -6360,7 +6365,7 @@ def _rp_creation_event(receipt, authority):
     return event
 
 
-def _rp_creation_snapshot(root, parent, leaf, fd, expected, *, renamed=False):
+def _rp_creation_snapshot(root, parent, leaf, fd, expected, *, renamed=False, binding=None):
     """保全讀回不是出生／刪除權；只核原快照的同fd空目錄及全部metadata。"""
     from scripts.pantheon_runtime_fs_authority import TrustedSandboxDirectoryAuthority
     TrustedSandboxDirectoryAuthority._sealed_name(parent,leaf,fd)
@@ -6368,6 +6373,8 @@ def _rp_creation_snapshot(root, parent, leaf, fd, expected, *, renamed=False):
     fields={'device':before.st_dev,'inode':before.st_ino,'mode':before.st_mode,'uid':before.st_uid,
             'gid':before.st_gid,'mtime_ns':before.st_mtime_ns,'ctime_ns':before.st_ctime_ns,
             'flags':before.st_flags}
+    if binding is not None:
+        expected = _pg_activation().retired_postboot_expected_identity(binding, expected, root)
     _pg_require(all(fields[k]==expected[k] for k in fields if not (renamed and k=='ctime_ns')),
                 'retired unknown creation snapshot/namespace drift')
     fields['names']=sorted(os.listdir(fd))
@@ -6379,15 +6386,18 @@ def _rp_creation_snapshot(root, parent, leaf, fd, expected, *, renamed=False):
     return {'path':str(root),**fields,'xattrs_hex':metadata['xattrs']}
 
 
-def _rp_creation_custody(binding, receipt, request, checkpoint, *, execute=False):
+def _rp_creation_custody(binding, receipt, request, checkpoint, *, execute=False, _info=None):
     """同parent排他rename；原event的INTENT/READBACK承接signal/寫盤失敗。"""
     import ctypes
     from scripts.pantheon_runtime_fs_authority import TrustedSandboxDirectoryAuthority
-    authority=binding['creation_recovery'];info=binding.get('_checked_creation_info')
+    authority=binding['creation_recovery'];info=_info if _info is not None else binding.get('_checked_creation_info')
     if info is None:info,_=_pg_activation().retired_creation_recovery_authority(binding)
     initializing=authority['kind']=='edc-native-initialization-recovery-v1'
     if initializing:
-        _rp_creation_custody(info['predecessor'],receipt,request,checkpoint)
+        predecessor = info['predecessor']
+        if binding.get('_checked_postboot') is not None:
+            predecessor = {**predecessor, '_checked_postboot': binding['_checked_postboot']}
+        _rp_creation_custody(predecessor,receipt,request,checkpoint,_info=info.get('predecessor_info'))
     event=_rp_creation_event(receipt,authority);root=request.transaction_root/'retired-verify'
     retained=request.transaction_root/authority['retained_leaf']
     if initializing and event is not None:
@@ -6414,6 +6424,7 @@ def _rp_creation_custody(binding, receipt, request, checkpoint, *, execute=False
         leaf=root.name if source else retained.name;expected=info['snapshot'];renamed=not source
     with TrustedSandboxDirectoryAuthority(request.transaction_root) as parent:
         value=os.fstat(parent.fd);sealed=receipt['transaction_identity']
+        sealed=_pg_activation().retired_postboot_expected_identity(binding,sealed,request.transaction_root)
         _pg_require((value.st_dev,value.st_ino)==(sealed['device'],sealed['inode']),
                     'retired creation custody transaction parent drift')
         fd=os.open(leaf,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=parent.fd)
@@ -6422,7 +6433,8 @@ def _rp_creation_custody(binding, receipt, request, checkpoint, *, execute=False
                 checkpoint();now=request.transaction_root.lstat()
                 _pg_require(stat.S_ISDIR(now.st_mode) and (now.st_dev,now.st_ino)==(value.st_dev,value.st_ino),
                             'retired creation custody named parent replaced')
-            check_parent();observed=_rp_creation_snapshot(request.transaction_root/leaf,parent.fd,leaf,fd,expected,renamed=renamed)
+            epoch = {'binding':binding} if binding.get('_checked_postboot') is not None else {}
+            check_parent();observed=_rp_creation_snapshot(request.transaction_root/leaf,parent.fd,leaf,fd,expected,renamed=renamed,**epoch)
             if not execute or (event is not None and event['outcome']=='READBACK'):
                 if execute:retain_verification()
                 return observed
@@ -6435,13 +6447,13 @@ def _rp_creation_custody(binding, receipt, request, checkpoint, *, execute=False
                     'retired-retain-failed-initialization' if initializing else 'retired-retain-unknown-creation',
                     authority_digest=_json_digest(authority),snapshot_before=observed,retained_leaf=retained.name,**facts)
             check_parent()
-            _rp_creation_snapshot(request.transaction_root/leaf,parent.fd,leaf,fd,expected,renamed=renamed)
+            _rp_creation_snapshot(request.transaction_root/leaf,parent.fd,leaf,fd,expected,renamed=renamed,**epoch)
             if leaf==root.name:
                 lib=_rp_libc();lib.renameatx_np.argtypes=[ctypes.c_int,ctypes.c_char_p,ctypes.c_int,ctypes.c_char_p,ctypes.c_uint]
                 _pg_require(lib.renameatx_np(parent.fd,os.fsencode(leaf),parent.fd,os.fsencode(retained.name),4)==0,
                             'retired exclusive unknown creation retention refused')
                 leaf=retained.name;os.fsync(parent.fd)
-            observed=_rp_creation_snapshot(retained,parent.fd,leaf,fd,info['snapshot'],renamed=True)
+            observed=_rp_creation_snapshot(retained,parent.fd,leaf,fd,info['snapshot'],renamed=True,**epoch)
             _pg_finish(request,receipt,event,snapshot_after=observed)
             retain_verification()
             checkpoint();return observed
