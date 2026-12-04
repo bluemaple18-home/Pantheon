@@ -399,7 +399,8 @@ def retired_creation_profile(binding):
     policy=binding.get('restore_root_creation')
     if policy is None:return None
     _require(type(policy) is dict and set(policy)=={'kind','root','transaction_root','restore_root','xattrs_hex'}
-             and policy['kind']=='restore-root-macl-v1' and policy['root']==binding['root']
+             and policy['kind'] in ('restore-root-macl-v1','restore-root-macl-initialization-v1')
+             and policy['root']==binding['root']
              and policy['transaction_root']==binding['transaction_root']
              and policy['restore_root']==str(Path(binding['transaction_root'])/'retired-verify'),
              'maintenance creation profile scope invalid')

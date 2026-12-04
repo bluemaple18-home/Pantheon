@@ -4649,6 +4649,80 @@ def _rp_root_xattrs(path, context):
     return attrs
 
 
+def _rp_initialize_root(path, fd, parent_fd, leaf, birth, profile, progress):
+    """先留下出生與意圖，完成原生屬性列舉後封定穩定身分。"""
+    from copy import deepcopy
+    from scripts.pantheon_runtime_fs_authority import TrustedSandboxDirectoryAuthority
+    path = Path(path)
+    check = _pg_require
+    seal = TrustedSandboxDirectoryAuthority._sealed_name
+    value = _rp_identity(os.fstat(fd))
+    check(profile.get('kind') == 'restore-root-macl-initialization-v1'
+          and profile['restore_root'] == str(path)
+          and profile['transaction_root'] == str(path.parent)
+          and birth['relative'] == '' and birth['leaf'] == leaf
+          and path.name == leaf and birth['identity'] == value,
+          'native initialization requires original scoped birth')
+    parent = os.fstat(parent_fd)
+    check((parent.st_dev, parent.st_ino) == (birth['parent']['device'], birth['parent']['inode']),
+          'native initialization parent drift')
+    seal(parent_fd, leaf, fd)
+    check(not os.listdir(fd), 'native initialization root is not empty')
+    intent = {'kind': 'first-fd-attrs-v1', 'birth': deepcopy(birth),
+              'profile': deepcopy(profile), 'state': 'INTENT'}
+    progress('native-init-intent', deepcopy(intent))
+    seal(parent_fd, leaf, fd)
+    check(_rp_identity(os.fstat(fd)) == value,
+          'native initialization intent callback changed fd')
+
+    # 初次列舉的身分差異只限原生呼叫邊界，全部欄位都保留證據。
+    attrs = _rp_raw_directory_attrs(fd)
+    after = _rp_identity(os.fstat(fd))
+    seal(parent_fd, leaf, fd)
+    check({k: v for k, v in value.items() if k != 'ctime_ns'}
+          == {k: v for k, v in after.items() if k != 'ctime_ns'},
+          'native initialization structural identity drift')
+    check(attrs == profile['xattrs_hex'] and not os.listdir(fd),
+          'native initialization attributes or namespace drift')
+    context = {'restore_root': str(path), 'fd': fd, 'identity': after,
+               'birth': birth, 'policy': profile}
+    entry = _rp_restored_entry(path, fd, parent_fd, leaf, root_context=context)
+    check(entry['identity'] == after and entry['metadata']['xattrs'] == attrs,
+          'native initialization did not stabilize')
+    record = {**intent, 'state': 'COMPLETE', 'before': value, 'after': after,
+              'attrs': attrs, 'entry': entry}
+    progress('native-init-complete', deepcopy(record))
+    seal(parent_fd, leaf, fd)
+    check(_rp_identity(os.fstat(fd)) == after,
+          'native initialization completion callback changed fd')
+    return record
+
+
+def _rp_recover_initialized_root(path, fd, parent_fd, leaf, birth, profile, record):
+    """只有完整見證可讀；不把當前路徑掃描結果補寫成出生。"""
+    from copy import deepcopy
+    from scripts.pantheon_runtime_fs_authority import TrustedSandboxDirectoryAuthority
+    check = _pg_require
+    check(record.get('state') == 'COMPLETE' and record.get('kind') == 'first-fd-attrs-v1'
+          and record.get('birth') == birth and record.get('profile') == profile
+          and record.get('before') == birth['identity'],
+          'native initialization durable completion missing')
+    before, after = record['before'], record['after']
+    check(set(before) == set(after)
+          and {k: v for k, v in before.items() if k != 'ctime_ns'}
+          == {k: v for k, v in after.items() if k != 'ctime_ns'},
+          'native initialization recorded identity drift')
+    check(record['attrs'] == profile['xattrs_hex'], 'native initialization recorded attrs drift')
+    TrustedSandboxDirectoryAuthority._sealed_name(parent_fd, leaf, fd)
+    check(_rp_identity(os.fstat(fd)) == after and not os.listdir(fd),
+          'native initialization recovered identity drift')
+    context = {'restore_root': str(path), 'fd': fd, 'identity': after,
+               'birth': birth, 'policy': profile}
+    entry = _rp_restored_entry(path, fd, parent_fd, leaf, root_context=context)
+    check(entry == record['entry'], 'native initialization recovered entry drift')
+    return entry
+
+
 def _rp_root_context(root, fd, witness):
     return {'restore_root':str(root),'fd':fd,'identity':witness['birth']['identity'],
             'birth':witness['birth'],'policy':witness['policy']}
@@ -5326,6 +5400,10 @@ def _rp_restore_check(archive, inventory, target, *, full=False, checkpoint=None
                     _pg_require(progress is not None and durable_birth == birth,'retired root profile requires durable native birth')
                     root_witness = {'policy':root_creation,'birth':birth}
                     context = _rp_root_context(target,fd,root_witness)
+                    if root_creation['kind'] == 'restore-root-macl-initialization-v1':
+                        initial = _rp_initialize_root(target, fd, parent, leaf, birth, root_creation,
+                            lambda action, record: note(action, name, record=record))
+                        root_witness['native_initialization'] = initial
                 created = _rp_restored_entry(target / name, fd, parent, leaf, **({'root_context':context} if context else {}))
                 if context is not None:
                     _pg_require(created['metadata']['xattrs'] == root_creation['xattrs_hex'],'retired root native creation bytes differ')
@@ -5523,6 +5601,23 @@ def _rp_restore_progress(receipt, request, root, checkpoint, *, inventory):
                         and name == directories[len(rows)] and v.get('pending_directory') is None,
                         'retired directory birth outside original intent')
             v['pending_directory'] = {'relative': name, **facts}
+        elif action in ('native-init-intent', 'native-init-complete'):
+            pending = v.get('pending_directory')
+            initialization = facts['record']
+            original_birth = {k: value for k, value in (pending or {}).items() if k != 'native_initialization'}
+            _pg_require(name == '' and pending and initialization['birth'] == original_birth
+                        and initialization['profile']['kind'] == 'restore-root-macl-initialization-v1'
+                        and initialization['profile']['restore_root'] == str(root),
+                        'retired native initialization outside original birth')
+            previous = pending.get('native_initialization')
+            if action == 'native-init-intent':
+                _pg_require(initialization['state'] == 'INTENT' and (previous is None or previous == initialization),
+                            'retired native initialization intent drift')
+            else:
+                _pg_require(previous and previous['state'] == 'INTENT' and initialization['state'] == 'COMPLETE'
+                            and all(initialization[k] == previous[k] for k in ('kind','birth','profile')),
+                            'retired native initialization completion drift')
+            pending['native_initialization'] = initialization
         elif action == 'intent':
             v['intent'] = {'relative': name, **facts}
             if facts['operation'] == 'write':
@@ -5535,7 +5630,13 @@ def _rp_restore_progress(receipt, request, root, checkpoint, *, inventory):
             if kind == 'dir':
                 _pg_require(name == directories[len(rows)], 'retired directory creation not next sealed member')
                 pending = v.get('pending_directory')
-                _pg_require(pending and pending['relative'] == name and pending['identity'] == entry['identity'],
+                initial = pending.get('native_initialization') if pending else None
+                expected = initial['after'] if initial and initial['state'] == 'COMPLETE' else (pending or {}).get('identity')
+                if initial is not None:
+                    _pg_require(name == '' and initial['state'] == 'COMPLETE'
+                                and facts.get('root_witness', {}).get('native_initialization') == initial,
+                                'retired native initialization owned witness mismatch')
+                _pg_require(pending and pending['relative'] == name and expected == entry['identity'],
                             'retired directory metadata lacks original birth')
                 common = {k:value for k,value in entry['metadata'].items() if k != 'mtime_ns'}
                 if not name:
@@ -5655,11 +5756,24 @@ def _rp_resolve_directory_birth(root, inventory, receipt, request, checkpoint, *
         fd=os.open(leaf,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=parent)
         try:
             TrustedSandboxDirectoryAuthority._sealed_name(parent,leaf,fd)
-            _pg_require(_rp_identity(os.fstat(fd))==birth['identity'] and not os.listdir(fd),
+            initial = birth.get('native_initialization')
+            original_birth = {k: value for k, value in birth.items() if k != 'native_initialization'}
+            expected = initial['after'] if initial and initial['state'] == 'COMPLETE' else birth['identity']
+            _pg_require(_rp_identity(os.fstat(fd)) == expected and not os.listdir(fd),
                         'retired pending birth identity/namespace drift')
-            witness={'birth':birth,'policy':root_creation} if not name and root_creation else None
+            witness={'birth':original_birth,'policy':root_creation} if not name and root_creation else None
             context=None if witness is None else _rp_root_context(root,fd,witness)
-            entry=_rp_restored_entry(root/name,fd,parent,leaf,**({'root_context':context} if context else {}))
+            if not name and root_creation and root_creation['kind'] == 'restore-root-macl-initialization-v1':
+                if initial is None or initial['state'] == 'INTENT':
+                    _pg_require(persist, 'retired pending initialization needs durable writer')
+                    note = _rp_restore_progress(receipt,request,root,checkpoint,inventory=inventory)
+                    initial = _rp_initialize_root(root,fd,parent,leaf,original_birth,root_creation,
+                        lambda action, record: note(action,name,record=record))
+                entry = _rp_recover_initialized_root(root,fd,parent,leaf,original_birth,root_creation,initial)
+                witness['native_initialization'] = initial
+            else:
+                _pg_require(initial is None, 'retired native initialization profile missing')
+                entry=_rp_restored_entry(root/name,fd,parent,leaf,**({'root_context':context} if context else {}))
             if witness is not None:
                 _pg_require(entry['metadata']['xattrs']==root_creation['xattrs_hex'],
                             'retired pending creation profile bytes drift')

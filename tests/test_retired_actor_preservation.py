@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import time
 import ctypes
+import stat
 import plistlib
 import subprocess
 import sys
@@ -2043,3 +2044,180 @@ def test_creation_observer_snapshot_retains_atime_after_children(tmp_path):
     path=tmp_path/'observer';path.mkdir();(path/'child').write_bytes(b'NO PRODUCT RESTORE')
     first=_fd_fix_snapshot(path);second=_fd_fix_snapshot(path)
     assert 'st_atime_ns' in first['stat'] and first==second
+
+
+# 原生初始化的受控見證與拒絕矩陣。
+from copy import deepcopy
+
+def _native_initialization_birth(context):
+    return deepcopy(context['birth'])
+
+
+def _native_initialization_policy(context):
+    return {**context['policy'], 'kind': 'restore-root-macl-initialization-v1'}
+
+
+def _native_initialization_progress(tmp_path, mutate=None):
+    events=[]
+    def progress(action, record):
+        p=tmp_path/f'{len(events)}.json'
+        with p.open('x') as stream:
+            json.dump({'action':action,'record':record},stream)
+            stream.flush();os.fsync(stream.fileno())
+        events.append((action,deepcopy(record)))
+        if mutate:mutate(action)
+    return events,progress
+
+
+def _native_initialization_change_ctime(fd):
+    mode=stat.S_IMODE(os.fstat(fd).st_mode)
+    os.fchmod(fd,mode ^ stat.S_IXGRP);os.fchmod(fd,mode)
+
+
+@pytest.mark.parametrize('change', [False,True])
+def test_initialize_and_read_completed_witness(tmp_path,monkeypatch,change):
+    with _creation_root_sample(tmp_path,monkeypatch) as (root,fd,parent,context,attrs,writes,native,patch):
+        raw=promotion._rp_raw_directory_attrs; calls=[]
+        def native_initial_call(operand):
+            calls.append(operand)
+            if len(calls)==1 and change:_native_initialization_change_ctime(fd)
+            return raw(operand)
+        patch.setattr(promotion,'_rp_raw_directory_attrs',native_initial_call)
+        events,note=_native_initialization_progress(tmp_path)
+        record=promotion._rp_initialize_root(root,fd,parent,root.name,_native_initialization_birth(context),_native_initialization_policy(context),note)
+        assert [name for name,_ in events]==['native-init-intent','native-init-complete']
+        assert record['before']==context['birth']['identity']
+        assert record['entry']==promotion._rp_recover_initialized_root(root,fd,parent,root.name,_native_initialization_birth(context),_native_initialization_policy(context),record)
+        assert (record['before']['ctime_ns']!=record['after']['ctime_ns'])==change
+        _native_initialization_change_ctime(fd)
+        with pytest.raises(promotion.PromotionError,match='recovered identity drift'):
+            promotion._rp_recover_initialized_root(root,fd,parent,root.name,_native_initialization_birth(context),_native_initialization_policy(context),record)
+        assert 'com.apple.macl' not in writes
+
+
+def test_original_guard_still_rejects_same_observed_transition(tmp_path,monkeypatch):
+    with _creation_root_sample(tmp_path,monkeypatch) as (root,fd,parent,context,attrs,writes,native,patch):
+        raw=promotion._rp_raw_directory_attrs
+        def changed(operand):_native_initialization_change_ctime(fd);return raw(operand)
+        patch.setattr(promotion,'_rp_raw_directory_attrs',changed)
+        with pytest.raises(promotion.PromotionError,match='not held fd'):
+            promotion._rp_restored_entry(root,fd,parent,root.name,root_context=context)
+
+
+@pytest.mark.parametrize('stage',['native-init-intent','native-init-complete'])
+def test_callback_cannot_change_held_identity(tmp_path,monkeypatch,stage):
+    with _creation_root_sample(tmp_path,monkeypatch) as (root,fd,parent,context,attrs,writes,native,patch):
+        events,note=_native_initialization_progress(tmp_path,lambda action:_native_initialization_change_ctime(fd) if action==stage else None)
+        with pytest.raises(promotion.PromotionError,match='callback changed fd'):
+            promotion._rp_initialize_root(root,fd,parent,root.name,_native_initialization_birth(context),_native_initialization_policy(context),note)
+
+
+@pytest.mark.parametrize('fault',['attrs','namespace','mode'])
+def test_native_initialization_refuses_non_ctime_change(tmp_path,monkeypatch,fault):
+    with _creation_root_sample(tmp_path,monkeypatch) as (root,fd,parent,context,attrs,writes,native,patch):
+        raw=promotion._rp_raw_directory_attrs;first=True
+        def changed(operand):
+            nonlocal first
+            value=raw(operand)
+            if first:
+                first=False
+                if fault=='attrs':return {**value,'unknown':'aa'}
+                if fault=='namespace':(root/'foreign').write_text('保留')
+                if fault=='mode':os.fchmod(fd,0o750)
+            return value
+        patch.setattr(promotion,'_rp_raw_directory_attrs',changed)
+        events,note=_native_initialization_progress(tmp_path)
+        with pytest.raises(promotion.PromotionError,match='drift'):
+            promotion._rp_initialize_root(root,fd,parent,root.name,_native_initialization_birth(context),_native_initialization_policy(context),note)
+        assert len(events)==1
+        if fault=='namespace':assert (root/'foreign').read_text()=='保留'
+
+
+@pytest.mark.parametrize('fault',['INTENT','birth','policy','after','attrs'])
+def test_recovery_requires_exact_durable_record(tmp_path,monkeypatch,fault):
+    with _creation_root_sample(tmp_path,monkeypatch) as (root,fd,parent,context,attrs,writes,native,patch):
+        events,note=_native_initialization_progress(tmp_path)
+        record=promotion._rp_initialize_root(root,fd,parent,root.name,_native_initialization_birth(context),_native_initialization_policy(context),note)
+        broken=deepcopy(record)
+        if fault=='INTENT':broken['state']='INTENT'
+        elif fault=='birth':broken['birth']['identity']['ctime_ns']+=1
+        elif fault=='policy':broken['profile']['root']+='/wrong'
+        elif fault=='after':broken['after']['inode']+=1
+        else:broken['attrs']['unknown']='bb'
+        with pytest.raises(promotion.PromotionError):
+            promotion._rp_recover_initialized_root(root,fd,parent,root.name,_native_initialization_birth(context),_native_initialization_policy(context),broken)
+
+
+def test_disk_failure_does_not_complete_initialization(tmp_path,monkeypatch):
+    with _creation_root_sample(tmp_path,monkeypatch) as (root,fd,parent,context,attrs,writes,native,patch):
+        events=[]
+        def failed(action,record):
+            events.append(action)
+            if action=='native-init-intent':raise OSError(28,'no space')
+        with pytest.raises(OSError):
+            promotion._rp_initialize_root(root,fd,parent,root.name,_native_initialization_birth(context),_native_initialization_policy(context),failed)
+        assert events==['native-init-intent'] and root.exists()
+
+
+def _prepare_native_initialization_case(c,monkeypatch):
+    c['_creation_grant_enabled']=True
+    profile=_creation_probe_profile(c);profile['kind']='restore-root-macl-initialization-v1'
+    c['binding']['restore_root_creation']=profile;_reseal(c)
+    root=c['tx']/'retired-verify';raw=promotion._rp_raw_directory_attrs;seen=set()
+    def initial_read(fd):
+        value=os.fstat(fd)
+        if root.exists() and root.stat().st_ino==value.st_ino and value.st_ino not in seen:
+            seen.add(value.st_ino);mode=stat.S_IMODE(value.st_mode)
+            os.fchmod(fd,mode ^ stat.S_IXGRP);os.fchmod(fd,mode)
+        return raw(fd)
+    monkeypatch.setattr(promotion,'_rp_raw_directory_attrs',initial_read)
+
+
+def test_full_controller_native_init_cycle(case,monkeypatch):
+    c=case;_prepare_native_initialization_case(c,monkeypatch)
+    with _creation_grant_reads(c,monkeypatch):
+        plan=_plan(c);result=_run(c,plan)
+    assert result['status']=='COMPLETE' and result['ex_release_reacquired']
+    witnesses=[v['root_creation_witness'] for v in result['verification_history'] if 'root_creation_witness' in v]
+    assert witnesses and all(v['native_initialization']['state']=='COMPLETE' for v in witnesses)
+    assert all(v['birth']['identity']==v['native_initialization']['before'] for v in witnesses)
+
+
+def test_completed_initialization_interruption_can_recover(case,monkeypatch):
+    c=case;_prepare_native_initialization_case(c,monkeypatch)
+    with _creation_grant_reads(c,monkeypatch):
+        plan=_plan(c);original=promotion._rp_initialize_root;trigger=[False]
+        def interrupted(*args,**kwargs):
+            record=original(*args,**kwargs)
+            if not trigger[0]:trigger[0]=True;raise promotion.PromotionCrashStop('after initialization complete')
+            return record
+        with monkeypatch.context() as patch:
+            patch.setattr(promotion,'_rp_initialize_root',interrupted)
+            with pytest.raises(promotion.PromotionCrashStop):_run(c,plan)
+        failed=json.loads((c['tx']/'publisher-guard-receipt.json').read_text())
+        assert failed['verification']['pending_directory']['native_initialization']['state']=='COMPLETE'
+        result=_run(c,plan,recovering=True)
+        assert result['status']=='COMPLETE'
+
+
+def test_incomplete_native_transition_is_preserved_not_reborn(case,monkeypatch):
+    c=case;_prepare_native_initialization_case(c,monkeypatch)
+    with _creation_grant_reads(c,monkeypatch):
+        plan=_plan(c);raw=promotion._rp_raw_directory_attrs
+        def crash_after_initial_read(fd):
+            value=raw(fd)
+            root=c['tx']/'retired-verify'
+            if root.exists() and os.fstat(fd).st_ino==root.stat().st_ino:
+                raise promotion.PromotionCrashStop('after attributes, before completion')
+            return value
+        with monkeypatch.context() as patch:
+            patch.setattr(promotion,'_rp_raw_directory_attrs',crash_after_initial_read)
+            with pytest.raises(promotion.PromotionCrashStop):_run(c,plan)
+        root=c['tx']/'retired-verify';inode=root.stat().st_ino
+        receipt_path=c['tx']/'publisher-guard-receipt.json';before=receipt_path.read_bytes()
+        receipt=json.loads(before)
+        assert receipt['verification']['pending_directory']['native_initialization']['state']=='INTENT'
+        with pytest.raises(promotion.PromotionError,match='pending birth identity/namespace drift'):
+            _run(c,plan,recovering=True)
+        assert root.stat().st_ino==inode and receipt_path.read_bytes()==before
+        assert receipt['removed_count']==0
