@@ -6476,9 +6476,12 @@ def test_sync_web_test_cache_token_updates_runtime_templates_from_same_token(tmp
     )
     (test_dir / "test_web.py").write_text('ARTICLE_CACHE_TOKEN = "old-token"\n', encoding="utf-8")
     (web_dir / "article.html").write_text(
-        '<script type="module" src="static/article.js?v=old-token"></script>\n',
+        '<script type="module" src="static/article-entry.js"></script>\n',
         encoding="utf-8",
     )
+    shell_before = (web_dir / "article.html").read_bytes()
+    entry = static / "article-entry.js"
+    entry.write_text('import "./article.js?v=old-token";\n', encoding="utf-8")
     (web_dir / "articles.html").write_text(
         '<meta property="article:modified_time" content="2026-07-23" />\n'
         '"dateModified": "2026-07-23",\n'
@@ -6490,7 +6493,7 @@ def test_sync_web_test_cache_token_updates_runtime_templates_from_same_token(tmp
     publisher._sync_web_test_cache_token(tmp_path, cache_token="agy-i18n-0-3-59")
 
     assert 'ARTICLE_CACHE_TOKEN = "agy-i18n-0-3-59"' in (test_dir / "test_web.py").read_text(encoding="utf-8")
-    assert "static/article.js?v=agy-i18n-0-3-59" in (web_dir / "article.html").read_text(encoding="utf-8")
+    assert './article.js?v=agy-i18n-0-3-59' in entry.read_text(encoding="utf-8")
     hub = (web_dir / "articles.html").read_text(encoding="utf-8")
     assert "static/articles.js?v=agy-i18n-0-3-59" in hub
     assert '<meta property="article:modified_time" content="2026-07-23" />' in hub
@@ -6500,11 +6503,25 @@ def test_sync_web_test_cache_token_updates_runtime_templates_from_same_token(tmp
     # 同一瀏覽器經過下一次發布，語言目錄也必須取得新的快取識別。
     for token in ("agy-i18n-0-3-59", "agy-i18n-0-3-60"):
         publisher._sync_web_test_cache_token(tmp_path, cache_token=token)
-        assert f"static/article.js?v={token}" in (web_dir / "article.html").read_text()
+        assert (web_dir / "article.html").read_bytes() == shell_before
+        assert f'./article.js?v={token}' in entry.read_text(encoding="utf-8")
         assert f"article-meta.js?v={token}" in (static / "article.js").read_text()
         meta = (static / "article-meta.js").read_text()
         assert f"article-registry.js?v={token}" in meta
         assert f"article-locales.js?v={token}" in meta
+
+
+def test_cache_token_refuses_missing_fixed_article_entry_before_writing(tmp_path: Path) -> None:
+    web = tmp_path / "app/web"
+    static = web / "static"
+    static.mkdir(parents=True)
+    (web / "article.html").write_text('<script type="module" src="static/article-entry.js"></script>')
+    module = static / "article.js"
+    prior = b'import "./article-meta.js?v=old-token";\n'
+    module.write_bytes(prior)
+    with pytest.raises(ValueError, match="stable article entry is missing"):
+        publisher.pipeline._bump_article_cache_queries(tmp_path, "new-token")
+    assert module.read_bytes() == prior
 
 
 def test_run_release_tests_runs_fast_preflight_before_full_gate(

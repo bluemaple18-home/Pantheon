@@ -1320,7 +1320,7 @@ def test_article_urls_serve_article_template() -> None:
         assert "ui-brand-mark" in response.text
         assert 'rel="icon" href="/static/pantheon-orb-alpha-poster.webp"' in response.text
         assert "/static/styles.css?v=article-mobile-overflow-20260718-1" in response.text
-        assert f"/static/article.js?v={ARTICLE_CACHE_TOKEN}" in response.text
+        assert 'src="/static/article-entry.js"' in response.text
 
 
 def test_article_raw_html_has_path_specific_seo_shell() -> None:
@@ -1969,7 +1969,11 @@ def test_article_breadcrumb_uses_product_and_slug_from_url() -> None:
     assert "data-topic-visible-links" in article_html
     assert 'document.write(`<base href="${window.location.protocol === "file:" ? "./" : "/"}">`)' in article_html
     assert 'href="static/styles.css?v=article-mobile-overflow-20260718-1"' in article_html
-    assert f'src="static/article.js?v={ARTICLE_CACHE_TOKEN}"' in article_html
+    assert 'src="static/article-entry.js"' in article_html
+    entry = Path("app/web/static/article-entry.js").read_text(encoding="utf-8")
+    assert entry == f'import "./article.js?v={ARTICLE_CACHE_TOKEN}";\n'
+    headers = Path("app/web/_headers").read_text(encoding="utf-8")
+    assert "/static/article-entry.js\n  Cache-Control: no-cache, must-revalidate\n" in headers
     assert "data-article-navigation" in article_html
     assert "data-article-cta" in article_html
     assert "id=\"site-entity-jsonld\"" in article_html

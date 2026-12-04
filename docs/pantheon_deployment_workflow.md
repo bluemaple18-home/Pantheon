@@ -118,13 +118,13 @@ git diff --name-only
 
 ## 4. Cache 版號規則
 
-靜態頁部署時，瀏覽器與 CDN 可能吃舊檔。凡是改到被 HTML import 的 JS/CSS，都要同步升 cache query。
+靜態頁部署時，瀏覽器與 CDN 可能使用快取。一般 HTML 直接使用的 JS/CSS 照舊更新 cache query。文章頁使用固定的 `/static/article-entry.js`，由 Pages `_headers` 要求重新驗證。入口本身引用本次發布的 `article.js?v=…`。上版時用已快取舊頁的同一個瀏覽器核新版正文，以及入口是否實際回傳 `Cache-Control: no-cache, must-revalidate`。
 
 | 變更 | 必須同步更新 |
 |---|---|
-| `app/web/static/article-meta.js` | `app/web/static/article.js` import query、`app/web/article.html` script query |
+| `app/web/static/article-meta.js` | `app/web/static/article.js` import query、`app/web/static/article-entry.js` import query |
 | `app/web/static/article-registry.js` | `article-meta.js` import query；若 admin 用到 registry，也更新 `article-admin.js` import query |
-| `app/web/static/article.js` | `app/web/article.html` script query |
+| `app/web/static/article.js` | `app/web/static/article-entry.js` import query |
 | `app/web/static/styles.css` | 對應 HTML 的 stylesheet query |
 | `app/web/static/article-admin.js` | `app/web/article-admin.html` script query |
 | `app/web/static/articles.js` | `app/web/articles.html` script query |

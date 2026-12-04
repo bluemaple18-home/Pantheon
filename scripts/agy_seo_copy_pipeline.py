@@ -6549,11 +6549,20 @@ def _bump_article_cache_queries(
         web / "static/app.js": [(r'article-registry\.js\?v=[^"\']+', f"article-registry.js?v={token}")],
         web / "static/articles.js": [(r'article-registry\.js\?v=[^"\']+', f"article-registry.js?v={token}")],
         web / "static/article.js": [(r'article-meta\.js\?v=[^"\']+', f"article-meta.js?v={token}")],
-        web / "article.html": [(r'static/article\.js\?v=[^"\']+', f"static/article.js?v={token}")],
         web / "article-admin.html": [(r'static/article-admin\.js\?v=[^"\']+', f"static/article-admin.js?v={token}")],
         web / "index.html": [(r'static/app\.js\?v=[^"\']+', f"static/app.js?v={token}")],
         web / "articles.html": [(r'static/articles\.js\?v=[^"\']+', f"static/articles.js?v={token}")],
     }
+    article_shell = web / "article.html"
+    article_entry = web / "static/article-entry.js"
+    if article_shell.is_file() and 'src="static/article-entry.js"' in article_shell.read_text(encoding="utf-8"):
+        if not article_entry.is_file():
+            raise ValueError("stable article entry is missing")
+        if re.fullmatch(r'import "\./article\.js\?v=[^"\r\n]+";\n?', article_entry.read_text(encoding="utf-8")) is None:
+            raise ValueError("stable article entry has an invalid module reference")
+        replacements[article_entry] = [(r'article\.js\?v=[^"\']+', f"article.js?v={token}")]
+    else:
+        replacements[article_shell] = [(r'static/article\.js\?v=[^"\']+', f"static/article.js?v={token}")]
     changed: list[Path] = []
     for path, rules in replacements.items():
         if not path.exists():
