@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1537] - 2026-12-04
+
+- Release tag：`v0.3.1537`
+- 公開文章總數：1128
+- 發布範圍：固定文章模組入口與單一路徑快取重驗，既有1,149頁僅遷移script URL；原生目錄初始化明示封定出生及完成見證，完整容量准入後才接續writer；原EDC故障的有限保全與新Source接續保持舊plan、archive及兩層執行歷史。原OPS完成讀回已同步辨識合法第三層有效版本。
+- 驗證：75項保存程式案例及2項前版快取對照PASS，當前Source的13項publisher/web回歸PASS，兩輪原工作樹與固定入口小型同存測試PASS。原A/B獨立驗回後，同一OPS單行修正的原finding均已關閉；原反例、NO_GO、Source隔離事故及保全歷史完整保留。正式兩Root全週期、容量背景上界、CDN、服務資料回退與自然新發文仍未驗收，未宣稱復刊或正式GO。
+- 證據：`.work/publisher-retired-actor-implementation-20261202/astra-cc-prework-review-20261203/bounded-native-diagnostic/local-initialization/INTEGRATED-RESULT.md`、`integrated-review-a/fix-readback/REPORT.md`、`integrated-review-b/fix-readback/REPORT.md`；程式提交`1269e19f8744fda270fc349dd6ee2aec0d47a2d8`，本記錄僅固定本地發布候選。
+
 ## [0.3.1536] - 2026-12-03
 
 - Release tag：`v0.3.1536`
