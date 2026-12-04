@@ -5203,13 +5203,16 @@ def _rp_capsule_guard(request, receipt, *, directory_fd=None):
     return None, None
 
 
-def _rp_capsule_value(value, expected, receipt, path):
+def _rp_capsule_value(value, expected, receipt, path, *, request=None):
+    if request is not None:
+        expected = _rp_expected_identity(request, expected, path)
     _pg_require(stat.S_ISREG(value.st_mode) and value.st_uid == os.getuid()
                 and value.st_nlink == 1 and stat.S_IMODE(value.st_mode) == 0o600
                 and (value.st_dev, value.st_ino) == (expected['device'], expected['inode']),
                 'retired foreign capsule inode/type/owner')
     strict = receipt.get('capsule_final_identity') if path.name == 'retired-complete.tar' else receipt.get('capsule_seal')
     if strict:
+        if request is not None: strict = _rp_expected_identity(request, strict, path)
         _pg_require(_rp_identity(value) == strict, 'retired sealed capsule changed')
     elif receipt.get('capsule_seal'):
         _pg_require(value.st_size == receipt['capsule_seal']['size'], 'retired rename capsule size changed')
@@ -5221,19 +5224,19 @@ def _rp_capsule_checkpoint(request, receipt, cache, handles):
         parent = os.open(request.transaction_root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         handles.callback(os.close, parent); cache['parent'] = parent
     parent = cache['parent']; held = os.fstat(parent); named = request.transaction_root.lstat()
-    expected_parent = receipt['transaction_identity']
+    expected_parent = _rp_expected_identity(request, receipt['transaction_identity'], request.transaction_root)
     _pg_require((held.st_dev, held.st_ino) == (named.st_dev, named.st_ino) ==
                 (expected_parent['device'], expected_parent['inode']) and named.st_uid == os.getuid()
                 and stat.S_IMODE(named.st_mode) == 0o700, 'retired capsule parent changed')
     path, expected = _rp_capsule_guard(request, receipt, directory_fd=parent)
     _pg_require(path is not None, 'retired capsule absent')
     value = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
-    _rp_capsule_value(value, expected, receipt, path)
+    _rp_capsule_value(value, expected, receipt, path, request=request)
     if 'file' not in cache:
         fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
         handles.callback(os.close, fd); cache['file'] = fd
     value_fd = os.fstat(cache['file'])
-    _rp_capsule_value(value_fd, expected, receipt, path)
+    _rp_capsule_value(value_fd, expected, receipt, path, request=request)
     _pg_require(_rp_identity(value_fd) == _rp_identity(value), 'retired capsule name separated from held FD')
 
 
@@ -5246,14 +5249,14 @@ def _rp_owned_capsule(request, receipt, *, checkpoint=None, renaming=False):
     path, expected = _rp_capsule_guard(request, receipt)
     _pg_require(path is not None, 'retired capsule absent')
     with TrustedSandboxDirectoryAuthority(request.transaction_root) as authority:
-        parent = receipt['transaction_identity']
+        parent = _rp_expected_identity(request, receipt['transaction_identity'], request.transaction_root)
         held_parent = os.fstat(authority.fd)
         _pg_require((held_parent.st_dev, held_parent.st_ino) == (parent['device'], parent['inode']),
                     'retired capsule transaction parent changed')
         fd = authority.open_file(path.name, flags=os.O_RDONLY | os.O_NONBLOCK)
         with os.fdopen(fd, 'rb') as stream:
             value = os.fstat(stream.fileno())
-            _rp_capsule_value(value, expected, receipt, path)
+            _rp_capsule_value(value, expected, receipt, path, request=request)
             authority._sealed_name(authority.fd, path.name, stream.fileno())
             yield stream
             check()
@@ -6150,7 +6153,7 @@ def _rp_owned_spent(request, receipt, inventory, scratch, checkpoint, *, policy=
     from scripts.pantheon_runtime_fs_authority import TrustedSandboxDirectoryAuthority
     spent = {'logical_bytes': 0, 'allocated_bytes': 0, 'files': 0, 'archive_bytes': 0, 'receipt_bytes': 0}
     with TrustedSandboxDirectoryAuthority(request.transaction_root) as authority:
-        parent = receipt['transaction_identity']; current = os.fstat(authority.fd)
+        parent = _rp_expected_identity(request, receipt['transaction_identity'], request.transaction_root); current = os.fstat(authority.fd)
         _pg_require((current.st_dev, current.st_ino) == (parent['device'], parent['inode']),
                     'retired spent transaction identity drift')
         fd = authority.open_file(_pg_receipt_path(request).name, flags=os.O_RDONLY | os.O_NONBLOCK)
@@ -6239,6 +6242,13 @@ class _RetiredControllerRequest:
     old_manifest_path: Path
     retired_checkpoint: Any = None
     retired_control_bound: int | None = None
+    retired_identity_binding: Any = None
+
+
+def _rp_expected_identity(request, recorded, operand):
+    """歷史預期值僅由本次已驗接續解析，原生觀測與原件維持原值。"""
+    binding = request.retired_identity_binding or {}
+    return _pg_activation().retired_postboot_expected_identity(binding, recorded, Path(operand))
 
 
 def _rp_immutable(binding):
@@ -6255,6 +6265,8 @@ def _rp_immutable(binding):
         result['restore_root_creation'] = binding['restore_root_creation']
     if 'creation_recovery' in binding:
         result['creation_recovery'] = binding['creation_recovery']
+    if 'postboot_recovery' in binding:
+        result['postboot_recovery'] = binding['postboot_recovery']
     return result
 
 
@@ -6308,7 +6320,7 @@ def _rp_remove(root, inventory, *, receipt, request, recheck):
     def member(relative, fd):
         recheck()
         _pg_require(relative in inventory and relative not in removed, 'retired foreign removal operand')
-        entry = inventory[relative]; s = os.fstat(fd); before = entry['identity']
+        entry = inventory[relative]; s = os.fstat(fd); before = _rp_expected_identity(request, entry['identity'], root / relative)
         _pg_require((s.st_dev, s.st_ino, s.st_mode) ==
                     (before['device'], before['inode'], before['mode']), 'retired sealed fd identity drift')
         path = root / relative
@@ -6349,7 +6361,7 @@ def _rp_remove(root, inventory, *, receipt, request, recheck):
         removed.add(pending); receipt['removed_count'] = count + 1; receipt['remove_intent'] = None
         _pg_finish(request, receipt, event_record, reconciled_absence=True)
     with TrustedSandboxDirectoryAuthority(root.parent) as authority:
-        authority.remove_tree(root.name, expected=DirectoryIdentity(inventory['']['identity']['device'], inventory['']['identity']['inode']),
+        authority.remove_tree(root.name, expected=DirectoryIdentity(**{k: _rp_expected_identity(request, inventory['']['identity'], root)[k] for k in ('device', 'inode')}),
                               verify=lambda fd: member('', fd), verify_member=member, removal=event)
 
 
@@ -6462,6 +6474,29 @@ def _rp_creation_custody(binding, receipt, request, checkpoint, *, execute=False
 
 def _rp_recover_executor(binding, receipt, plan, claim):
     """一次接手與同to重入分開；原plan、source pin及控制原件永不重寫。"""
+    epoch = binding.get('_checked_postboot')
+    if binding.get('postboot_recovery') is not None:
+        _pg_require(epoch is not None and 'partial_snapshot' in epoch,
+                    'retired postboot requires checked native partial retention')
+        failed = epoch['failed']
+        _rp_recover_executor(epoch['origin'], failed, failed['plan'], claim)
+        _pg_require(plan == failed['plan'] and receipt['plan_digest'] == failed['plan_digest']
+                    and receipt.get('archive_sha256') == failed['archive_sha256']
+                    and receipt['transaction_identity'] == failed['transaction_identity']
+                    and all(receipt.get(k) == failed.get(k) for k in
+                            ('executor_adoption', 'executor_creation_recovery', 'executor_native_initialization')),
+                    'retired postboot original history drift')
+        expected = {'kind': epoch['kind'], 'authority_digest': epoch['authority_digest'],
+                    'previous_to': failed['executor_native_initialization']['to'],
+                    'to': epoch['target'], 'volume_uuid': epoch['volume_uuid'], 'boot_uuid': epoch['boot_uuid']}
+        record = receipt.get('executor_postboot_recovery')
+        if record is not None:
+            _pg_require(record == expected, 'retired postboot second successor refused')
+            return None
+        _pg_require(receipt == failed and not os.path.lexists(claim),
+                    'retired postboot requires pristine original receipt/no claim')
+        return expected
+    _pg_require('executor_postboot_recovery' not in receipt, 'retired postboot downgrade refused')
     record = receipt.get('executor_adoption')
     initialization=receipt.get('executor_native_initialization')
     creation=binding.get('creation_recovery');successor=receipt.get('executor_creation_recovery')
@@ -6520,13 +6555,100 @@ def _rp_recover_executor(binding, receipt, plan, claim):
     return expected
 
 
+def _rp_postboot_custody(binding, receipt, request, checkpoint, *, execute=False, full=False,
+                         failure_injection=None):
+    """原partial只保留不刪除、不抵扣容量；排他改名後另做完整新驗回。"""
+    import ctypes
+    from scripts.pantheon_runtime_fs_authority import TrustedSandboxDirectoryAuthority
+    info = binding['_checked_postboot']
+    original = info['partial_snapshot']
+    root = request.transaction_root / 'retired-verify'
+    retained = request.transaction_root / ('retired-verify.preboot-' +
+                                          binding['postboot_recovery']['failed_receipt']['sha256'][:20])
+    events = [e for e in receipt['events'] if e['action'] == 'retired-retain-preboot-partial']
+    _pg_require(len(events) <= 1, 'retired multiple postboot retention intents')
+    event = events[0] if events else None
+    if event is not None:
+        _pg_require(event.get('authority_digest') == info['authority_digest']
+                    and event.get('retained_leaf') == retained.name
+                    and event.get('outcome') in ('INTENT', 'READBACK')
+                    and event.get('verification_before') == info['failed']['verification']
+                    and event.get('verification_cleanup_before') == info['failed'].get('verification_cleanup'),
+                    'retired postboot retention history drift')
+    done = event is not None and event['outcome'] == 'READBACK'
+    source = os.path.lexists(root); destination = os.path.lexists(retained)
+    _pg_require(destination if done else source != destination,
+                'retired postboot partial source/destination ambiguous')
+    _pg_require(source or event is not None, 'retired postboot partial moved without intent')
+    leaf = retained.name if done or destination else root.name
+    expected = event['snapshot_after'] if done else original
+    renamed = not done and destination
+    with TrustedSandboxDirectoryAuthority(request.transaction_root) as parent:
+        sealed = _rp_expected_identity(request, receipt['transaction_identity'], request.transaction_root)
+        value = os.fstat(parent.fd)
+        _pg_require((value.st_dev, value.st_ino) == (sealed['device'], sealed['inode']),
+                    'retired postboot custody parent changed')
+        fd = os.open(leaf, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent.fd)
+        try:
+            path = request.transaction_root / leaf
+            checkpoint()
+            observed = _rp_creation_snapshot(path, parent.fd, leaf, fd, expected, renamed=renamed)
+            def inventory_check():
+                context = {'restore_root': str(path), 'fd': fd, 'identity': _rp_identity(os.fstat(fd)),
+                           'custody': original}
+                actual = _rp_inventory(path, root_context=context)
+                reference = info['partial_inventory']
+                # 同parent改名只允許根ctime改變；舊raw reference不修改。
+                expected_root = {**reference[''], 'identity': {**reference['']['identity'],
+                                 'ctime_ns': observed['ctime_ns']}}
+                _pg_require(actual == {**reference, '': expected_root},
+                            'retired postboot retained partial content/metadata drift')
+            if full or execute:
+                inventory_check()
+            if not execute:
+                return observed
+            if not done:
+                if event is None:
+                    event = _pg_event(request, receipt, 'retired-retain-preboot-partial',
+                        authority_digest=info['authority_digest'], retained_leaf=retained.name,
+                        snapshot_before=observed, verification_before=info['failed']['verification'],
+                        verification_cleanup_before=info['failed'].get('verification_cleanup'))
+                checkpoint()
+                _rp_creation_snapshot(path, parent.fd, leaf, fd, original, renamed=renamed)
+                if leaf == root.name:
+                    lib = _rp_libc()
+                    lib.renameatx_np.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int,
+                                                ctypes.c_char_p, ctypes.c_uint]
+                    _pg_require(lib.renameatx_np(parent.fd, os.fsencode(leaf), parent.fd,
+                                                os.fsencode(retained.name), 4) == 0,
+                                'retired exclusive postboot partial retention refused')
+                    path = retained; leaf = retained.name; os.fsync(parent.fd)
+                if failure_injection == 'postboot-retain-rename':
+                    raise PromotionCrashStop('retired postboot retention rename checkpoint')
+                observed = _rp_creation_snapshot(retained, parent.fd, leaf, fd, original, renamed=True)
+                inventory_check()
+                _pg_finish(request, receipt, event, snapshot_after=observed)
+            if event.get('verification_retained') is not True:
+                _pg_require(receipt.get('verification') == event['verification_before']
+                            and receipt.get('verification_cleanup') == event['verification_cleanup_before'],
+                            'retired postboot original verification changed')
+                for key in ('verification', 'verification_cleanup', 'restore_proof'):
+                    receipt.pop(key, None)
+                event['verification_retained'] = True
+                _pg_save(request, receipt)
+            checkpoint()
+            return observed
+        finally:
+            os.close(fd)
+
+
 def preserve_retired_actor(binding_path: Path, *, expected_binding_digest: str,
                           expected_plan_digest: str | None = None, recovering=False,
                           failure_injection: str | None = None):
     """單筆原 controller writer；checkpoint 與每項所有權沿同 receipt 延續。"""
     activation = _pg_activation()
     b, m, _ = _rp_under_lock(binding_path, expected_binding_digest, recovering=recovering)
-    request = _RetiredControllerRequest(Path(b['transaction_root']), Path(b['manifest_path']))
+    request = _RetiredControllerRequest(Path(b['transaction_root']), Path(b['manifest_path']), retired_identity_binding=b)
     root = Path(b['root']); archive = request.transaction_root / 'retired-complete.tar'
     temporary = request.transaction_root / 'retired-complete.tar.tmp'
     restored = request.transaction_root / 'retired-verify'
@@ -6544,6 +6666,11 @@ def preserve_retired_actor(binding_path: Path, *, expected_binding_digest: str,
                     event=_rp_creation_event(receipt,b['creation_recovery'])
                     if event is not None and event['outcome']=='READBACK':
                         _rp_creation_custody(b,receipt,request,lambda:None)
+                if receipt is not None and b.get('_checked_postboot') is not None:
+                    event = next((e for e in receipt.get('events', [])
+                                  if e['action'] == 'retired-retain-preboot-partial'), None)
+                    if event is not None and event['outcome'] == 'READBACK':
+                        _rp_postboot_custody(b, receipt, request, lambda: None)
                 return sample
             def fullcheck():
                 telemetry_cache.clear()
@@ -6551,8 +6678,10 @@ def preserve_retired_actor(binding_path: Path, *, expected_binding_digest: str,
                 _pg_require(_rp_immutable(fresh) == _rp_immutable(b), 'retired immutable authority drift')
                 activation.retired_maintenance_control(fresh, manifest, fd,
                     operand=claim if os.path.lexists(claim) else root)
+                if receipt is not None and b.get('_checked_postboot') is not None:
+                    _rp_postboot_custody(b, receipt, request, lambda: None, full=True)
                 recheck()
-            request = _RetiredControllerRequest(request.transaction_root, request.old_manifest_path, recheck)
+            request = _RetiredControllerRequest(request.transaction_root, request.old_manifest_path, recheck, retired_identity_binding=b)
             fullcheck()
             path = _pg_receipt_path(request)
             if not recovering:
@@ -6563,7 +6692,7 @@ def preserve_retired_actor(binding_path: Path, *, expected_binding_digest: str,
                 _pg_require(expected_plan_digest == plan['plan_digest'], 'retired explicit plan digest required/mismatch')
                 inventory = plan.pop('inventory')
                 baseline = plan['peak']['resources']
-                request = _RetiredControllerRequest(request.transaction_root, request.old_manifest_path, recheck, plan['peak']['control_bound'])
+                request = _RetiredControllerRequest(request.transaction_root, request.old_manifest_path, recheck, plan['peak']['control_bound'], b)
                 telemetry_cache.clear()
                 receipt = {'kind': 'retired-actor-preservation', 'plan': plan, 'plan_digest': plan['plan_digest'],
                            'status': 'PREPARED', 'events': [], 'removed_count': 0, 'remove_intent': None,
@@ -6579,7 +6708,7 @@ def preserve_retired_actor(binding_path: Path, *, expected_binding_digest: str,
                             and _json_digest({k: v for k, v in plan.items() if k not in ('peak', 'plan_digest')}) == expected_plan_digest
                             and receipt.get('claim') == str(claim)
                             and receipt.get('archive') == str(archive)
-                            and receipt.get('transaction_identity') == _finalize_directory_identity(request.transaction_root),
+                            and _rp_expected_identity(request, receipt.get('transaction_identity'), request.transaction_root) == _finalize_directory_identity(request.transaction_root),
                             'retired same receipt/plan authority mismatch')
                 pending_adoption = _rp_recover_executor(b, receipt, plan, claim)
                 _rp_qualify(b, root, plan['git']['head'] if plan['git'] else None)
@@ -6591,7 +6720,7 @@ def preserve_retired_actor(binding_path: Path, *, expected_binding_digest: str,
                         inventory = _rp_capsule_inventory(stream, plan['inventory_digest'], checkpoint=recheck)
                 _rp_policy(b, inventory)
                 if pending_adoption is not None:
-                    _pg_require(_rp_inventory(root) == inventory, 'retired adoption source witness drift')
+                    _pg_require(activation.retired_postboot_inventory_equal(b, _rp_inventory(root), inventory), 'retired adoption source witness drift')
                 unowned_creation=False
                 if b.get('creation_recovery') is not None:
                     _rp_creation_custody(b,receipt,request,recheck)
@@ -6599,15 +6728,25 @@ def preserve_retired_actor(binding_path: Path, *, expected_binding_digest: str,
                     unowned_creation=(event is None or event['outcome']!='READBACK'
                         or (b['creation_recovery']['kind']=='edc-native-initialization-recovery-v1'
                             and event.get('verification_retained') is not True))
+                epoch = b.get('_checked_postboot')
+                postboot_pending = False
+                if epoch is not None:
+                    _rp_postboot_custody(b, receipt, request, recheck, full=True)
+                    postboot_event = next((e for e in receipt.get('events', [])
+                                          if e['action'] == 'retired-retain-preboot-partial'), None)
+                    postboot_pending = postboot_event is None or postboot_event.get('verification_retained') is not True
+                    unowned_creation = unowned_creation or postboot_pending
                 spent = _rp_owned_spent(request, receipt, inventory, restored, recheck, policy=_rp_policy(b, inventory),
                                         root_creation=_rp_creation_policy(b),unowned_creation=unowned_creation)
                 receipt['recovery_peak'] = _rp_peak(b, m, inventory, owned_spent=spent)
                 baseline = receipt['recovery_peak']['resources']
-                request = _RetiredControllerRequest(request.transaction_root, request.old_manifest_path, recheck, receipt['recovery_peak']['control_bound'])
+                request = _RetiredControllerRequest(request.transaction_root, request.old_manifest_path, recheck, receipt['recovery_peak']['control_bound'], b)
                 telemetry_cache.clear()
                 recheck()
                 if pending_adoption is not None:
-                    if pending_adoption.get('kind')=='edc-native-initialization-recovery-v1':
+                    if pending_adoption.get('kind') == 'edc-postboot-recovery-v1':
+                        receipt['executor_postboot_recovery'] = pending_adoption
+                    elif pending_adoption.get('kind')=='edc-native-initialization-recovery-v1':
                         receipt['executor_native_initialization']=pending_adoption
                     elif pending_adoption.get('kind')=='edc-creation-recovery-v1':
                         receipt['executor_creation_recovery']=pending_adoption
@@ -6616,14 +6755,18 @@ def preserve_retired_actor(binding_path: Path, *, expected_binding_digest: str,
                     if not unowned_creation:_pg_save(request, receipt)
                 elif expected_binding_digest not in receipt.setdefault('binding_history', []):
                     receipt['binding_history'].append(expected_binding_digest)
-                if unowned_creation:_rp_creation_custody(b,receipt,request,recheck,execute=True)
+                if postboot_pending:
+                    _rp_postboot_custody(b, receipt, request, recheck, execute=True,
+                                        failure_injection=failure_injection)
+                elif unowned_creation:
+                    _rp_creation_custody(b,receipt,request,recheck,execute=True)
             if receipt['status'] == 'COMPLETE':
                 with _rp_owned_capsule(request, receipt, checkpoint=recheck) as stream:
                     _pg_require(_rp_hash_stream(stream, recheck) == receipt['archive_sha256']
                                 and not os.path.lexists(root) and not os.path.lexists(claim), 'retired terminal path/archive drift')
                 return receipt
             if receipt['status'] == 'PREPARED':
-                _pg_require(_rp_inventory(root) == inventory, 'retired original source drift')
+                _pg_require(activation.retired_postboot_inventory_equal(b, _rp_inventory(root), inventory), 'retired original source drift')
                 location, _ = _rp_capsule_guard(request, receipt)
                 if location is None:
                     _pg_event(request, receipt, 'retired-pack-intent')
@@ -6661,7 +6804,7 @@ def preserve_retired_actor(binding_path: Path, *, expected_binding_digest: str,
                     _pg_event(request, receipt, 'retired-restore-intent', path=str(restored))
                     note = _rp_restore_progress(receipt, request, restored, recheck, inventory=inventory)
                     proof = _rp_restore_check(stream, inventory, restored, checkpoint=recheck, progress=note, policy=_rp_policy(b, inventory),root_creation=_rp_creation_policy(b))
-                    _pg_require(proof['graph'] == plan['graph'] and _rp_inventory(root) == inventory,
+                    _pg_require(proof['graph'] == plan['graph'] and activation.retired_postboot_inventory_equal(b, _rp_inventory(root), inventory),
                                 'retired source/graph drift after restore')
                     receipt['restore_proof'] = proof; _pg_save(request, receipt)
                     scratch = _rp_partial_restore_inventory(restored, inventory, stream, receipt, request, recheck, policy=_rp_policy(b, inventory),root_creation=_rp_creation_policy(b))
@@ -6669,7 +6812,7 @@ def preserve_retired_actor(binding_path: Path, *, expected_binding_digest: str,
                     _rp_recover_verification(restored, inventory, stream, receipt, request, recheck, policy=_rp_policy(b, inventory),root_creation=_rp_creation_policy(b))
                     receipt['status'] = 'VERIFIED'; _pg_save(request, receipt)
             if receipt['status'] == 'VERIFIED':
-                fullcheck(); _pg_require(_rp_inventory(root) == inventory, 'retired source drift before claim')
+                fullcheck(); _pg_require(activation.retired_postboot_inventory_equal(b, _rp_inventory(root), inventory), 'retired source drift before claim')
                 _pg_require(not os.path.lexists(claim), 'retired foreign claim exists')
                 _pg_event(request, receipt, 'retired-claim-intent', original=str(root), claim=str(claim),
                           identity=inventory['']['identity'])
@@ -6677,13 +6820,13 @@ def preserve_retired_actor(binding_path: Path, *, expected_binding_digest: str,
             if receipt['status'] == 'CLAIM_INTENT':
                 fullcheck()
                 if os.path.lexists(root) and not os.path.lexists(claim):
-                    _pg_require(_rp_inventory(root) == inventory, 'retired original claim operand changed')
+                    _pg_require(activation.retired_postboot_inventory_equal(b, _rp_inventory(root), inventory), 'retired original claim operand changed')
                     recheck(); os.rename(root, claim); activation._fsync_directory(root.parent)
                     if failure_injection == 'claim-rename':
                         raise PromotionCrashStop('retired claim rename checkpoint')
                 _pg_require(not os.path.lexists(root) and os.path.lexists(claim)
                             and (claim.stat().st_dev, claim.stat().st_ino) ==
-                            (inventory['']['identity']['device'], inventory['']['identity']['inode']), 'retired claim dual-name UNKNOWN')
+                            tuple(_rp_expected_identity(request, inventory['']['identity'], claim)[k] for k in ('device', 'inode')), 'retired claim dual-name UNKNOWN')
                 _pg_finish(request, receipt, receipt['events'][-1], claim_identity=_rp_identity(claim.stat()))
                 receipt['status'] = 'PURGING'; _pg_save(request, receipt)
             if receipt['status'] == 'PURGING':
@@ -6746,7 +6889,7 @@ def _rp_cleanup_scratch(root, inventory, receipt, request, recheck, *, source_in
             removed.add(name); state['removed_count'] = index + 1
         _pg_save(request, receipt); recheck()
     with TrustedSandboxDirectoryAuthority(root.parent) as authority:
-        authority.remove_tree(root.name, expected=DirectoryIdentity(inventory['']['identity']['device'], inventory['']['identity']['inode']),
+        authority.remove_tree(root.name, expected=DirectoryIdentity(**{k: _rp_expected_identity(request, inventory['']['identity'], root)[k] for k in ('device', 'inode')}),
                               verify=lambda fd: verify('', fd), verify_member=verify, removal=removal)
 
 

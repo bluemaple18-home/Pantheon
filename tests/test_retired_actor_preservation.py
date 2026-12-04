@@ -2597,7 +2597,8 @@ def test_postboot_authority_component_preserves_originals(tmp_path, monkeypatch,
         assert path.read_bytes() == raw
 
 
-@pytest.mark.parametrize('fault', [None, 'content', 'inode', 'metadata', 'namespace', 'device'])
+@pytest.mark.parametrize('fault', [None, 'content', 'inode', 'metadata', 'namespace', 'device',
+                                   'observation', 'recorded_epoch'])
 def test_postboot_inventory_comparison_preserves_raw_sides(tmp_path, fault):
     from copy import deepcopy
     binding, root, _ = _postboot_identity_component(tmp_path)
@@ -2607,11 +2608,14 @@ def test_postboot_inventory_comparison_preserves_raw_sides(tmp_path, fault):
     live = deepcopy(old)
     for entry in live.values(): entry['identity']['device'] = 34
     live['']['children'][0][1] = 34
+    binding['_checked_postboot']['observation']={'current_inventory_digest':promotion._json_digest(live)}
     if fault == 'content': live['a']['sha256'] = 'b' * 64
     elif fault == 'inode': live['a']['identity']['inode'] = 9
     elif fault == 'metadata': live['a']['metadata']['mode'] = 0o644
     elif fault == 'namespace': live['']['children'][0][0] = '62'
     elif fault == 'device': live['a']['identity']['device'] = 99
+    elif fault == 'observation':binding['_checked_postboot']['observation']['current_inventory_digest']='0'*64
+    elif fault == 'recorded_epoch':old['a']['identity']['device']=34
     before_old, before_live = deepcopy(old), deepcopy(live)
     assert activation.retired_postboot_inventory_equal(binding, live, old) is (fault is None)
     assert old == before_old and live == before_live
@@ -2641,3 +2645,210 @@ def test_postboot_native_snapshot_resolves_only_explicit_expected_epoch(tmp_path
         assert (root / 'foreign').read_bytes() == b'keep' and expected == before
     finally:
         os.close(fd); os.close(parent)
+
+
+def _postboot_partial_sample(c):
+    """只封定當前partial供保留；不授予舊partial刪除權。"""
+    root=c['tx']/'retired-verify'
+    fd=os.open(root,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+    parent=os.open(c['tx'],os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+    try:
+        value=os.fstat(fd)
+        snapshot={'path':str(root),'device':value.st_dev,'inode':value.st_ino,
+                  'mode':value.st_mode,'uid':value.st_uid,'gid':value.st_gid,
+                  'mtime_ns':value.st_mtime_ns,'ctime_ns':value.st_ctime_ns,
+                  'flags':value.st_flags,'names':sorted(os.listdir(fd)),
+                  'xattrs_hex':promotion._rp_raw_directory_attrs(fd)}
+        context={'restore_root':str(root),'fd':fd,'identity':promotion._rp_identity(value),'custody':snapshot}
+        inventory=promotion._rp_inventory(root,root_context=context)
+        promotion._rp_creation_snapshot(root,parent,root.name,fd,snapshot)
+        return snapshot,inventory
+    finally:
+        os.close(fd);os.close(parent)
+
+
+def _postboot_public_seed(c,monkeypatch):
+    """真controller／codec／rename；boot讀者為明示替身，device consumer另測。"""
+    from copy import deepcopy
+    c,plan,_,_=_native_initialization_failed_seed(c,monkeypatch)
+    original=promotion._rp_restore_leaf;hit=[]
+    def interrupted(*args,**kwargs):
+        entry=original(*args,**kwargs)
+        if args[4]['metadata']['kind'] != 'file':return entry
+        hit.append(True)
+        raise promotion.PromotionCrashStop('fixture before first regular completion')
+    with monkeypatch.context() as patch:
+        patch.setattr(promotion,'_rp_restore_leaf',interrupted)
+        with pytest.raises(promotion.PromotionCrashStop):_run(c,plan,recovering=True)
+    assert hit
+    failed=activation.load_action_receipt(c['tx']/'publisher-guard-receipt.json')
+    snapshot,inventory=_postboot_partial_sample(c)
+    previous=json.loads(json.dumps(c['binding']))
+    previous_path=c['scratch']/'postboot-original-binding.json';_write(previous_path,previous)
+    failed_path=c['scratch']/'postboot-original-receipt.json';_write(failed_path,failed)
+    authority={'kind':'edc-postboot-recovery-v1','nonce':'8'*32,
+               'predecessor_binding':{'path':str(previous_path),'sha256':promotion.file_sha256(previous_path)},
+               'failed_receipt':{'path':str(failed_path),'sha256':promotion.file_sha256(failed_path)},
+               'target':{k:previous[k] for k in ('source_head','source_files')}}
+    info={'kind':authority['kind'],'from_device':snapshot['device']-1,'device':snapshot['device'],
+          'volume_uuid':'fixture-volume','boot_uuid':'fixture-boot','origin':previous,'failed':failed,
+          'target':authority['target'],'authority_digest':promotion._json_digest(authority),
+          'partial_snapshot':snapshot,'partial_inventory':inventory}
+    reader=activation.retired_postboot_recovery_authority
+    def epoch(binding):
+        if binding.get('postboot_recovery') is not None:return info,{}
+        return reader(binding)
+    monkeypatch.setattr(activation,'retired_postboot_recovery_authority',epoch)
+    c['binding']['postboot_recovery']=authority
+    c['go_path']=c['scratch']/'postboot-go.json'
+    c['binding']['approval']={'path':str(c['go_path']),'sha256':''};_reseal(c)
+    return c,plan,failed,snapshot,inventory
+
+
+@pytest.mark.parametrize('point',[None,'postboot-retain-rename'])
+def test_postboot_public_recovery_preserves_partial_and_original_chain(case,monkeypatch,readonly_source,point):
+    with _creation_grant_reads(case,monkeypatch) as writes:
+        c,plan,failed,snapshot,inventory=_postboot_public_seed(case,monkeypatch)
+        original_receipt=Path(c['binding']['postboot_recovery']['failed_receipt']['path']).read_bytes()
+        archive=promotion.file_sha256(c['tx']/'retired-complete.tar')
+        if point:
+            with pytest.raises(promotion.PromotionCrashStop):_run(c,plan,recovering=True,failure_injection=point)
+            assert c['root'].is_dir()
+        result=_run(c,plan,recovering=True)
+        assert result['status']=='COMPLETE' and not c['root'].exists()
+        events=[e for e in result['events'] if e['action']=='retired-retain-preboot-partial']
+        assert len(events)==1 and events[0]['verification_retained']
+        retained=c['tx']/events[0]['retained_leaf']
+        assert retained.stat().st_ino==snapshot['inode'] and retained.is_dir()
+        assert events[0]['verification_before']==failed['verification']
+        for key in ('executor_adoption','executor_creation_recovery','executor_native_initialization'):
+            assert result[key]==failed[key]
+        assert Path(c['binding']['postboot_recovery']['failed_receipt']['path']).read_bytes()==original_receipt
+        assert promotion.file_sha256(c['tx']/'retired-complete.tar')==archive
+        checked,_,_=promotion._rp_under_lock(c['bp'],c['digest'],recovering=True)
+        request=promotion._RetiredControllerRequest(c['tx'],Path(c['binding']['manifest_path']),retired_identity_binding=checked)
+        promotion._rp_postboot_custody(checked,result,request,lambda:None,full=True)
+        assert _run(c,plan,recovering=True)['status']=='COMPLETE'
+        assert 'com.apple.macl' not in writes
+
+
+@pytest.mark.parametrize('fault',['body','namespace','mode','foreign-retained','archive'])
+def test_postboot_public_drift_refuses_before_receipt_write(case,monkeypatch,readonly_source,fault):
+    with _creation_grant_reads(case,monkeypatch):
+        c,plan,failed,snapshot,inventory=_postboot_public_seed(case,monkeypatch)
+        root=c['tx']/'retired-verify';path=c['tx']/'publisher-guard-receipt.json'
+        if fault=='body':
+            leaf=next(p for p in root.rglob('*') if p.is_file() and not p.is_symlink())
+            leaf.write_bytes(b'changed old partial')
+        elif fault=='namespace':(root/'foreign').write_bytes(b'preserve foreign')
+        elif fault=='mode':root.chmod(0o750)
+        elif fault=='foreign-retained':
+            leaf='retired-verify.preboot-'+c['binding']['postboot_recovery']['failed_receipt']['sha256'][:20]
+            (c['tx']/leaf).mkdir()
+        else:
+            capsule=c['tx']/'retired-complete.tar'
+            with capsule.open('ab') as stream:stream.write(b'foreign')
+        before=path.read_bytes();source=promotion._rp_inventory(c['root'])
+        with pytest.raises((promotion.PromotionError,activation.RuntimeActivationError,OSError)):
+            _run(c,plan,recovering=True)
+        assert path.read_bytes()==before and promotion._rp_inventory(c['root'])==source
+        assert root.is_dir()
+
+
+@pytest.mark.parametrize('limit,scope,accepted',[(600,False,True),(601,False,False),(1800,True,True),
+                                               (3600,True,True),(3601,True,False),(True,True,False),(0,True,False)])
+def test_named_maintenance_time_budget(limit,scope,accepted):
+    go={'maintenance_window_seconds':limit,'origin':'fixture'}
+    if scope:go['native_time_event']={'origin':'fixture'}
+    binding={'purpose':'fixture'}
+    if accepted:assert activation.retired_maintenance_window_limit(binding,go)==limit
+    else:
+        with pytest.raises(activation.RuntimeActivationError):activation.retired_maintenance_window_limit(binding,go)
+
+
+@pytest.mark.parametrize('fault',[None,'inode','body','outside'])
+def test_postboot_remove_resolves_expected_device_and_keeps_other_guards(tmp_path,fault):
+    from copy import deepcopy
+    root=tmp_path/'actors/retired';root.mkdir(parents=True)
+    (root/'body').write_bytes(b'original body')
+    inventory=promotion._rp_inventory(root);raw=deepcopy(inventory)
+    current=root.stat().st_dev;old=current-1
+    for entry in raw.values():
+        entry['identity']['device']=old
+        for child in entry.get('children',[]):child[1]=old
+    binding={'root':str(root),'transaction_root':str(tmp_path/'transaction'),
+             'manifest_path':str(tmp_path/'manifest.json'),'controller_locks':{},
+             '_checked_postboot':{'kind':'edc-postboot-recovery-v1','from_device':old,'device':current}}
+    request=promotion._RetiredControllerRequest(tmp_path/'transaction',tmp_path/'manifest.json',
+        retired_checkpoint=lambda:None,retired_identity_binding=binding)
+    receipt={'events':[],'removed_count':0,'remove_intent':None}
+    if fault=='inode':raw['body']['identity']['inode']+=1
+    elif fault=='body':(root/'body').write_bytes(b'foreign body')
+    elif fault=='outside':binding['root']=str(tmp_path/'different')
+    if fault:
+        with pytest.raises((promotion.PromotionError,activation.RuntimeActivationError)):
+            promotion._rp_remove(root,raw,receipt=receipt,request=request,recheck=lambda:None)
+        assert root.is_dir() and (root/'body').exists()
+    else:
+        # 此切片只測fd刪除consumer；journal寫入以明示替身隔離，公共controller另有全鏈路測試。
+        from unittest.mock import patch
+        with patch.object(promotion,'_pg_save',lambda *args:None):
+            promotion._rp_remove(root,raw,receipt=receipt,request=request,recheck=lambda:None)
+        assert not root.exists() and receipt['removed_count']==len(raw)
+    assert all(entry['identity']['device']==old for entry in raw.values())
+
+
+@pytest.mark.parametrize('fault',[None,'descriptor','reference','birth','root','receipt','member_count'])
+def test_postboot_partial_reference_is_pinned_to_original_initialized_root(tmp_path,monkeypatch,fault):
+    current,previous,failed,observation,descriptor=_postboot_authority_component(tmp_path)
+    failed['verification']={'root_creation_witness':{'birth':{'identity':{'device':31,'inode':42}}}}
+    current['postboot_recovery']['failed_receipt']=descriptor('failed.json',failed)
+    observation['failed_receipt_sha256']=current['postboot_recovery']['failed_receipt']['sha256']
+    current['postboot_recovery']['observation']=descriptor('observation.json',observation)
+    members={'':{'identity':{'device':34,'inode':42}}}
+    reference=descriptor('partial-inventory.json',members)
+    partial={'root_snapshot':{'path':str(Path(current['transaction_root'])/'retired-verify'),
+                             'device':34,'inode':42},
+             'inventory':{**reference,'members':1,'digest':promotion._json_digest(members)},
+             'original_receipt_sha256':observation['failed_receipt_sha256']}
+    if fault=='birth':partial['root_snapshot']['inode']=43;members['']['identity']['inode']=43
+    elif fault=='root':partial['root_snapshot']['path']=str(tmp_path/'foreign')
+    elif fault=='receipt':partial['original_receipt_sha256']='0'*64
+    elif fault=='member_count':partial['inventory']['members']=2
+    if fault=='birth':
+        partial['inventory'].update(**descriptor('partial-inventory.json',members),digest=promotion._json_digest(members))
+    current['postboot_recovery']['partial_snapshot']=descriptor('partial-snapshot.json',partial)
+    if fault=='descriptor':Path(current['postboot_recovery']['partial_snapshot']['path']).write_bytes(b'changed')
+    if fault=='reference':Path(reference['path']).write_bytes(b'changed')
+    native={k:observation[k] for k in ('device','volume_uuid','boot_uuid','mount_point')}
+    monkeypatch.setattr(activation,'retired_postboot_volume_identity',lambda path:dict(native))
+    if fault:
+        with pytest.raises((activation.RuntimeActivationError,ValueError)):
+            activation.retired_postboot_recovery_authority(current)
+    else:
+        info,stamps=activation.retired_postboot_recovery_authority(current)
+        assert info['partial_snapshot']==partial['root_snapshot'] and info['partial_inventory']==members
+        assert len(stamps)==6
+
+
+@pytest.mark.parametrize('fault',[None,'inode','body','mode','path','unscoped'])
+def test_postboot_control_binary_keeps_canonical_hash_owner_and_identity(tmp_path,monkeypatch,fault):
+    binding,root,transaction=_postboot_identity_component(tmp_path)
+    control=tmp_path/'native-control';control.write_bytes(b'fixture executable');control.chmod(0o700)
+    actual=activation._file_identity(control)
+    # 此元件用真inode／hash；僅歷史device是明示舊epoch替身。
+    binding['_checked_postboot'].update(from_device=actual['device']-1,device=actual['device'])
+    record={'path':str(control),'sha256':promotion.file_sha256(control),**actual,'device':actual['device']-1}
+    binding['control']=dict(record)
+    monkeypatch.setattr(activation.shutil,'which',lambda name:str(control))
+    if fault=='inode':record['inode']+=1
+    elif fault=='body':control.write_bytes(b'foreign executable')
+    elif fault=='mode':control.chmod(0o750)
+    elif fault=='path':record['path']=str(tmp_path/'unrecognized-control')
+    elif fault=='unscoped':binding.pop('control')
+    raw=json.loads(json.dumps(record))
+    if fault:
+        with pytest.raises((activation.RuntimeActivationError,OSError)):
+            activation.maintenance_control_identity(record,'fixture',identity_binding=binding)
+    else:activation.maintenance_control_identity(record,'fixture',identity_binding=binding)
+    assert record==raw

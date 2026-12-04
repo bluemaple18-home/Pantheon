@@ -265,6 +265,8 @@ def retired_postboot_expected_identity(binding: dict, recorded: dict, operand: P
              *map(Path, binding['controller_locks'])}
     if binding.get('barrier_identity') is not None:
         exact.add(Path(binding['barrier_identity']['path']))
+    if binding.get('control') is not None:
+        exact.add(Path(binding['control']['path']))
     _require(operand.is_absolute() and '..' not in operand.parts
              and (operand in exact or any(operand.is_relative_to(base) for base in (root, claim, transaction))),
              'postboot identity outside named scope')
@@ -275,6 +277,13 @@ def retired_postboot_inventory_equal(binding: dict, observed: dict, recorded: di
     """對原始兩側逐欄比較；只解析具名接續的預期 device，不產生替代 inventory。"""
     if set(observed) != set(recorded):
         return False
+    epoch = binding.get('_checked_postboot')
+    if epoch is not None and epoch.get('observation') is not None:
+        observation = epoch['observation']
+        if (_digest(json.dumps(observed, sort_keys=True, separators=(',', ':')).encode())
+                != observation['current_inventory_digest']
+                or any(entry['identity']['device'] != epoch['from_device'] for entry in recorded.values())):
+            return False
     root = Path(binding['root'])
     for relative, old in recorded.items():
         current = observed[relative]
@@ -307,8 +316,9 @@ def retired_postboot_recovery_authority(binding: dict):
     authority = binding.get('postboot_recovery')
     if authority is None:
         return None, {}
-    _require(set(authority) == {'kind', 'predecessor_binding', 'failed_receipt', 'observation',
-                               'nonce', 'target'}, 'postboot recovery fields mismatch')
+    fields = {'kind', 'predecessor_binding', 'failed_receipt', 'observation', 'nonce', 'target'}
+    _require(set(authority) in (fields, fields | {'partial_snapshot'}),
+             'postboot recovery fields mismatch')
     _require(authority['kind'] == 'edc-postboot-recovery-v1'
              and isinstance(authority['nonce'], str)
              and re.fullmatch(r'[0-9a-f]{32}', authority['nonce']), 'postboot recovery kind/nonce invalid')
@@ -400,6 +410,27 @@ def retired_postboot_recovery_authority(binding: dict):
     info = {'kind': authority['kind'], 'from_device': observation['from_device'],
             **native, 'origin': previous, 'failed': failed, 'observation': observation,
             'target': target, 'authority_digest': _digest(json.dumps(authority, sort_keys=True, separators=(',', ':')).encode())}
+    if 'partial_snapshot' in authority:
+        partial = read(authority['partial_snapshot'])
+        reference = {k: partial['inventory'][k] for k in ('path', 'sha256')}
+        members = read(reference)
+        snapshot = partial['root_snapshot']
+        expected = transaction / 'retired-verify'
+        _require(snapshot['path'] == str(expected) and snapshot['device'] == native['device']
+                 and partial['original_receipt_sha256'] == authority['failed_receipt']['sha256']
+                 and partial['inventory']['members'] == len(members) > 0
+                 and partial['inventory']['digest'] == _digest(json.dumps(members, sort_keys=True, separators=(',', ':')).encode())
+                 and members['']['identity']['inode'] == snapshot['inode']
+                 and members['']['identity']['device'] == snapshot['device'],
+                 'postboot retained partial reference mismatch')
+        birth = failed['verification']['root_creation_witness']['birth']['identity']
+        _require((birth['device'], birth['inode']) == (observation['from_device'], snapshot['inode']),
+                 'postboot partial is not original initialized root')
+        if binding['purpose'] == 'fixture':
+            _require(all(Path(d['path']).is_relative_to(Path(binding['fixture_root']))
+                         for d in (authority['partial_snapshot'], reference)),
+                     'postboot partial reference escapes fixture')
+        info.update(partial_snapshot=snapshot, partial_inventory=members)
     return info, stamps
 
 
@@ -600,6 +631,13 @@ def retired_creation_profile(binding):
 
 def retired_creation_recovery_authority(binding):
     """只接原 EDC 的兩個具名故障邊界；不授保留根刪除權或任意後繼。"""
+    if binding.get('postboot_recovery') is not None:
+        epoch = binding.get('_checked_postboot')
+        epoch_stamps = binding.get('_checked_postboot_stamps')
+        if epoch is None:
+            epoch, epoch_stamps = retired_postboot_recovery_authority(binding)
+        legacy, stamps = retired_creation_recovery_authority(epoch['origin'])
+        return legacy, {**stamps, **(epoch_stamps or {})}
     c=binding.get('creation_recovery')
     if c is None:return None,{}
     _require(type(c) is dict and set(c)=={'kind','predecessor_binding','predecessor_go','failed_receipt',
@@ -778,6 +816,29 @@ def retired_adoption_origin(binding):
     return old, stamps
 
 
+def retired_maintenance_window_limit(binding: dict, go: dict) -> int:
+    """只承接本次上線優先指示的具名有界時間；普通維護仍為600秒。"""
+    limit = go.get('maintenance_window_seconds', 600)
+    _require(type(limit) is int and 600 <= limit <= 3600, 'maintenance time budget invalid')
+    if limit == 600:
+        return limit
+    event = go.get('native_time_event')
+    if binding['purpose'] == 'production':
+        subjects = {
+            '/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/actors/guard-b0cf-edc69e81c449decb': 312315387,
+            '/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/actors/article-sidecar-6dadfd72eead-20261124': 295014599,
+        }
+        _require(subjects.get(binding['root']) == binding['root_identity']['inode']
+                 and event == {'thread_id': '01a23a82-7b2c-7611-b82f-af562e46f3e6',
+                               'event_id': '01a241b5-32a3-7952-8967-81ae90414e51',
+                               'owner_message_sha256': 'e644d67fd0643dc5e3bfb9e9a2d71a26ba90d0e57259d0e8e47d5ff67266e3c9'},
+                 'maintenance time exception is only named Owner scope')
+    else:
+        _require(go.get('origin') == 'fixture' and event == {'origin': 'fixture'},
+                 'fixture maintenance time scope missing')
+    return limit
+
+
 def retired_maintenance_binding(binding_path: Path, expected_digest: str, *, recovering=False):
     """新操作的唯讀接點；不接受舊 rollback binding，也不改普通服務准入。
 
@@ -821,7 +882,7 @@ def retired_maintenance_binding(binding_path: Path, expected_digest: str, *, rec
     _require(isinstance(window.get('nonce'), str) and len(window['nonce']) >= 16
              and all(type(window.get(k)) in (int, float) for k in ('start', 'expires'))
              and window['start'] <= now < window['expires']
-             and 0 < window['expires'] - window['start'] <= 600, 'maintenance window expired/invalid')
+             and 0 < window['expires'] - window['start'] <= retired_maintenance_window_limit(b, go), 'maintenance window expired/invalid')
     _require(go.get('dispatch_closed') == {name: 'NOT_AUTHORIZED_DURING_WINDOW'
                                          for name in RETIRED_MAINTENANCE_CALLERS},
              'maintenance parallel legal caller not closed')
@@ -836,20 +897,27 @@ def retired_maintenance_binding(binding_path: Path, expected_digest: str, *, rec
                  'maintenance native Owner go missing')
     else:
         _require(go.get('origin') == 'fixture', 'fixture cannot authorize production')
+    epoch, epoch_stamps = retired_postboot_recovery_authority(b)
+    if epoch is not None:
+        _require(purpose != 'production' or go.get('native_owner_event', {}).get('event_id')
+                 == '01a24165-7d54-7220-b20d-ed13b182cecb', 'postboot native Owner scope missing')
+        b['_checked_postboot'] = epoch
+        b['_checked_postboot_stamps'] = epoch_stamps
     mp = Path(b['manifest_path'])
     _require(_digest(_exact_bytes(mp)) == b['manifest_sha256'], 'maintenance manifest changed')
     manifest = formal_runtime.load_manifest(mp, b['manifest_digest'])
     root = Path(b['root'])
     parent = root.parent
     parent_now = _file_identity(parent)
+    expected_parent = retired_postboot_expected_identity(b, b['parent_identity'], parent)
     _require(parent.resolve(strict=True) == parent
-             and all(parent_now[k] == b['parent_identity'][k] for k in parent_now if k != 'nlink')
+             and all(parent_now[k] == expected_parent[k] for k in parent_now if k != 'nlink')
              and (parent_now['nlink'] == b['parent_identity']['nlink'] or
                   (recovering and not os.path.lexists(root)
                    and parent_now['nlink'] == b['parent_identity']['nlink'] - 1)),
              'maintenance canonical parent drift')
     if not recovering or os.path.lexists(root):
-        _require(root.resolve(strict=True) == root and _file_identity(root) == b['root_identity'],
+        _require(root.resolve(strict=True) == root and _file_identity(root) == retired_postboot_expected_identity(b, b['root_identity'], root),
                  'maintenance exact root identity drift')
     actor = Path(manifest['actor_root'])
     _require(root != actor and root not in actor.parents and actor not in root.parents,
@@ -858,11 +926,11 @@ def retired_maintenance_binding(binding_path: Path, expected_digest: str, *, rec
         _require(path.resolve(strict=True) == path and path.stat().st_uid == os.getuid(),
                  'maintenance controller root invalid')
         lock = path / '.publisher-guard-controller.lock'
-        _require(_file_identity(lock) == b['controller_locks'][str(lock)]
+        _require(_file_identity(lock) == retired_postboot_expected_identity(b, b['controller_locks'][str(lock)], lock)
                  and not lock.is_symlink(), 'maintenance controller lock changed/missing')
     _require(stat.S_IMODE(Path(b['transaction_root']).stat().st_mode) == 0o700,
              'maintenance transaction not private')
-    _require(b['lease'] == _file_identity(Path(manifest['publisher_state_root']) / 'runtime-work.lock'),
+    _require(retired_postboot_expected_identity(b, b['lease'], Path(manifest['publisher_state_root']) / 'runtime-work.lock') == _file_identity(Path(manifest['publisher_state_root']) / 'runtime-work.lock'),
              'maintenance lease changed/missing')
     _require(set(b['installed']) == set(formal_runtime.SERVICE_LABELS), 'maintenance installed set incomplete')
     for label, descriptor in b['installed'].items():
@@ -882,12 +950,12 @@ def retired_maintenance_binding(binding_path: Path, expected_digest: str, *, rec
         _require(valid_file_identity_record(seal) and seal['path'] == str(barrier),
                  'maintenance barrier seal path/identity invalid')
         barrier_stamp = _retired_file_stamp(barrier)
-        _require(capture_file_identity(barrier) == seal, 'maintenance sealed barrier drift')
+        _require(capture_file_identity(barrier) == retired_postboot_expected_identity(b, seal, barrier), 'maintenance sealed barrier drift')
         formal_runtime.validate_barrier(barrier, manifest)
         _require(_retired_file_stamp(barrier) == barrier_stamp, 'maintenance barrier changed during validation')
     else:
         _require(not os.path.lexists(barrier), 'maintenance barrier not fenced')
-    maintenance_control_identity(b['control'], purpose)
+    maintenance_control_identity(b['control'], purpose, identity_binding=b)
     if purpose == 'fixture':
         sandbox = Path(b['fixture_root'])
         _require(sandbox.resolve(strict=True) == sandbox and manifest['identity'].startswith('synthetic-')
@@ -1031,7 +1099,7 @@ def retired_maintenance_checkpoint(path, digest, binding, manifest, fd, *, resou
     return telemetry_cache['sample']
 
 
-def maintenance_control_identity(control: dict, purpose: str) -> None:
+def maintenance_control_identity(control: dict, purpose: str, *, identity_binding=None) -> None:
     """系統 controller 僅允許 canonical /bin/launchctl、root owner；evidence owner 不變。"""
     path = Path(control['path'])
     if purpose == 'production':
@@ -1041,9 +1109,10 @@ def maintenance_control_identity(control: dict, purpose: str) -> None:
         _require(purpose == 'fixture' and path not in (Path('/bin/launchctl'), Path('/usr/bin/launchctl')),
                  'control identity fixture path invalid')
         owner = os.getuid()
+    expected = control if identity_binding is None else retired_postboot_expected_identity(identity_binding, control, path)
     _require(shutil.which('launchctl') == str(path)
              and _digest(_exact_bytes(path, expected_uid=owner)) == control['sha256']
-             and _file_identity(path) == {key: control[key] for key in _file_identity(path)},
+             and _file_identity(path) == {key: expected[key] for key in _file_identity(path)},
              'control identity mismatch')
 
 
@@ -1076,7 +1145,7 @@ def maintenance_result(binding: dict, token: str) -> bytes:
 def maintenance_lease(binding: dict, manifest: dict, fd: int) -> None:
     path = Path(manifest['publisher_state_root'])/'runtime-work.lock'
     formal_runtime._verify_work_lease(fd, path)
-    _require(_file_identity(path) == binding['lease'], 'lease inode/control identity mismatch')
+    _require(_file_identity(path) == retired_postboot_expected_identity(binding, binding['lease'], path), 'lease inode/control identity mismatch')
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError as error:

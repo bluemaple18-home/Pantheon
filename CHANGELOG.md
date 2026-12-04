@@ -2,6 +2,15 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1538] - 2026-12-05
+
+- Release tag：`v0.3.1538`
+- 公開文章總數：1128
+- 發布範圍：只接原EDC交易的具名跨重啟身分與固定Source後繼；原plan／archive／舊收據快照及兩個既有retained根保留，原partial另留完整副本與保全事件，不抵扣容量或授刪除權；新驗回從0開始。原FD、控制程式hash與身分、namespace、metadata、資源、單一writer及四線政策保持。
+- 時間：沿Owner上線優先指示，普通維護仍600秒；只有原EDC／6dad及該原生指示可用至多3600秒。原EDC完整本地還原驗回1083.88秒PASS，6dad原codec完整本地229.52秒PASS；均不冒認正式controller或復刊已完成。
+- 驗證：100項整合／舊邊界回歸、其後控制程式與原OPS45項驗證分批通過，不混稱同次或全量相加；原生EDC所有相關consumer唯讀讀回通過、舊receipt不變。原A/B獨立覆核、正式回收、正常容量及自然發文尚待驗收；本記錄固定本地候選，未推送部署。
+- 證據：`.work/publisher-retired-actor-implementation-20261202/astra-cc-prework-review-20261203/bounded-native-diagnostic/local-initialization/release-materials-1537/POSTBOOT-IMPLEMENTATION-CARD.md`、`POSTBOOT-ALL-NATIVE-CONSUMERS-READBACK.json`、`postboot-integration-tests/`。
+
 ## [0.3.1537] - 2026-12-04
 
 - Release tag：`v0.3.1537`
