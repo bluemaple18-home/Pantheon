@@ -5765,7 +5765,18 @@ def _rp_resolve_directory_birth(root, inventory, receipt, request, checkpoint, *
             context=None if witness is None else _rp_root_context(root,fd,witness)
             if not name and root_creation and root_creation['kind'] == 'restore-root-macl-initialization-v1':
                 if initial is None or initial['state'] == 'INTENT':
-                    _pg_require(persist, 'retired pending initialization needs durable writer')
+                    if not persist:
+                        _pg_require(not members and root_creation['restore_root'] == str(root)
+                                    and root_creation['transaction_root'] == str(root.parent)
+                                    and (initial is None or initial == {
+                                        'kind': 'first-fd-attrs-v1', 'birth': original_birth,
+                                        'profile': root_creation, 'state': 'INTENT'}),
+                                    'retired pending initialization read-only authority drift')
+                        checkpoint()
+                        TrustedSandboxDirectoryAuthority._sealed_name(parent,leaf,fd)
+                        _pg_require(_rp_identity(os.fstat(fd)) == birth['identity'] and not os.listdir(fd),
+                                    'retired pending initialization read-only boundary drift')
+                        return False
                     note = _rp_restore_progress(receipt,request,root,checkpoint,inventory=inventory)
                     initial = _rp_initialize_root(root,fd,parent,leaf,original_birth,root_creation,
                         lambda action, record: note(action,name,record=record))
@@ -5800,7 +5811,11 @@ def _rp_partial_restore_inventory(root, inventory, archive, receipt, request, ch
     """按已記錄的存活身分和完成前綴驗殘樹，不掃描後重授刪除權。"""
     import tarfile
     verification = receipt['verification']
-    _rp_resolve_directory_birth(root,inventory,receipt,request,checkpoint,persist=persist,root_creation=root_creation)
+    resolved = _rp_resolve_directory_birth(root,inventory,receipt,request,checkpoint,persist=persist,root_creation=root_creation)
+    if resolved is False:
+        # 唯讀准入不初始化、不抵扣 pending 根；完整 reserve 通過後才由原 writer 接續。
+        _pg_require(not persist, 'retired unresolved birth requires read-only admission')
+        return {}
     cleanup = receipt.setdefault('verification_cleanup', {'removed_count': 0, 'remove_intent': None})
     base = _rp_verification_members(receipt, inventory, apply_cleanup=False)
     order = _rp_postorder({n:r['created'] for n,r in base.items() if r['present']})
@@ -6334,7 +6349,9 @@ def _rp_remove(root, inventory, *, receipt, request, recheck):
 
 
 def _rp_creation_event(receipt, authority):
-    events=[e for e in receipt.get('events',[]) if e['action']=='retired-retain-unknown-creation']
+    action=('retired-retain-failed-initialization' if authority['kind']=='edc-native-initialization-recovery-v1'
+            else 'retired-retain-unknown-creation')
+    events=[e for e in receipt.get('events',[]) if e['action']==action]
     _pg_require(len(events)<=1,'retired multiple unknown creation custody events')
     if not events:return None
     event=events[0]
@@ -6368,8 +6385,23 @@ def _rp_creation_custody(binding, receipt, request, checkpoint, *, execute=False
     from scripts.pantheon_runtime_fs_authority import TrustedSandboxDirectoryAuthority
     authority=binding['creation_recovery'];info=binding.get('_checked_creation_info')
     if info is None:info,_=_pg_activation().retired_creation_recovery_authority(binding)
+    initializing=authority['kind']=='edc-native-initialization-recovery-v1'
+    if initializing:
+        _rp_creation_custody(info['predecessor'],receipt,request,checkpoint)
     event=_rp_creation_event(receipt,authority);root=request.transaction_root/'retired-verify'
     retained=request.transaction_root/authority['retained_leaf']
+    if initializing and event is not None:
+        _pg_require(event.get('verification_before')==info['failed']['verification']
+                    and event.get('verification_cleanup_before')==info['failed'].get('verification_cleanup'),
+                    'retired initialization retained verification evidence drift')
+    def retain_verification():
+        if not initializing or not execute or event.get('verification_retained') is True:return
+        _pg_require(event['outcome']=='READBACK' and receipt.get('verification')==event['verification_before']
+                    and receipt.get('verification_cleanup')==event['verification_cleanup_before'],
+                    'retired initialization verification not original failed state')
+        receipt.pop('verification');receipt.pop('verification_cleanup',None)
+        event['verification_retained']=True
+        _pg_save(request,receipt)
     if event is not None and event['outcome']=='READBACK':
         leaf=retained.name;expected=event['snapshot_after'];renamed=False
         _pg_require(expected['path']==str(retained)
@@ -6391,10 +6423,17 @@ def _rp_creation_custody(binding, receipt, request, checkpoint, *, execute=False
                 _pg_require(stat.S_ISDIR(now.st_mode) and (now.st_dev,now.st_ino)==(value.st_dev,value.st_ino),
                             'retired creation custody named parent replaced')
             check_parent();observed=_rp_creation_snapshot(request.transaction_root/leaf,parent.fd,leaf,fd,expected,renamed=renamed)
-            if not execute or (event is not None and event['outcome']=='READBACK'):return observed
+            if not execute or (event is not None and event['outcome']=='READBACK'):
+                if execute:retain_verification()
+                return observed
             if event is None:
-                event=_pg_event(request,receipt,'retired-retain-unknown-creation',authority_digest=_json_digest(authority),
-                                snapshot_before=observed,retained_leaf=retained.name)
+                facts={}
+                if initializing:
+                    facts={'verification_before':json.loads(json.dumps(receipt['verification'])),
+                           'verification_cleanup_before':receipt.get('verification_cleanup')}
+                event=_pg_event(request,receipt,
+                    'retired-retain-failed-initialization' if initializing else 'retired-retain-unknown-creation',
+                    authority_digest=_json_digest(authority),snapshot_before=observed,retained_leaf=retained.name,**facts)
             check_parent()
             _rp_creation_snapshot(request.transaction_root/leaf,parent.fd,leaf,fd,expected,renamed=renamed)
             if leaf==root.name:
@@ -6404,6 +6443,7 @@ def _rp_creation_custody(binding, receipt, request, checkpoint, *, execute=False
                 leaf=retained.name;os.fsync(parent.fd)
             observed=_rp_creation_snapshot(retained,parent.fd,leaf,fd,info['snapshot'],renamed=True)
             _pg_finish(request,receipt,event,snapshot_after=observed)
+            retain_verification()
             checkpoint();return observed
         finally:os.close(fd)
 
@@ -6411,7 +6451,10 @@ def _rp_creation_custody(binding, receipt, request, checkpoint, *, execute=False
 def _rp_recover_executor(binding, receipt, plan, claim):
     """一次接手與同to重入分開；原plan、source pin及控制原件永不重寫。"""
     record = receipt.get('executor_adoption')
+    initialization=receipt.get('executor_native_initialization')
     creation=binding.get('creation_recovery');successor=receipt.get('executor_creation_recovery')
+    initializing=creation is not None and creation['kind']=='edc-native-initialization-recovery-v1'
+    _pg_require(initializing or initialization is None,'retired initialization successor downgrade refused')
     if creation is not None:
         info,_=_pg_activation().retired_creation_recovery_authority(binding)
         predecessor=info['predecessor'];failed=info['failed']
@@ -6421,6 +6464,18 @@ def _rp_recover_executor(binding, receipt, plan, claim):
                     and record==failed['executor_adoption']
                     and receipt['transaction_identity']==failed['transaction_identity'],
                     'retired creation original plan/archive/adoption drift')
+        if initializing:
+            _pg_require(successor==failed['executor_creation_recovery'],
+                        'retired initialization original successor changed')
+            expected={'kind':creation['kind'],'authority_digest':_json_digest(creation),
+                      'previous_to':successor['to'],'to':info['target']}
+            if initialization is not None:
+                _pg_require(initialization==expected and _rp_creation_event(receipt,creation) is not None,
+                            'retired initialization second successor or missing intent')
+                return None
+            _pg_require(receipt==failed and not os.path.lexists(claim),
+                        'retired initialization requires exact failed receipt/no claim')
+            return expected
         expected={'kind':'edc-creation-recovery-v1','authority_digest':_json_digest(creation),
                   'previous_to':record['to'],'to':info['target']}
         if successor is not None:
@@ -6529,7 +6584,9 @@ def preserve_retired_actor(binding_path: Path, *, expected_binding_digest: str,
                 if b.get('creation_recovery') is not None:
                     _rp_creation_custody(b,receipt,request,recheck)
                     event=_rp_creation_event(receipt,b['creation_recovery'])
-                    unowned_creation=event is None or event['outcome']!='READBACK'
+                    unowned_creation=(event is None or event['outcome']!='READBACK'
+                        or (b['creation_recovery']['kind']=='edc-native-initialization-recovery-v1'
+                            and event.get('verification_retained') is not True))
                 spent = _rp_owned_spent(request, receipt, inventory, restored, recheck, policy=_rp_policy(b, inventory),
                                         root_creation=_rp_creation_policy(b),unowned_creation=unowned_creation)
                 receipt['recovery_peak'] = _rp_peak(b, m, inventory, owned_spent=spent)
@@ -6538,7 +6595,9 @@ def preserve_retired_actor(binding_path: Path, *, expected_binding_digest: str,
                 telemetry_cache.clear()
                 recheck()
                 if pending_adoption is not None:
-                    if pending_adoption.get('kind')=='edc-creation-recovery-v1':
+                    if pending_adoption.get('kind')=='edc-native-initialization-recovery-v1':
+                        receipt['executor_native_initialization']=pending_adoption
+                    elif pending_adoption.get('kind')=='edc-creation-recovery-v1':
                         receipt['executor_creation_recovery']=pending_adoption
                     else:receipt['executor_adoption'] = pending_adoption
                     receipt.setdefault('binding_history', []).append(expected_binding_digest)

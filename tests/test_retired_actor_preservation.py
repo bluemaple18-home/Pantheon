@@ -2221,3 +2221,191 @@ def test_incomplete_native_transition_is_preserved_not_reborn(case,monkeypatch):
             _run(c,plan,recovering=True)
         assert root.stat().st_ino==inode and receipt_path.read_bytes()==before
         assert receipt['removed_count']==0
+
+
+@pytest.mark.parametrize('boundary',['before-init','intent-before-read'])
+@pytest.mark.parametrize('admission',['allow','capacity-reject'])
+def test_stable_pending_initialization_waits_for_full_reserve(case,monkeypatch,boundary,admission):
+    """原 B 的兩個中斷：唯讀不授 scratch credit，容量通過才可初始化。"""
+    c=case;_prepare_native_initialization_case(c,monkeypatch)
+    with _creation_grant_reads(c,monkeypatch):
+        plan=_plan(c)
+        with monkeypatch.context() as patch:
+            if boundary=='before-init':
+                def interrupted(*args,**kwargs):
+                    raise promotion.PromotionCrashStop('before first initialization IO')
+                patch.setattr(promotion,'_rp_initialize_root',interrupted)
+            else:
+                factory=promotion._rp_restore_progress
+                def observed(*args,**kwargs):
+                    note=factory(*args,**kwargs)
+                    def interrupted(action,name,**facts):
+                        result=note(action,name,**facts)
+                        if action=='native-init-intent':
+                            raise promotion.PromotionCrashStop('durable INTENT before attrs read')
+                        return result
+                    return interrupted
+                patch.setattr(promotion,'_rp_restore_progress',observed)
+            with pytest.raises(promotion.PromotionCrashStop):_run(c,plan)
+        path=c['tx']/'publisher-guard-receipt.json';before=path.read_bytes()
+        receipt=json.loads(before);birth=receipt['verification']['pending_directory']
+        root=c['tx']/'retired-verify'
+        assert promotion._rp_identity(root.lstat())==birth['identity'] and not os.listdir(root)
+        assert (birth.get('native_initialization') is None)==(boundary=='before-init')
+        peak=promotion._rp_peak;initialize=promotion._rp_initialize_root;admitted=[];started=[]
+        def checked_peak(*args,**kwargs):
+            spent=kwargs.get('owned_spent')
+            if spent is not None:
+                assert not started and path.read_bytes()==before
+                assert promotion._rp_identity(root.lstat())==birth['identity']
+                assert spent['files']==2
+                assert spent['logical_bytes']==spent['archive_bytes']+spent['receipt_bytes']
+                if admission=='capacity-reject':
+                    raise promotion.PromotionError('test full reserve rejected')
+                admitted.append(True)
+            return peak(*args,**kwargs)
+        def checked_initialization(*args,**kwargs):
+            assert admitted
+            started.append(True)
+            return initialize(*args,**kwargs)
+        with monkeypatch.context() as patch:
+            patch.setattr(promotion,'_rp_peak',checked_peak)
+            patch.setattr(promotion,'_rp_initialize_root',checked_initialization)
+            if admission=='capacity-reject':
+                with pytest.raises(promotion.PromotionError,match='test full reserve rejected'):
+                    _run(c,plan,recovering=True)
+                assert not admitted and not started and path.read_bytes()==before
+                assert promotion._rp_identity(root.lstat())==birth['identity'] and not os.listdir(root)
+            else:
+                result=_run(c,plan,recovering=True)
+                assert result['status']=='COMPLETE' and admitted and started
+
+
+def _native_initialization_failed_seed(c,monkeypatch):
+    """同一唯讀 Source 的三層契約 fixture；ctime 轉換為明示故障替身。"""
+    c,plan,_,_=_creation_failed_seed(c,monkeypatch)
+    root=c['tx']/'retired-verify';reader=promotion._rp_restored_entry
+    def failed_read(path,fd,*args,**kwargs):
+        if Path(path)==root:
+            mode=stat.S_IMODE(os.fstat(fd).st_mode)
+            os.fchmod(fd,mode ^ stat.S_IXGRP);os.fchmod(fd,mode)
+            raise promotion.PromotionError('retired restore readback not held fd')
+        return reader(path,fd,*args,**kwargs)
+    with monkeypatch.context() as patch:
+        patch.setattr(promotion,'_rp_restored_entry',failed_read)
+        with pytest.raises(promotion.PromotionError,match='readback not held fd'):_run(c,plan,recovering=True)
+    failed=activation.load_action_receipt(c['tx']/'publisher-guard-receipt.json')
+    assert failed['executor_creation_recovery']['to']['source_head']==c['binding']['source_head']
+    assert promotion._rp_identity(root.lstat())!=failed['verification']['pending_directory']['identity']
+    old=c['scratch']/'executed-creation-binding.json';_write(old,c['binding'])
+    predecessor_go=dict(c['binding']['approval'])
+    receipt_path=c['scratch']/'failed-initialization-receipt.json';_write(receipt_path,failed)
+    s=root.lstat();snapshot={'path':str(root),'device':s.st_dev,'inode':s.st_ino,'mode':s.st_mode,
+        'uid':s.st_uid,'gid':s.st_gid,'mtime_ns':s.st_mtime_ns,'ctime_ns':s.st_ctime_ns,'flags':s.st_flags,
+        'names':[],'xattrs_hex':c['binding']['restore_root_creation']['xattrs_hex']}
+    snap=c['scratch']/'failed-initialization-root.json';_write(snap,snapshot)
+    stack=c['scratch']/'initialization-stack.txt';stack.write_bytes(b'synthetic retired restore readback not held fd\n');stack.chmod(0o600)
+    def descriptor(path):return {'path':str(path),'sha256':promotion.file_sha256(path)}
+    c['binding']['restore_root_creation']={**c['binding']['restore_root_creation'],
+        'kind':'restore-root-macl-initialization-v1'}
+    target={k:c['binding'].get(k) for k in ('source_head','source_files','metadata_policy','restore_root_creation')}
+    c['binding']['creation_recovery']={'kind':'edc-native-initialization-recovery-v1',
+        'predecessor_binding':descriptor(old),'predecessor_go':predecessor_go,
+        'failed_receipt':descriptor(receipt_path),'failed_directory':descriptor(snap),'failure_stack':descriptor(stack),
+        'retained_leaf':'retired-verify.unowned-'+descriptor(receipt_path)['sha256'][:20],'target':target}
+    c['go_path']=c['scratch']/'native-initialization-go.json'
+    c['binding']['approval']={'path':str(c['go_path']),'sha256':''}
+    c['go']['creation_recovery_operations']=['retain-failed-pending-root','one-f964-initialization-successor'];_reseal(c)
+    return c,plan,failed,snapshot
+
+
+@pytest.fixture
+def readonly_source(monkeypatch):
+    """原 fixture 的 source_root 是真 Source；測試不得向它寫 Git 或標記。"""
+    source=Path(promotion.__file__).resolve().parents[1];original=_git
+    before=(_git(source,'rev-parse','HEAD'),_git(source,'status','--porcelain'),_git(source,'diff','--binary','HEAD'))
+    def checked(root,*args):
+        if Path(root).resolve()==source:
+            assert args[0] in ('rev-parse','status','diff'),'禁止測試修改真 Source Git'
+        return original(root,*args)
+    monkeypatch.setitem(globals(),'_git',checked)
+    yield
+    assert (_git(source,'rev-parse','HEAD'),_git(source,'status','--porcelain'),_git(source,'diff','--binary','HEAD'))==before
+
+
+def test_native_initialization_successor_preserves_original_chain(case,monkeypatch,readonly_source):
+    c=case
+    with _creation_grant_reads(c,monkeypatch) as writes:
+        c,plan,failed,snapshot=_native_initialization_failed_seed(c,monkeypatch)
+        result=_run(c,plan,recovering=True)
+        assert result['status']=='COMPLETE' and result['plan']==failed['plan']
+        for key in ('executor_adoption','executor_creation_recovery'):
+            assert result[key]==failed[key]
+        assert result['executor_native_initialization']['previous_to']==failed['executor_creation_recovery']['to']
+        assert result['executor_native_initialization']['to']==c['binding']['creation_recovery']['target']
+        assert result['events'][:len(failed['events'])]==failed['events']
+        event=promotion._rp_creation_event(result,c['binding']['creation_recovery'])
+        assert event['verification_before']==failed['verification'] and event['verification_retained'] is True
+        retained=c['tx']/c['binding']['creation_recovery']['retained_leaf']
+        assert retained.stat().st_ino==snapshot['inode'] and not list(retained.iterdir())
+        assert 'com.apple.macl' not in writes
+        assert _run(c,plan,recovering=True)['status']=='COMPLETE'
+        predecessor=json.loads(Path(c['binding']['creation_recovery']['predecessor_binding']['path']).read_bytes())
+        with pytest.raises(promotion.PromotionError,match='initialization successor downgrade'):
+            promotion._rp_recover_executor(predecessor,result,plan,Path(result['claim']))
+
+
+@pytest.mark.parametrize('point',['intent','renamed','readback'])
+def test_native_initialization_custody_interruption_keeps_both_histories(case,monkeypatch,readonly_source,point):
+    c=case
+    with _creation_grant_reads(c,monkeypatch):
+        c,plan,failed,snapshot=_native_initialization_failed_seed(c,monkeypatch)
+        event=promotion._pg_event;finish=promotion._pg_finish;hit=[]
+        def interrupted_event(request,receipt,action,**facts):
+            result=event(request,receipt,action,**facts)
+            if action=='retired-retain-failed-initialization':
+                hit.append(point);raise promotion.PromotionCrashStop('initialization custody INTENT')
+            return result
+        def interrupted_finish(request,receipt,item,**facts):
+            if item['action']=='retired-retain-failed-initialization':
+                hit.append(point)
+                if point=='readback':finish(request,receipt,item,**facts)
+                raise promotion.PromotionCrashStop('initialization custody rename/readback')
+            return finish(request,receipt,item,**facts)
+        with monkeypatch.context() as patch:
+            patch.setattr(promotion,'_pg_event' if point=='intent' else '_pg_finish',
+                          interrupted_event if point=='intent' else interrupted_finish)
+            with pytest.raises(promotion.PromotionCrashStop):_run(c,plan,recovering=True)
+        assert hit
+        result=_run(c,plan,recovering=True)
+        assert result['status']=='COMPLETE' and result['executor_creation_recovery']==failed['executor_creation_recovery']
+        assert result['events'][:len(failed['events'])]==failed['events']
+        assert len([e for e in result['events'] if e['action']=='retired-retain-failed-initialization'])==1
+        retained=c['tx']/c['binding']['creation_recovery']['retained_leaf']
+        assert retained.stat().st_ino==snapshot['inode'] and not list(retained.iterdir())
+
+
+@pytest.mark.parametrize('bad',['no-scope','target','snapshot','prior-retained','predecessor-chain'])
+def test_native_initialization_successor_refuses_drift_before_write(case,monkeypatch,readonly_source,bad):
+    c=case
+    with _creation_grant_reads(c,monkeypatch):
+        c,plan,failed,snapshot=_native_initialization_failed_seed(c,monkeypatch)
+        if bad=='no-scope':c['go'].pop('creation_recovery_operations');_reseal(c)
+        elif bad=='target':
+            c['binding']['creation_recovery']['target']['source_head']='f'*40;_reseal(c)
+        elif bad=='snapshot':
+            root=c['tx']/'retired-verify';s=root.stat();os.utime(root,ns=(s.st_atime_ns,s.st_mtime_ns+1))
+        elif bad=='prior-retained':
+            old=next(e for e in failed['events'] if e['action']=='retired-retain-unknown-creation')
+            (c['tx']/old['retained_leaf']/'foreign').write_bytes(b'keep foreign bytes')
+        else:
+            d=c['binding']['creation_recovery']['failed_receipt'];path=Path(d['path'])
+            changed=json.loads(path.read_bytes());changed['executor_creation_recovery']['to']['source_head']='f'*40
+            d['sha256']=_write(path,changed);_reseal(c)
+        path=c['tx']/'publisher-guard-receipt.json';before=path.read_bytes()
+        root=c['tx']/'retired-verify';identity=promotion._rp_identity(root.lstat())
+        inventory=promotion._rp_inventory(c['root']);archive=promotion.file_sha256(c['tx']/'retired-complete.tar')
+        with pytest.raises((promotion.PromotionError,activation.RuntimeActivationError)):_run(c,plan,recovering=True)
+        assert path.read_bytes()==before and promotion._rp_identity(root.lstat())==identity
+        assert promotion._rp_inventory(c['root'])==inventory and promotion.file_sha256(c['tx']/'retired-complete.tar')==archive
+        if bad=='prior-retained':assert (c['tx']/old['retained_leaf']/'foreign').read_bytes()==b'keep foreign bytes'

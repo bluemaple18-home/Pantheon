@@ -414,12 +414,14 @@ def retired_creation_profile(binding):
 
 
 def retired_creation_recovery_authority(binding):
-    """只為原EDC故障原件的一次具名繼任；不授未知殘根刪除權。"""
+    """只接原 EDC 的兩個具名故障邊界；不授保留根刪除權或任意後繼。"""
     c=binding.get('creation_recovery')
     if c is None:return None,{}
     _require(type(c) is dict and set(c)=={'kind','predecessor_binding','predecessor_go','failed_receipt',
-             'failed_directory','failure_stack','retained_leaf','target'} and c['kind']=='edc-creation-recovery-v1',
+             'failed_directory','failure_stack','retained_leaf','target'}
+             and c['kind'] in ('edc-creation-recovery-v1','edc-native-initialization-recovery-v1'),
              'maintenance creation recovery schema invalid')
+    initializing=c['kind']=='edc-native-initialization-recovery-v1'
     stamps={}
     def raw_read(d):
         _require(type(d) is dict and set(d)=={'path','sha256'},'maintenance creation evidence descriptor invalid')
@@ -438,9 +440,17 @@ def retired_creation_recovery_authority(binding):
              and old_go.get('operations')==['preserve-retired-actor','recover-retired-actor']
              and all(old_go.get(k)==v for k,v in predecessor.items() if k not in ('schema_version','kind','purpose','approval')),
              'maintenance creation predecessor go/binding mismatch')
-    _require('creation_recovery' not in predecessor and 'restore_root_creation' not in predecessor,
-             'maintenance creation second successor refused')
-    origin,origin_stamps=retired_adoption_origin(predecessor);stamps.update(origin_stamps)
+    if initializing:
+        _require(predecessor.get('creation_recovery',{}).get('kind')=='edc-creation-recovery-v1'
+                 and predecessor.get('restore_root_creation',{}).get('kind')=='restore-root-macl-v1',
+                 'maintenance initialization requires original creation predecessor')
+        prior,origin_stamps=retired_creation_recovery_authority(predecessor)
+        origin=prior['origin']
+    else:
+        _require('creation_recovery' not in predecessor and 'restore_root_creation' not in predecessor,
+                 'maintenance creation second successor refused')
+        origin,origin_stamps=retired_adoption_origin(predecessor)
+    stamps.update(origin_stamps)
     _require(origin is not None,'maintenance creation requires original EDC adoption')
     mutable={'source_head','source_files','operator','window','approval','creation_recovery','restore_root_creation'}
     _require({k:v for k,v in binding.items() if k not in mutable and not k.startswith('_checked_')}
@@ -457,11 +467,21 @@ def retired_creation_recovery_authority(binding):
     _require(go.get('authorization_status')=='AUTHORIZED' and go.get('revoked') is False
              and go.get('kind')==binding['kind'] and go.get('purpose')==binding['purpose']
              and all(go.get(k)==v for k,v in binding.items() if k not in ('schema_version','kind','purpose','approval') and not k.startswith('_checked_'))
-             and go.get('creation_recovery_operations')==['retain-unknown-empty-root','one-c003-successor']
+             and go.get('creation_recovery_operations')==(
+                 ['retain-failed-pending-root','one-f964-initialization-successor'] if initializing
+                 else ['retain-unknown-empty-root','one-c003-successor'])
              and go.get('operations')==['preserve-retired-actor','recover-retired-actor'],
              'maintenance creation native scope missing')
     if binding['purpose']=='production':
-        _require(predecessor['source_head']=='c003365fb761f59d47abebc5ed4565b5e0609077'
+        if initializing:
+            _require(predecessor['source_head']=='f96403bbde01193e7ef50dfea0f265907ed7c6c8'
+                     and binding['source_head']!=predecessor['source_head']
+                     and c['predecessor_binding']['sha256']=='a96e14ed18c5fae1fa8487bb4bf5c3896dcc0c0f347b85ebcd624508a38dafec'
+                     and c['predecessor_go']['sha256']=='fbc55ee25db6b75e2245708d59ce96c8086ffdeb600fcc743223ea9d477b6bc6'
+                     and c['failed_receipt']['sha256']=='a720d0c3d4b4ec297b7794d07f7c301449bfeb3260a10922119e645984bd5524'
+                     and c['failed_directory']['sha256']=='c3b1c4eb09fb9f2da650e372f16d6d538f1cd77b23d093f0f133641216864323',
+                     'maintenance initialization is only original f964 EDC failure')
+        else:_require(predecessor['source_head']=='c003365fb761f59d47abebc5ed4565b5e0609077'
                  and binding['source_head']!=predecessor['source_head']
                  and c['predecessor_binding']['sha256']=='c209d87841d567b827756a5d37aaa9a7504cb691df3242aa025a4e26bc3606fa'
                  and c['predecessor_go']['sha256']=='7481e250937667e831588ff788afc46a1823076811129a379b0ab77bc54306cd'
@@ -476,12 +496,38 @@ def retired_creation_recovery_authority(binding):
     else:_require(go.get('origin')=='fixture','fixture creation cannot authorize production')
     failed=json.loads(raw_read(c['failed_receipt']));snapshot=json.loads(raw_read(c['failed_directory']))
     stack=raw_read(c['failure_stack'])
-    _require(b'retired unknown xattr/ACL' in stack,'maintenance original creation failure stack missing')
+    _require((b'retired restore readback not held fd' if initializing else b'retired unknown xattr/ACL') in stack,
+             'maintenance original creation failure stack missing')
     v=failed.get('verification',{})
     _require(failed.get('kind')=='retired-actor-preservation' and failed.get('status')=='ARCHIVED'
              and failed.get('removed_count')==0 and failed.get('remove_intent') is None
-             and failed.get('remove_event',{}).get('outcome')!='INTENT'
-             and failed.get('executor_adoption',{}).get('to')=={
+             and failed.get('remove_event',{}).get('outcome')!='INTENT',
+             'maintenance creation failed receipt not pristine ARCHIVED')
+    if initializing:
+        previous=prior['failed']
+        _require(failed.get('executor_creation_recovery')=={
+                    'kind':'edc-creation-recovery-v1',
+                    'authority_digest':_digest(json.dumps(predecessor['creation_recovery'],sort_keys=True,separators=(',',':')).encode()),
+                    'previous_to':previous['executor_adoption']['to'],'to':prior['target']}
+                 and all(failed.get(k)==previous.get(k) for k in (
+                     'plan','plan_digest','archive_sha256','executor_adoption','transaction_identity'))
+                 and 'executor_native_initialization' not in failed
+                 and set(v)=={'intent','directory_pins','links','regular_done','current','pending_directory'}
+                 and {k:value for k,value in v.items() if k!='pending_directory'}=={
+                     'intent':{'relative':'','operation':'mkdir'},'directory_pins':'','links':[],
+                     'regular_done':0,'current':None},
+                 'maintenance initialization failed receipt chain/shape invalid')
+        birth=v['pending_directory']
+        _require(set(birth)=={'relative','identity','parent','leaf'}
+                 and birth['relative']=='' and birth['leaf']=='retired-verify'
+                 and all(birth['identity'][k]==snapshot[k] for k in ('device','inode','mode'))
+                 and all(birth['parent'][k]==failed['transaction_identity'][k] for k in ('device','inode'))
+                 and profile['kind']=='restore-root-macl-initialization-v1'
+                 and {k:value for k,value in profile.items() if k!='kind'}
+                     =={k:value for k,value in predecessor['restore_root_creation'].items() if k!='kind'},
+                 'maintenance initialization pending birth/profile drift')
+    else:_require(
+             failed.get('executor_adoption',{}).get('to')=={
                  'source_head':predecessor['source_head'],'source_files':predecessor['source_files'],
                  'metadata_policy':predecessor.get('metadata_policy')}
              and not any(k in failed for k in ('executor_creation_recovery',))
@@ -495,7 +541,7 @@ def retired_creation_recovery_authority(binding):
              and len(bytes.fromhex(snapshot['xattrs_hex']['com.apple.macl']))==72
              and c['retained_leaf']=='retired-verify.unowned-'+c['failed_receipt']['sha256'][:20],
              'maintenance unknown root exact snapshot/scope invalid')
-    return {'predecessor':predecessor,'failed':failed,'snapshot':snapshot,'target':target},stamps
+    return {'predecessor':predecessor,'failed':failed,'snapshot':snapshot,'target':target,'origin':origin},stamps
 
 
 def retired_adoption_origin(binding):
@@ -669,8 +715,7 @@ def retired_maintenance_binding(binding_path: Path, expected_digest: str, *, rec
     if recovery is None:
         origin,origin_stamps=retired_adoption_origin(b)
     else:
-        origin,origin_stamps=retired_adoption_origin(recovery['predecessor'])
-        origin_stamps.update(recovery_stamps)
+        origin,origin_stamps=recovery['origin'],recovery_stamps
         b['_checked_creation_info']=recovery
     if origin is not None:
         b['_checked_adoption'] = origin_stamps
