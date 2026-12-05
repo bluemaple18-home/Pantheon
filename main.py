@@ -324,8 +324,8 @@ def _article_hydration_payload(meta: dict) -> str:
     content = {**metadata, **{key: meta[key] for key in ("answer", "bodySections", "faq")}}
     for key in ("published", "updated"):
         value = meta.get(key)
-        if isinstance(value, str) and value.strip():
-            content[key] = value
+        # 日期沿文章資料權威；缺資料不能由視圖預設值補回。
+        content[key] = value if isinstance(value, str) and value.strip() else ""
     return json_script({"version": 1, "path": path, "content": content}).replace("<", "\\u003c")
 
 

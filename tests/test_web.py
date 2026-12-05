@@ -4166,7 +4166,7 @@ def test_article_fanout_payload_escapes_script_unicode_and_keeps_absent_dates(_f
     content = json.loads(raw)["content"]
     assert content["answer"] == meta["answer"]
     for key in ("published", "updated"):
-        assert content[key] == index[FANOUT_PATHS[0]][key]
+        assert content[key] == ""
 
 
 @pytest.mark.parametrize("bad", ["missing", "wrong-route", "missing-nav"])
@@ -4246,25 +4246,28 @@ def test_article_fanout_js_parity_loader_and_metadata_cost():
 
 
 @pytest.mark.parametrize("value", [None, "", "   ", "2026-12-01"])
-def test_article_fanout_date_override_preserves_client_parity(_fanout_renderer, value):
+def test_article_fanout_date_override_uses_article_authority(_fanout_renderer, value):
     ns, _, index = _fanout_renderer
     meta = _fanout_article()
     for key in ("published", "updated"):
         meta[key] = value
     content = json.loads(ns["_article_hydration_payload"](meta))["content"]
     for key in ("published", "updated"):
-        assert content[key] == (value if value and value.strip() else index[FANOUT_PATHS[0]][key])
+        assert content[key] == (value if value and value.strip() else "")
 
 
-def test_article_fanout_personality_0002_existing_client_dates(_fanout_renderer):
+def test_article_fanout_personality_0002_does_not_restore_legacy_fallback_dates(_fanout_renderer):
     ns, _, index = _fanout_renderer
     case = _fanout_behavior_metrics()["dateCase"]
     path = case["path"]
     index[path] = case["metadata"]
     meta = {**_fanout_article(path), "published": "", "updated": ""}
     content = json.loads(ns["_article_hydration_payload"](meta))["content"]
-    assert content["published"] == case["clientDates"]["published"] == case["seoDates"]["datePublished"]
-    assert content["updated"] == case["clientDates"]["updated"] == case["seoDates"]["dateModified"]
+    # 保留舊客戶端預設值作反例；新 payload 與初始 HTML 都沿原始缺資料。
+    assert case["clientDates"]["published"] == case["seoDates"]["datePublished"]
+    assert case["clientDates"]["updated"] == case["seoDates"]["dateModified"]
+    assert content["published"] == content["updated"] == ""
+    assert index[path] == case["metadata"]
 
 
 def test_article_fanout_new_article_refuses_legacy_loader_before_execution():

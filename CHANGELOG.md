@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1544] - 2026-12-05
+
+- Release tag：`v0.3.1544`
+- 公開文章總數：1128
+- 發布範圍：修正中文正文 hydration payload 的日期權威；發布／更新日期一律沿文章原始資料，缺資料保留空值，不從視圖 metadata 補入舊預設日期。原正文、FAQ、四線排程、模型、排序、發布品質及 runtime 八檔不變。
+- 驗證：原缺日期測試在自然交易確實拒絕；真 JS metadata 最小重現及快速回歸 4 failed／1 passed→5 passed。修正日期契約後，原四檔完整發布測試與新增日期檔共 816 passed；原版／第一次整合失敗原件全留。本機真 Chrome 初載與重載均保留缺資料提示、六段正文、五 FAQ，console error/warn 為空；原 _assert_transaction_runtime_matches 真實驗回相同 e3ed647…，不重建 actor 或更換七服務。
+- 證據：`.work/publisher-retired-actor-implementation-20261202/astra-cc-prework-review-20261203/bounded-native-diagnostic/local-initialization/release-materials-1537/sixdad-profile-recovery-research/HYDRATION-DATE-RECOVERY.md`、`HYDRATION-DATE-SOURCE-QA-r2-RESULT.json`、`HYDRATION-DATE-LOCAL-BROWSER.json`。本次為前端生成邏輯修正，未新增文章；新自然 ledger／公開英文正文／下一週期仍由原排程驗收。
+
 ## [0.3.1543] - 2026-12-05
 
 - Release tag：`v0.3.1543`
