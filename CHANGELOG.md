@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1540] - 2026-12-05
+
+- Release tag：`v0.3.1540`
+- 公開文章總數：1128
+- 發布範圍：原d648上版入口的具名跨重啟身分接續；live原件與封存guard_before分離，提交後完整比對原plan封印，原生卷查詢後重核同一份完整身分。原guard、runtime reader、lease、窗口、四線政策與資料保全不變。
+- 驗證：原終態基線19項PASS；整合36項PASS，涵蓋具名／未知epoch、同內容換inode與mtime競爭、提交前封印、結案重入、中斷恢復及正常准入。實際Source唯讀核原guard與11份封印通過，原件hash不變；固定候選原A/B獨立驗回與原正式閘門另附原件。未推送部署、未宣稱復刊驗收；大小／效能優化延後。
+- 證據：`.work/publisher-retired-actor-implementation-20261202/astra-cc-prework-review-20261203/bounded-native-diagnostic/local-initialization/release-materials-1537/D648-MAINLINE-ADVICE-INTEGRATION.json`、`D648-ACTUAL-SOURCE-NATIVE-READBACK.json`、`d648-postboot-research/integrated-d648-fixture-corrected.json`。
+
 ## [0.3.1539] - 2026-12-05
 
 - Release tag：`v0.3.1539`

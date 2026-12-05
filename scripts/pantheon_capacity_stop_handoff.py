@@ -43,7 +43,12 @@ D648_WINDOW_RESULT = "eae84fe9872be7ba2520b7a7016567bde9b74090fb12c53ec4a6fc00df
 D648_INSTALLED = "b3aca8cd6fcbd806c974c031717abf17265a98094fb277609dcfca1c78524129"
 D648_WINDOW = f"16777231:323877270:{D648_RAW}:1796183804:1796187404"
 D648_HISTORICAL_DEVICE = 16777232
-D648_CURRENT_DEVICE = 16777231
+D648_CURRENT_DEVICE = 16777231  # 原窗口裝置；不得改原窗口或舊收據。
+D648_POSTBOOT_DEVICE = 16777234
+D648_POSTBOOT_VOLUME_UUID = "0B3936E4-2F4C-4B9C-9F0D-650BE127C1E1"
+D648_POSTBOOT_BOOT_UUID = "DC547884-9950-46BE-844D-DE3E1BAA5B38"
+D648_POSTBOOT_CURRENT_SIZE = 24647
+D648_POSTBOOT_CURRENT_MTIME_NS = 1796122206334743526
 D648_SUPPLY = "supply-stable-acquisition-repair1/evidence-1796183805601320000"
 _HELD_WRITER = ContextVar("d648_guard_writer", default=None)
 
@@ -97,13 +102,55 @@ def _policy(incident_id):
                           "NATIVE_PROMOTION_FAILED_RESUME", "ATTENDED_FAILED_RESUME_HANDOFF")
 
 
+def _d648_live_device(identity):
+    """只接本次具名開機；使用呼叫端原捕獲值，原件完整讀回不省略。"""
+    path = Path(identity["path"])
+    require(activation.valid_file_identity_record(identity)
+            and path.resolve(strict=True) == path, "d648 當前原件身分或路徑無效")
+    if identity["device"] == D648_CURRENT_DEVICE:
+        require(activation.file_identity_matches(identity), "d648 原窗口原件在查核時改變")
+        return D648_CURRENT_DEVICE
+    native = activation.retired_postboot_volume_identity(path)
+    require(native["device"] == D648_POSTBOOT_DEVICE
+            and native["volume_uuid"] == D648_POSTBOOT_VOLUME_UUID
+            and native["boot_uuid"] == D648_POSTBOOT_BOOT_UUID
+            and identity["device"] == native["device"], "d648 具名開機或卷身分不符")
+    require(activation.file_identity_matches(identity), "d648 原件在原生卷查核時改變")
+    return D648_POSTBOOT_DEVICE
+
+
+def _d648_guard_before(path, incident):
+    """提交前捕獲與提交後封存分開；PASS 檔不能取代原 guard_before。"""
+    if incident["status"] == "RECOVERED":
+        proof = incident["attended_recovery"]
+        before = proof["before"]
+        sealed = proof["handoff"]["plan"]["guard_stop_authority"]["current_seals"]["guard_before"]
+        require(before == sealed, "d648 提交前原件與結案計畫封印不符")
+        require(before["device"] in (D648_CURRENT_DEVICE, D648_POSTBOOT_DEVICE),
+                "d648 提交前封存裝置不在具名範圍")
+        expected_device = before["device"]
+    else:
+        before = activation.capture_file_identity(path)
+        expected_device = _d648_live_device(before)
+    dev, ino, raw, _, _ = runtime._attended_window_fields(D648_WINDOW)
+    require(dev == D648_CURRENT_DEVICE, "d648 原窗口裝置封印漂移")
+    require(activation.valid_file_identity_record(before) and before["path"] == str(path)
+            and (before["device"], before["inode"], before["sha256"]) == (expected_device, ino, raw),
+            "d648 current 原件身分不符")
+    if expected_device == D648_POSTBOOT_DEVICE:
+        require(before["size"] == D648_POSTBOOT_CURRENT_SIZE
+                and before["mtime_ns"] == D648_POSTBOOT_CURRENT_MTIME_NS,
+                "d648 具名提交前原件屬性漂移")
+    return before
+
+
 def _d648_historical_seal(historical):
     """原件可核的 device 對限此事故。傳回當前完整 seal，後續須全欄相等。"""
     path = Path(historical["path"])
     require(path.resolve(strict=True) == path, "d648 歷史路徑漂移")
     live = activation.capture_file_identity(path)
     require(historical["device"] == D648_HISTORICAL_DEVICE
-            and live == {**historical, "device": D648_CURRENT_DEVICE}, "d648 歷史身分漂移")
+            and live == {**historical, "device": _d648_live_device(live)}, "d648 歷史身分漂移")
     return live
 
 
@@ -129,12 +176,7 @@ def _d648_authority(path, incident):
         identity = activation.capture_file_identity(source, require_private=key not in {"window_journal", "window_result"})
         require(identity["sha256"] == expected, f"d648 證據漂移：{key}")
         seals[key] = identity
-    before = (incident["attended_recovery"]["before"] if incident["status"] == "RECOVERED"
-              else activation.capture_file_identity(path))
-    dev, ino, raw, _, _ = runtime._attended_window_fields(D648_WINDOW)
-    require(activation.valid_file_identity_record(before) and before["path"] == str(path)
-            and (before["device"], before["inode"], before["sha256"]) == (dev, ino, raw),
-            "d648 current 原件身分不符")
+    before = _d648_guard_before(path, incident)
     seals["guard_before"] = before
     return {"incident_id": case.incident, "original_digest": case.original, "queue_state": str(path),
             "current_seals": seals}
@@ -240,8 +282,9 @@ def _read_state(queue):
     require(original_digest(incident) == case.original, "原事故身分或證據漂移")
     if case.terminal_window and state["status"] != "PASS":
         dev, ino, raw, _, _ = runtime._attended_window_fields(D648_WINDOW)
-        require((identity["device"], identity["inode"], identity["sha256"]) == (dev, ino, raw),
-                "已關窗口的 current 原件漂移")
+        require(dev == D648_CURRENT_DEVICE, "d648 原窗口裝置封印漂移")
+        require((identity["device"], identity["inode"], identity["sha256"])
+                == (_d648_live_device(identity), ino, raw), "已關窗口的 current 原件漂移")
     require(incident["automatic_recovery_authorized"] is False
             and incident["pre_stop_services"][PUBLISHER]["topology"] == "LOADED"
             and incident["stopped_services"] == incident["stop_targets"]
