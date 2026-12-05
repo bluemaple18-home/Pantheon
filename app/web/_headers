@@ -1,2 +1,4 @@
 /static/article-entry.js
   Cache-Control: no-cache, must-revalidate
+/static/article-hydration-entry-v1.js
+  Cache-Control: no-cache, must-revalidate

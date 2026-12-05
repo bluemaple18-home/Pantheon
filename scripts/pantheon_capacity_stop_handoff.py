@@ -682,6 +682,7 @@ def verify_old(request, manifest, commands):
         require(all(not row["pids"] for row in first.values()), "舊服務仍在運作")
         with tempfile.TemporaryDirectory(prefix="capacity-old-observe-", dir=request.transaction_root) as folder:
             boundary = _processes(manifest, Path(folder), commands)
+        require(first == _services(request, commands, terminal_old=True), "d648 舊程序在取樣中改變")
         if boundary.get("previous_boot_lineage") is not None:
             from scripts import pantheon_content_runtime_promotion as promotion
             receipt = getattr(commands, "receipt", None)
@@ -696,7 +697,6 @@ def verify_old(request, manifest, commands):
             promotion._pg_finish(request, receipt, durable, evidence_readback=True)
             require(activation.load_action_receipt(promotion._pg_receipt_path(request))["events"][-1]["outcome"]
                     == "READBACK", "d648 當代見證讀回終態不符")
-        require(first == _services(request, commands, terminal_old=True), "d648 舊程序在取樣中改變")
         return boot
     require(str(request.old_manifest_path) == incident["manifest_file"]["path"]
             and all(guard._same_file_identity(row) for row in incident["plists"].values()),

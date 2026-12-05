@@ -8,9 +8,10 @@ import {
   getTopicForLabel,
   getTopicRecord,
   listArticleRecords,
+  listTopicRecords,
   listArticlesForTopic,
   listPublicTagLabelsForArticle,
-} from "./article-registry.js?v=agy-i18n-0-3-1531";
+} from "./article-registry.js?v=agy-i18n-0-3-1542";
 import {
   ARTICLE_LOCALE_CONFIG,
   ARTICLE_UI_MESSAGES,
@@ -19,7 +20,7 @@ import {
   getArticleLocaleRecord,
   localizedArticlePath,
   parseArticleLocalePath,
-} from "./article-locales.js?v=agy-i18n-0-3-1531";
+} from "./article-locales.js?v=agy-i18n-0-3-1542";
 import { SECOND_BATCH_ARTICLE_BODY_LIBRARY } from "./article-bodies-second-batch.js?v=article-content-20260714-1";
 import { NEXT_30_ARTICLE_BODY_LIBRARY } from "./article-bodies-next-30.js?v=article-content-20260714-1";
 import { SCALE_44_ARTICLE_BODY_LIBRARY } from "./article-bodies-scale-44.js?v=article-content-20260714-2";
@@ -3033,6 +3034,53 @@ const ARTICLE_BODY_LIBRARY = {
 };
 
 export function buildArticleContent(pathname, origin, defaults = {}) {
+  const view = resolveArticleView(pathname, origin, defaults);
+  if (view.content) return view.content;
+  const { metadata, route, article, section, intent, productTheme, managedArticle, localeRecord } = view;
+  return {
+    ...metadata,
+    answer: localeRecord?.answer || article?.answer || buildAnswer(route),
+    bodySections: localeRecord?.bodySections || buildBodySections(route, article, section, intent, productTheme, managedArticle),
+    faq: localeRecord?.faq?.length ? localeRecord.faq : buildArticleFaq(route, article, productTheme),
+  };
+}
+
+// 僅供單次生成程序使用；正文仍由原 builder 計算一次。
+export function buildArticleHydrationMetadataIndex(origin, defaults = {}) {
+  const records = listArticleRecords();
+  const byPath = new Map(records.map((article) => [getArticlePath(article), article]));
+  const siblings = new Map();
+  const topics = new Map();
+  for (const topic of listTopicRecords()) {
+    for (const label of [topic.label, ...topic.aliases]) {
+      if (!topics.has(label)) topics.set(label, topic);
+    }
+  }
+  const context = {
+    records, byPath, siblings,
+    topicForLabel: (label) => topics.get(String(label || "").trim()) || null,
+    terms: new Map(), topics: new Map(),
+    compare: new Intl.Collator("en", { numeric: true }).compare,
+  };
+  for (const article of records) {
+    const group = siblings.get(article.articleCategory) || [];
+    group.push(article);
+    siblings.set(article.articleCategory, group);
+    context.terms.set(article, new Set(getArticleSearchTerms(article)));
+    context.topics.set(article, new Set(getArticleTopicSlugs(article, context)));
+  }
+  for (const group of siblings.values()) group.sort((a, b) => context.compare(String(a.serial || ""), String(b.serial || "")));
+  return Object.fromEntries(records.map((article) => {
+    const pathname = getArticlePath(article);
+    const { metadata } = resolveArticleView(pathname, origin, defaults, context);
+    if (!metadata || metadata.contentType !== "Article" || metadata.canonicalPath !== pathname) {
+      throw new Error(`Invalid article metadata: ${pathname}`);
+    }
+    return [pathname, metadata];
+  }));
+}
+
+function resolveArticleView(pathname, origin, defaults = {}, context = null) {
   const localeRoute = parseArticleLocalePath(pathname);
   const locale = localeRoute.locale;
   const localeConfig = ARTICLE_LOCALE_CONFIG[locale] || ARTICLE_LOCALE_CONFIG[DEFAULT_ARTICLE_LOCALE];
@@ -3040,28 +3088,28 @@ export function buildArticleContent(pathname, origin, defaults = {}) {
   const route = parseArticleRoute(localeRoute.pathname);
   const topic = route.topic ? getTopicRecord(route.topic) : null;
   if (route.topic) {
-    if (locale !== DEFAULT_ARTICLE_LOCALE) return { redirectTo: `/topics/${route.topic}` };
-    if (!topic) return { redirectTo: "/articles" };
-    return buildTopicContent(route, topic, origin, defaults);
+    if (locale !== DEFAULT_ARTICLE_LOCALE) return { content: { redirectTo: `/topics/${route.topic}` } };
+    if (!topic) return { content: { redirectTo: "/articles" } };
+    return { content: buildTopicContent(route, topic, origin, defaults) };
   }
   const isLatestHub = !route.product && !route.slug && !route.intent;
   if (locale !== DEFAULT_ARTICLE_LOCALE && !route.slug) {
-    return {
+    return { content: {
       redirectTo: route.product ? `/articles/${route.product}` : "/articles",
-    };
+    } };
   }
   const intent = route.intent ? getLifeIntentRecord(route.intent) : null;
-  const article = route.product && route.slug ? getArticleRecord(route.product, route.slug) : null;
+  const article = route.product && route.slug ? (context ? context.byPath.get(pathname) : getArticleRecord(route.product, route.slug)) : null;
   const section = article ? getArticleSectionRecord(article.section) : getArticleSectionRecord(route.product);
   if (route.slug && !article) {
-    return {
+    return { content: {
       redirectTo: section?.product ? `/articles/${section.product}` : "/articles",
-    };
+    } };
   }
   if (route.slug && article && route.slug !== article.urlSlug) {
-    return {
+    return { content: {
       redirectTo: getArticlePath(article),
-    };
+    } };
   }
   const productThemeRecord = getProductThemeRecord(article?.product || route.product || section?.product);
   const sourcePath = route.intent
@@ -3085,9 +3133,9 @@ export function buildArticleContent(pathname, origin, defaults = {}) {
       && localeRecord.bodySections?.length
     );
   if (!hasValidLocaleRecord) {
-    return {
+    return { content: {
       redirectTo: section?.product ? `/articles/${section.product}` : "/articles",
-    };
+    } };
   }
   const canonicalPath = localizedArticlePath(sourcePath, locale);
   const localizedTitle = localeRecord?.title || article?.title || route.title;
@@ -3146,7 +3194,7 @@ export function buildArticleContent(pathname, origin, defaults = {}) {
   const localeDisplayTags = localeRecord?.tags?.length
     ? uniqueList(localeRecord.tags).slice(0, 8)
     : buildDisplayTags(article, managedArticle, productTheme);
-  return {
+  const metadata = {
     title: displayTitle,
     contentType: route.slug ? "Article" : "CollectionPage",
     pageTitle,
@@ -3190,22 +3238,20 @@ export function buildArticleContent(pathname, origin, defaults = {}) {
     tags: localeRecord?.tags?.length ? uniqueList(localeRecord.tags) : managedArticle.tags,
     displayTags: localeDisplayTags,
     displayTagLinks: localeDisplayTags.map((label) => {
-      const topicRecord = getTopicForLabel(label);
+      const topicRecord = context ? context.topicForLabel(label) : getTopicForLabel(label);
       return {
         label,
         href: topicRecord ? topicRecord.href : "",
       };
     }),
-    answer: localeRecord?.answer || article?.answer || buildAnswer(route),
-    bodySections: localeRecord?.bodySections || buildBodySections(route, article, section, intent, productTheme, managedArticle),
-    faq: localeRecord?.faq?.length ? localeRecord.faq : buildArticleFaq(route, article, productTheme),
-    navigationLinks: buildArticleNavigationLinks(article),
-    relatedLinks: buildRelatedLinks(article, managedArticle, productTheme, route),
+    navigationLinks: buildArticleNavigationLinks(article, context),
+    relatedLinks: buildRelatedLinks(article, managedArticle, productTheme, route, context),
     hubVisibleLinks: buildHubVisibleLinks(route, null),
     cta: buildArticleCta(article, productTheme, route),
     localeSourcePath: localeRecord?.sourcePath || sourcePath,
     localeSourceSha256: localeRecord?.sourceSha256 || "",
   };
+  return { metadata, route, article, section, intent, productTheme, managedArticle, localeRecord };
 }
 
 function buildDisplayTags(article, managedArticle, productTheme) {
@@ -4118,12 +4164,12 @@ function buildEntryAnswer(article, productTheme) {
   return `先把問題寫成一句具體描述，再看${productTheme.label}文章能不能幫你分清定義、限制和下一步要確認的條件。`;
 }
 
-function buildRelatedLinks(article, managedArticle, productTheme, route = {}) {
+function buildRelatedLinks(article, managedArticle, productTheme, route = {}, context = null) {
   if (!article && route.product) {
     return getRelatedArticleLinks(route.product).slice(0, 8);
   }
   if (!article) return [];
-  return buildArticleRecommendationLinks(article);
+  return buildArticleRecommendationLinks(article, context);
 }
 
 function buildHubVisibleLinks(route = {}, topic = null) {
@@ -4194,9 +4240,9 @@ function getRelatedArticleLinks(product) {
   }));
 }
 
-function buildArticleNavigationLinks(article) {
+function buildArticleNavigationLinks(article, context = null) {
   if (!article) return [];
-  const siblings = listArticleRecords()
+  const siblings = context ? context.siblings.get(article.articleCategory) || [] : listArticleRecords()
     .filter((item) => item.articleCategory === article.articleCategory)
     .sort(compareArticleSerial);
   const index = siblings.findIndex((item) => item.serial === article.serial);
@@ -4211,8 +4257,8 @@ function buildArticleNavigationLinks(article) {
   ].filter(Boolean);
 }
 
-function buildArticleRecommendationLinks(article) {
-  const candidates = getRecommendedArticleCandidates(article);
+function buildArticleRecommendationLinks(article, context = null) {
+  const candidates = getRecommendedArticleCandidates(article, context);
   const currentCategory = article.articleCategory || article.product;
   const sameCategoryRecommendations = candidates
     .filter(({ article: candidate }) => (candidate.articleCategory || candidate.product) === currentCategory)
@@ -4239,25 +4285,27 @@ function getRecommendedArticleLinks(article) {
   return buildArticleRecommendationLinks(article);
 }
 
-function getRecommendedArticleCandidates(article) {
+function getRecommendedArticleCandidates(article, context = null) {
   if (!article) return [];
   const currentPath = getArticlePath(article);
-  return listArticleRecords()
+  return (context?.records || listArticleRecords())
     .filter((candidate) => getArticlePath(candidate) !== currentPath)
     .map((candidate) => ({
       article: candidate,
-      score: scoreRelatedArticle(article, candidate),
+      score: scoreRelatedArticle(article, candidate, context),
     }))
     .filter((item) => item.score > 0)
-    .sort((a, b) => b.score - a.score || compareArticleSerial(a.article, b.article));
+    .sort((a, b) => b.score - a.score || (context
+      ? context.compare(String(a.article.serial || ""), String(b.article.serial || ""))
+      : compareArticleSerial(a.article, b.article)));
 }
 
-function scoreRelatedArticle(article, candidate) {
-  const sourceTopics = new Set(getArticleTopicSlugs(article));
-  const candidateTopics = new Set(getArticleTopicSlugs(candidate));
+function scoreRelatedArticle(article, candidate, context = null) {
+  const sourceTopics = context ? context.topics.get(article) : new Set(getArticleTopicSlugs(article));
+  const candidateTopics = context ? context.topics.get(candidate) : new Set(getArticleTopicSlugs(candidate));
   const sharedTopicCount = [...sourceTopics].filter((topic) => candidateTopics.has(topic)).length;
-  const sourceTerms = new Set(getArticleSearchTerms(article));
-  const candidateTerms = new Set(getArticleSearchTerms(candidate));
+  const sourceTerms = context ? context.terms.get(article) : new Set(getArticleSearchTerms(article));
+  const candidateTerms = context ? context.terms.get(candidate) : new Set(getArticleSearchTerms(candidate));
   const sharedTermCount = [...sourceTerms].filter((term) => candidateTerms.has(term)).length;
   let score = 0;
   score += sharedTopicCount * 8;
@@ -4269,9 +4317,9 @@ function scoreRelatedArticle(article, candidate) {
   return score;
 }
 
-function getArticleTopicSlugs(article) {
+function getArticleTopicSlugs(article, context = null) {
   return getArticleSearchTerms(article)
-    .map((term) => getTopicForLabel(term)?.slug)
+    .map((term) => (context ? context.topicForLabel(term) : getTopicForLabel(term))?.slug)
     .filter(Boolean);
 }
 

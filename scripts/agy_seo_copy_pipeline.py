@@ -6563,6 +6563,12 @@ def _bump_article_cache_queries(
         replacements[article_entry] = [(r'article\.js\?v=[^"\']+', f"article.js?v={token}")]
     else:
         replacements[article_shell] = [(r'static/article\.js\?v=[^"\']+', f"static/article.js?v={token}")]
+    hydration_entry = web / "static/article-hydration-entry-v1.js"
+    if hydration_entry.is_file():
+        hydration_reference = r'export \{ articleHydrationV1 \} from "\./article\.js\?v=[^"\r\n]+";\n?'
+        if re.fullmatch(hydration_reference, hydration_entry.read_text(encoding="utf-8")) is None:
+            raise ValueError("article hydration entry has an invalid module reference")
+        replacements[hydration_entry] = [(r'article\.js\?v=[^"]+', f"article.js?v={token}")]
     changed: list[Path] = []
     for path, rules in replacements.items():
         if not path.exists():

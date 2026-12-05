@@ -2,6 +2,15 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1542] - 2026-12-05
+
+- Release tag：`v0.3.1542`
+- 公開文章總數：1128
+- 發布範圍：原排空在同一EX與原deadline內等待晚到父程序自然退出，逐label bootout前重驗idle，不終止active；保留逐一disable／bootout與原補償。完整容量查證排在最後程序驗回之前，之後再核同一權威；d648兩端服務快照一致後才提交永久成功見證。原FS／Guard／birth reader／lease／四線政策不變。
+- 文章整合：中文單篇封裝同版正文payload、精簡metadata與loader，新入口以ESM相容能力保護SSR；缺資料、入口404、舊article／舊loader拒絕執行時保留正文與FAQ；舊HTML與英文沿原fallback。原生成器與版本化入口同步，不新增發布流程。
+- 驗證：原d648與文章整合111項通過後，新增race與提交順序11項、原process／preservation38項，以及文章25項有效案例分批通過；最初fixture／token期望失敗原件保留，不重置計數。原生同一EX兩次晚到父程序自然退出75，最終helper驗回5.62秒。原CLI兩輪1149頁53.07／53.61秒，1128頁payload，HTML雜湊相同，新增12118648 bytes、swap增量0；本地真Chrome驗同版／尾斜線／重載／缺資料與兩混版保住正文、五FAQ，舊頁與英文完整hydration通過。原A/B新整合候選驗回、完整材料與回退、正式Root／CDN／新自然發文及下一週期仍須完成，未宣稱上線。
+- 證據：`.work/publisher-retired-actor-implementation-20261202/astra-cc-prework-review-20261203/bounded-native-diagnostic/local-initialization/release-materials-1537/EX-ARTICLE-MAINLINE-INTEGRATION.md`、`ex-admission-research/`、`INTEGRATED-PRERENDER-r1.json`、`INTEGRATED-PRERENDER-r2.json`、`NATIVE-EX-WAIT-FINAL.json`、`ARTICLE-INTEGRATED-BROWSER.json`、`ARTICLE-LEGACY-ENGLISH-COMPLETE.json`。
+
 ## [0.3.1541] - 2026-12-05
 
 - Release tag：`v0.3.1541`

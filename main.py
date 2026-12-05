@@ -7,6 +7,7 @@ from fastapi.staticfiles import StaticFiles
 import html
 import json
 import re
+from functools import lru_cache
 from pathlib import Path
 
 
@@ -276,10 +277,70 @@ def replace_meta_content(markup: str, attr_name: str, attr_value: str, content_v
     return re.sub(pattern, rf"\g<1>{escaped}\3", markup, count=1)
 
 
+@lru_cache(maxsize=1)
+def _article_hydration_metadata_index(repo_root: Path) -> dict:
+    """每個固定來源的生成程序只取一次視圖資料，不重算正文。"""
+    from scripts import agy_seo_copy_pipeline as pipeline
+
+    policy = pipeline.load_article_publication_policy(repo_root / "app/core/article_publication_policy_v2.json")
+    module_url = (repo_root / "app/web/static/article-meta.js").as_uri()
+    script = (
+        f"import {{ buildArticleHydrationMetadataIndex }} from {json.dumps(module_url)};\n"
+        "console.log(JSON.stringify(buildArticleHydrationMetadataIndex("
+        f"{json.dumps(SITE_ORIGIN)}, {json.dumps({'author': policy['identity']['author_name']})})));"
+    )
+    result = pipeline._run_registry_node_script(repo_root, script)
+    index = json.loads(result.stdout)
+    if not isinstance(index, dict):
+        raise ValueError("article hydration metadata index must be an object")
+    return index
+
+
+def _article_hydration_payload(meta: dict) -> str:
+    """只封裝中文 canonical 單篇已算好的正文；其他頁保留原入口。"""
+    path = meta.get("path", "")
+    if (meta.get("content_type") != "Article"
+            or not isinstance(path, str)
+            or re.fullmatch(r"/articles/[^/]+/[^/]+", path) is None
+            or path.startswith("/articles/intents/")
+            or meta.get("canonical") != f"{SITE_ORIGIN}{path}"
+            or not meta.get("bodySections")):
+        return ""
+    metadata = _article_hydration_metadata_index(WEB_DIR.parent.parent.resolve()).get(path)
+    required_view_fields = {
+        "title", "pageTitle", "description", "locale", "htmlLang", "inLanguage", "ogLocale",
+        "uiMessages", "canonicalPath", "sourcePath", "canonicalUrl", "contentType", "product",
+        "productLabel", "productHref", "productSchemaHref", "articlesHubPath", "languageLinks",
+        "section", "productCrumb", "productCrumbLabel", "slug", "serial", "author", "updated",
+        "published", "sectionDescription", "productTheme", "productThemeLabel", "productThemeGlyph",
+        "productThemeDescription", "intent", "keywords", "tags", "displayTags", "displayTagLinks",
+        "navigationLinks", "relatedLinks", "hubVisibleLinks", "cta", "localeSourcePath", "localeSourceSha256",
+    }
+    if (not isinstance(metadata, dict) or metadata.get("canonicalPath") != path
+            or not required_view_fields.issubset(metadata)
+            or metadata.get("sourcePath") != path or metadata.get("locale") != "zh-Hant"
+            or metadata.get("contentType") != "Article"):
+        raise ValueError(f"missing or mismatched article hydration metadata: {path}")
+    content = {**metadata, **{key: meta[key] for key in ("answer", "bodySections", "faq")}}
+    for key in ("published", "updated"):
+        value = meta.get(key)
+        if isinstance(value, str) and value.strip():
+            content[key] = value
+    return json_script({"version": 1, "path": path, "content": content}).replace("<", "\\u003c")
+
+
 def render_article_shell_from_meta(meta: dict[str, str]) -> HTMLResponse:
     markup = (WEB_DIR / "article.html").read_text(encoding="utf-8")
     # Raw shell supports file:// preview; HTTP responses keep site-root asset URLs.
     markup = markup.replace('href="static/', 'href="/static/').replace('src="static/', 'src="/static/')
+    payload = _article_hydration_payload(meta)
+    if payload:
+        entry = '<script type="module" src="/static/article-entry.js"></script>'
+        if markup.count(entry) != 1:
+            raise ValueError("article hydration requires one stable article entry")
+        markup = markup.replace(
+            entry, '<script type="module" src="/static/article-hydration-entry-v1.js"></script>', 1,
+        )
     page_title = html.escape(meta["page_title"], quote=False)
     description = meta["description"]
     canonical = html.escape(meta["canonical"], quote=True)
@@ -338,6 +399,8 @@ def render_article_shell_from_meta(meta: dict[str, str]) -> HTMLResponse:
         pattern = rf'<section class="article-hub-visible-links ui-panel" aria-label="[^"]+" {data_hook} hidden></section>'
         markup = re.sub(pattern, visible_links_markup, markup, count=1)
     markup = markup.replace("</article>", f"{build_prerender_internal_links(meta.get('internal_links', []))}</article>", 1)
+    if payload:
+        markup = markup.replace("</head>", f'<script type="application/json" id="article-hydration">{payload}</script></head>', 1)
     return HTMLResponse(markup)
 
 

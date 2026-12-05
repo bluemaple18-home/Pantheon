@@ -302,3 +302,39 @@ def test_full_finalize_and_runtime_read_durable_epoch_witness(lineage_case, term
         h.runtime._assert_capacity_stop_not_pending()
         saved = t.path.read_bytes()
         assert h.finalize(*args) and t.path.read_bytes() == saved
+
+
+@pytest.mark.parametrize("changed", [False, True])
+def test_verify_old_service_readback_precedes_durable_success(lineage_case, monkeypatch, changed):
+    c = lineage_case
+    witness = call(c)
+    boundary = completed_boundary(c, copy.deepcopy(witness))
+    incident = {**c.incident, "resume_action_receipt": {**c.resume, "device": h.D648_HISTORICAL_DEVICE}}
+    monkeypatch.setattr(h, "_read_state", lambda queue: (c.guard, c.identity, {}, incident))
+    monkeypatch.setattr(h, "_processes", lambda *args: copy.deepcopy(boundary))
+    tx = c.root / "q-readback"; tx.mkdir(mode=0o700)
+    agents = c.root / "agents-readback"; agents.mkdir(mode=0o700)
+    hashes = {}
+    for label in h.runtime.SERVICE_LABELS:
+        path = agents / (label + ".plist"); path.write_bytes(b"fixture plist")
+        hashes[label] = h.guard._file_sha256(path)
+    monkeypatch.setattr(h, "D648_INSTALLED", h.digest(hashes))
+    count = []
+    def services(*args, **kwargs):
+        count.append(1)
+        return {label: {"pids": [], "runs": [2 if changed and len(count) > 1 else 1]}
+                for label in h.runtime.SERVICE_LABELS}
+    monkeypatch.setattr(h, "_services", services)
+    request = SimpleNamespace(transaction_root=tx, launch_agents_dir=agents)
+    receipt = {"status": "QUIESCING", "events": []}; p._pg_save(request, receipt)
+    c.commands.receipt = receipt
+    manifest = {"queue_root": str(c.root), "manifest_digest": h.D648_OLD_MANIFEST,
+                "attended_capacity_window": h.D648_WINDOW}
+    if changed:
+        with pytest.raises(h.Preserve, match="程序在取樣中改變"):
+            h.verify_old(request, manifest, c.commands)
+        assert a.load_action_receipt(p._pg_receipt_path(request))["events"] == []
+    else:
+        assert h.verify_old(request, manifest, c.commands) == 1000
+        events = a.load_action_receipt(p._pg_receipt_path(request))["events"]
+        assert len(events) == 1 and events[0]["outcome"] == "READBACK"

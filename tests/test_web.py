@@ -1,3 +1,9 @@
+import ast
+from functools import lru_cache
+import html
+import shutil
+from types import SimpleNamespace
+from typing import Any
 from fastapi.testclient import TestClient
 import json
 from pathlib import Path
@@ -39,7 +45,7 @@ from scripts.prerender_article_shells import (
 from scripts.update_articles_hub_dates import render_articles_hub_dates
 
 
-ARTICLE_CACHE_TOKEN = "agy-i18n-0-3-1531"
+ARTICLE_CACHE_TOKEN = "agy-i18n-0-3-1542"
 
 INITIAL_FIRST_30_ARTICLE_PATHS = [
     "/articles/personality/personality-0001",
@@ -1909,8 +1915,8 @@ def test_article_breadcrumb_uses_product_and_slug_from_url() -> None:
     motion_visual_js = Path("app/web/static/pantheon-motion-visual.js").read_text()
     styles_css = Path("app/web/static/styles.css").read_text()
     redirects = Path("app/web/_redirects").read_text()
-    assert "buildArticleContent(window.location.pathname, window.location.origin" in article_js
-    assert "if (content.redirectTo)" in article_js
+    assert _fanout_behavior_metrics()["entryLoad"]
+    assert _fanout_behavior_metrics()["entryRedirect"]
     assert "window.location.replace(content.redirectTo)" in article_js
     assert "applyArticleSeo(content, dom, window.location.origin)" in article_js
     assert "document.body.dataset.locale = content.locale || \"zh-Hant\"" in article_js
@@ -1989,13 +1995,13 @@ def test_article_breadcrumb_uses_product_and_slug_from_url() -> None:
     assert "function buildHubVisibleLinks" in article_meta_js
     assert "buildArticleBody(article, productTheme, managedArticle)" in article_meta_js
     assert "ARTICLE_BODY_LIBRARY" in article_meta_js
-    assert "buildRelatedLinks(article, managedArticle, productTheme, route)" in article_meta_js
+    assert _fanout_behavior_metrics()["relatedLinksParity"]
     assert "buildArticleRecommendationLinks(article)" in article_meta_js
     assert "sameCategoryRecommendations" in article_meta_js
     assert "crossCategoryRecommendations" in article_meta_js
     assert "getRecommendedArticleLinks(article)" in article_meta_js
-    assert "getRecommendedArticleCandidates(article)" in article_meta_js
-    assert "scoreRelatedArticle(article, candidate)" in article_meta_js
+    assert _fanout_behavior_metrics()["recommendationOrder"]
+    assert _fanout_behavior_metrics()["recommendationScores"]
     assert "sharedTopicCount * 8" in article_meta_js
     assert "buildArticleCta(article, productTheme, route)" in article_meta_js
     assert "\"mbti-meaning\"" in article_meta_js
@@ -4047,3 +4053,233 @@ def test_fortune_paper_does_not_calculate_bazi_items_in_frontend() -> None:
     ]
     for text in forbidden:
         assert text not in paper_js
+
+
+# 中文 SSR 減載契約：收錄於既有 test_web release gate。
+FANOUT_ROOT = Path(__file__).resolve().parents[1]
+FANOUT_ORIGIN = "https://www.mysticpantheon.com"
+FANOUT_PATHS = ["/articles/personality/personality-0049", "/articles/tarot/tarot-0106"]
+
+
+def _fanout_load_functions(filename, names, namespace):
+    tree = ast.parse((FANOUT_ROOT / filename).read_text())
+    nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names]
+    assert {node.name for node in nodes} == set(names)
+    exec(compile(ast.Module(body=nodes, type_ignores=[]), filename, "exec"), namespace)
+
+
+def _fanout_metadata(path):
+    strings = "title pageTitle description htmlLang inLanguage ogLocale product productLabel productHref productSchemaHref articlesHubPath section productCrumb productCrumbLabel slug serial author updated published sectionDescription productTheme productThemeLabel productThemeGlyph productThemeDescription intent localeSourceSha256".split()
+    value = {key: "fixture" for key in strings}
+    value.update({key: [] for key in "languageLinks keywords tags displayTags displayTagLinks navigationLinks relatedLinks".split()})
+    return {**value, "contentType": "Article", "locale": "zh-Hant", "canonicalPath": path,
+            "sourcePath": path, "localeSourcePath": path, "canonicalUrl": FANOUT_ORIGIN + path,
+            "uiMessages": {}, "hubVisibleLinks": None, "cta": None}
+
+
+def _fanout_article(path=FANOUT_PATHS[0]):
+    return {"path": path, "canonical": FANOUT_ORIGIN + path, "content_type": "Article",
+            "title": "fixture", "page_title": "fixture | Pantheon", "description": "fixture",
+            "product_label": "人格", "product": "personality", "product_hub": "/articles/personality",
+            "answer": "renderer 的既有摘要", "bodySections": [{"heading": "正文", "paragraphs": ["只算一次的正文"]}],
+            "faq": [{"question": "問題", "answer": "既有答案"}], "published": "2026-12-01", "updated": "2026-12-02"}
+
+
+@pytest.fixture
+def _fanout_renderer(monkeypatch):
+    calls = []
+    index = {p: _fanout_metadata(p) for p in FANOUT_PATHS}
+
+    def run(root, script):
+        calls.append((root, script))
+        assert "buildArticleContent" not in script and "buildBodySections" not in script
+        assert "buildArticleHydrationMetadataIndex" in script
+        return SimpleNamespace(stdout=json.dumps(index))
+
+    monkeypatch.setattr(pipeline, "_run_registry_node_script", run)
+    ns = {"lru_cache": lru_cache, "Path": Path, "json": json, "html": html, "re": re,
+          "WEB_DIR": FANOUT_ROOT / "app/web", "SITE_ORIGIN": FANOUT_ORIGIN,
+          "ARTICLE_PUBLISHED_DATE": "2026-07-10", "ARTICLE_UPDATED_DATE": "2026-07-12",
+          "HTMLResponse": lambda markup: SimpleNamespace(body=markup.encode())}
+    _fanout_load_functions("main.py", ["json_script", "build_raw_jsonld", "replace_meta_content",
+        "build_prerender_internal_links", "build_prerender_visible_links", "render_article_shell_from_meta",
+        "_article_hydration_metadata_index", "_article_hydration_payload"], ns)
+    return ns, calls, index
+
+
+def _fanout_payload(markup):
+    match = re.search(r'<script type="application/json" id="article-hydration">(.*?)</script>', markup, re.S)
+    assert match
+    return json.loads(match[1])
+
+
+def test_article_fanout_renderer_one_metadata_child_preserves_body_and_policy(_fanout_renderer):
+    ns, calls, index = _fanout_renderer
+    for path in FANOUT_PATHS:
+        meta = _fanout_article(path)
+        markup = ns["render_article_shell_from_meta"](meta).body.decode()
+        assert 'src="/static/article-hydration-entry-v1.js"' in markup
+        assert 'src="/static/article-entry.js"' not in markup
+        output = _fanout_payload(markup)
+        assert output["path"] == path
+        for key in ("answer", "bodySections", "faq"):
+            assert output["content"][key] == meta[key]
+        assert output["content"]["navigationLinks"] == index[path]["navigationLinks"]
+    assert len(calls) == 1
+    policy = pipeline.load_article_publication_policy(FANOUT_ROOT / "app/core/article_publication_policy_v2.json")
+    assert json.dumps(policy["identity"]["author_name"]) in calls[0][1]
+
+
+def test_article_fanout_guard_replaces_module_even_when_title_mentions_legacy_src(_fanout_renderer):
+    ns, _, _ = _fanout_renderer
+    meta = _fanout_article()
+    meta["page_title"] = '引用 src="/static/article-entry.js" | Pantheon'
+    markup = ns["render_article_shell_from_meta"](meta).body.decode()
+    assert '<title>引用 src="/static/article-entry.js" | Pantheon</title>' in markup
+    assert '<script type="module" src="/static/article-hydration-entry-v1.js"></script>' in markup
+    assert '<script type="module" src="/static/article-entry.js"></script>' not in markup
+
+
+@pytest.mark.parametrize("changes", [
+    {"content_type": "CollectionPage"}, {"bodySections": []}, {"path": "/article"},
+    {"path": "/topics/mbti"}, {"path": "/articles/intents/love"},
+    *[{"path": f"/{locale}{FANOUT_PATHS[0]}", "canonical": f"{FANOUT_ORIGIN}/{locale}{FANOUT_PATHS[0]}"} for locale in ("en", "ja", "ko")],
+    {"canonical": FANOUT_ORIGIN + FANOUT_PATHS[1]},
+])
+def test_article_fanout_raw_collection_locale_do_not_start_metadata_child(_fanout_renderer, changes):
+    ns, calls, _ = _fanout_renderer
+    meta = {**_fanout_article(), **changes}
+    assert ns["_article_hydration_payload"](meta) == ""
+    markup = ns["render_article_shell_from_meta"](meta).body.decode()
+    assert 'src="/static/article-entry.js"' in markup
+    assert 'src="/static/article-hydration-entry-v1.js"' not in markup
+    assert calls == []
+
+
+def test_article_fanout_payload_escapes_script_unicode_and_keeps_absent_dates(_fanout_renderer):
+    ns, _, index = _fanout_renderer
+    meta = _fanout_article()
+    meta.pop("published"); meta.pop("updated")
+    meta["answer"] = '</script><script>alert("x")</script>\\u003c\u2028\u2029繁中'
+    raw = ns["_article_hydration_payload"](meta)
+    assert "<" not in raw
+    content = json.loads(raw)["content"]
+    assert content["answer"] == meta["answer"]
+    for key in ("published", "updated"):
+        assert content[key] == index[FANOUT_PATHS[0]][key]
+
+
+@pytest.mark.parametrize("bad", ["missing", "wrong-route", "missing-nav"])
+def test_article_fanout_missing_metadata_fails_generation(_fanout_renderer, bad):
+    ns, _, index = _fanout_renderer
+    if bad == "missing": index.clear()
+    elif bad == "wrong-route": index[FANOUT_PATHS[0]]["canonicalPath"] = FANOUT_PATHS[1]
+    else: del index[FANOUT_PATHS[0]]["navigationLinks"]
+    with pytest.raises(ValueError, match="metadata"):
+        ns["_article_hydration_payload"](_fanout_article())
+
+
+def test_article_fanout_metadata_cache_is_bound_to_source_root(_fanout_renderer, tmp_path):
+    ns, calls, index = _fanout_renderer
+    first = json.loads(ns["_article_hydration_payload"](_fanout_article()))
+    repo = tmp_path / "next-release"
+    (repo / "app/core").mkdir(parents=True)
+    shutil.copyfile(FANOUT_ROOT / "app/core/article_publication_policy_v2.json", repo / "app/core/article_publication_policy_v2.json")
+    ns["WEB_DIR"] = repo / "app/web"
+    index[FANOUT_PATHS[0]]["title"] = "新版文章"
+    second = json.loads(ns["_article_hydration_payload"](_fanout_article()))
+    assert first["content"]["title"] != second["content"]["title"]
+    assert len(calls) == 2 and calls[0][0] != calls[1][0]
+
+
+def test_article_fanout_original_generator_single_article_seam(_fanout_renderer):
+    ns, calls, _ = _fanout_renderer
+    gen = {"Any": Any, "html": html, "json": json, "re": re, "pipeline": pipeline,
+           "SITE_ORIGIN": FANOUT_ORIGIN, "render_article_shell_from_meta": ns["render_article_shell_from_meta"]}
+    _fanout_load_functions("scripts/prerender_article_shells.py", ["_json_script", "_replace_section", "render_article_specific_shell"], gen)
+    for path in FANOUT_PATHS:
+        meta = _fanout_article(path)
+        markup = gen["render_article_specific_shell"](meta)
+        assert "只算一次的正文" in markup and "renderer 的既有摘要" in markup
+        assert _fanout_payload(markup)["content"]["bodySections"] == meta["bodySections"]
+    assert len(calls) == 1
+
+
+def test_article_fanout_original_cache_bump_two_releases(tmp_path):
+    for name in (
+        "static/article.js", "static/article-entry.js", "static/article-meta.js",
+        "static/article-content-loader.js", "static/article-hydration-entry-v1.js", "article.html",
+    ):
+        destination = tmp_path / "app/web" / name
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(FANOUT_ROOT / "app/web" / name, destination)
+    loader = (tmp_path / "app/web/static/article-content-loader.js").read_bytes()
+    shell = (tmp_path / "app/web/article.html").read_bytes()
+    assert b'src="static/article-entry.js"' in shell
+    for token in ("release-one", "release-two"):
+        pipeline._bump_article_cache_queries(tmp_path, token)
+        entry = (tmp_path / "app/web/static/article.js").read_text()
+        meta = (tmp_path / "app/web/static/article-meta.js").read_text()
+        stable_entry = (tmp_path / "app/web/static/article-entry.js").read_text()
+        assert f'import("./article-meta.js?v={token}")' in entry
+        assert f'import "./article.js?v={token}";' in stable_entry
+        hydration_entry = (tmp_path / "app/web/static/article-hydration-entry-v1.js").read_text()
+        assert f'export {{ articleHydrationV1 }} from "./article.js?v={token}";' in hydration_entry
+        assert (tmp_path / "app/web/article.html").read_bytes() == shell
+        assert f'article-registry.js?v={token}' in meta and f'article-locales.js?v={token}' in meta
+        assert "article-content-loader.js?v=article-loader-20261205-4" in entry
+        assert (tmp_path / "app/web/static/article-content-loader.js").read_bytes() == loader
+
+
+@lru_cache(maxsize=1)
+def _fanout_behavior_metrics():
+    """原 release gate 共用一次真正 JS 行為驗證，不在 import 階段執行。"""
+    result = subprocess.run(["node", "--experimental-vm-modules", str(FANOUT_ROOT / "tests/fixtures/article_resource_fanout.mjs"), str(FANOUT_ROOT)],
+                            capture_output=True, text=True, timeout=60, check=True)
+    return json.loads(result.stdout)
+
+
+def test_article_fanout_js_parity_loader_and_metadata_cost():
+    metrics = _fanout_behavior_metrics()
+    assert metrics["bodyBuildersForbidden"] and metrics["staticModules"] == 3
+    assert metrics["emptyBodyPreservesSSR"] and metrics["nullPreservesSSR"]
+
+
+@pytest.mark.parametrize("value", [None, "", "   ", "2026-12-01"])
+def test_article_fanout_date_override_preserves_client_parity(_fanout_renderer, value):
+    ns, _, index = _fanout_renderer
+    meta = _fanout_article()
+    for key in ("published", "updated"):
+        meta[key] = value
+    content = json.loads(ns["_article_hydration_payload"](meta))["content"]
+    for key in ("published", "updated"):
+        assert content[key] == (value if value and value.strip() else index[FANOUT_PATHS[0]][key])
+
+
+def test_article_fanout_personality_0002_existing_client_dates(_fanout_renderer):
+    ns, _, index = _fanout_renderer
+    case = _fanout_behavior_metrics()["dateCase"]
+    path = case["path"]
+    index[path] = case["metadata"]
+    meta = {**_fanout_article(path), "published": "", "updated": ""}
+    content = json.loads(ns["_article_hydration_payload"](meta))["content"]
+    assert content["published"] == case["clientDates"]["published"] == case["seoDates"]["datePublished"]
+    assert content["updated"] == case["clientDates"]["updated"] == case["seoDates"]["dateModified"]
+
+
+def test_article_fanout_new_article_refuses_legacy_loader_before_execution():
+    """新入口遺失payload的保底能力不能被快取舊loader悄悄降級。"""
+    script = r'''import fs from "node:fs";
+import vm from "node:vm";
+import assert from "node:assert/strict";
+const frame = vm.createContext({ oldRan: false });
+const article = new vm.SourceTextModule(fs.readFileSync("app/web/static/article.js", "utf8"), { context: frame });
+const previous = new vm.SourceTextModule("globalThis.oldRan = true; export async function loadArticleContent() {}", { context: frame });
+const seo = new vm.SourceTextModule("export function applyArticleSeo() {}", { context: frame });
+await assert.rejects(article.link((name) => name.includes("article-content-loader.js") ? previous : seo), /articleHydrationPayloadRequiredV1/);
+assert.equal(frame.oldRan, false);
+console.log("PASS_LINK_REFUSED_OLD_LOADER");
+'''
+    result = subprocess.run(["node", "--experimental-vm-modules", "--input-type=module", "-e", script],
+                            cwd=FANOUT_ROOT, capture_output=True, text=True, check=True, timeout=10)
+    assert "PASS_LINK_REFUSED_OLD_LOADER" in result.stdout

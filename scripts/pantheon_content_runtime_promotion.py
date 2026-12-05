@@ -2796,6 +2796,23 @@ def _pg_q_idle(observed):
     return True
 
 
+def _pg_q_wait_idle(request, receipt, commands, labels, *, absent_labels=()):
+    """同一 EX 與原 deadline 內只等自然終態；不終止程序或信任 disable 封住 timer。"""
+    state = Path(receipt["quiesce"]["authority"]["files"]["shutdown_lease"]["path"]).parent
+    runtime_manifest.assert_runtime_shutdown_lease(state)
+    while True:
+        _pg_require(time.monotonic() < commands.deadline, "active parent under EX wait timeout; not stopped")
+        observed = _pg_observe(request, commands, (*labels, *absent_labels))
+        _pg_require(time.monotonic() < commands.deadline, "active parent under EX wait timeout; not stopped")
+        _pg_require(all(observed[label]["topology"] == "ABSENT" for label in absent_labels),
+                    "publisher foreign load under EX")
+        selected = {label: observed[label] for label in labels}
+        if _pg_q_idle(selected):
+            return selected
+        _pg_require(time.monotonic() < commands.deadline, "active parent under EX wait timeout; not stopped")
+        time.sleep(min(0.1, max(0, commands.deadline - time.monotonic())))
+
+
 def _pg_q_no_processes(request, receipt, commands, old):
     journal = request.transaction_root / f"quiesce.{len(receipt['events'])}.processes.json"
     event = _pg_event(request, receipt, "quiesce-process-boundary", journal=str(journal))
@@ -3137,10 +3154,11 @@ def _pg_q_stop(request, receipt, commands, label, *, phase):
     after = _pg_activation().read_disabled_service_labels(runtime_manifest.SERVICE_LABELS, runner=commands)
     _pg_finish(request, receipt, event, returncode=result.returncode, disabled_after=sorted(after))
     _pg_require(result.returncode == 0 and label in after, "quiesce disable outcome UNKNOWN")
-    latest = _pg_observe(request, commands, (label,))
     if phase == "ex":
+        latest = _pg_q_wait_idle(request, receipt, commands, (label,))
         _pg_require(_pg_q_idle(latest), "active parent before bootout; not stopped")
     else:
+        latest = _pg_observe(request, commands, (label,))
         cohort = receipt["quiesce"]["publisher_cohort"]
         _pg_require(_pg_activation()._same_launchctl_root_identity(cohort["publisher_service"], latest[label]),
                     "publisher root changed after cohort capture; preserve")
@@ -3440,18 +3458,17 @@ def quiesce_publisher_guard(request: PublisherGuardQuiesceRequest, *, runner=Non
                 _pg_require(_pg_activation().read_disabled_service_labels(labels, runner=commands)
                             == ({PUBGUARD_LABELS[0]} if supervised else set()),
                             "quiesce disabled drift under EX")
-                ex_observed = _pg_observe(request, commands, labels)
-                if supervised:
-                    _pg_require(ex_observed[PUBGUARD_LABELS[0]]["topology"] == "ABSENT",
-                                "publisher foreign load under EX")
+                if request.capacity_stop_handoff:
+                    # 保留全量即時容量查證，放在最終程序取樣之前；其後仍重核原權威。
+                    _pg_capacity_stop_match(old, stop_authority)
                 remaining = tuple(label for label in labels if not supervised or label != PUBGUARD_LABELS[0])
-                _pg_require(_pg_q_idle({label: ex_observed[label] for label in remaining}),
-                            "active parent under EX; not stopped")
+                _pg_q_wait_idle(request, receipt, commands, remaining,
+                                absent_labels=(PUBGUARD_LABELS[0],) if supervised else ())
                 _pg_q_no_processes(request, receipt, commands, old)
                 if request.capacity_stop_handoff:
                     terminal_boot = _pg_capacity_stop().verify_old(request, old, commands)
                     if terminal_boot is not None:
-                        _pg_capacity_stop_match(old, stop_authority)
+                        _pg_capacity_stop_match(old, stop_authority, require_capacity=False)
                         _pg_event(request, receipt, "d648-old-observed", boot_epoch=terminal_boot,
                                   lease=lease, authority_digest=_json_digest(stop_authority))
                 for label in remaining:
