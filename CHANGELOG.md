@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1543] - 2026-12-05
+
+- Release tag：`v0.3.1543`
+- 公開文章總數：1128
+- 發布範圍：只限原6dad已封存交易之錯誤MACL profile接續；同plan／archive保全失敗空副本與原INTENT，使用原generic metadata驗回，單一後繼與同to重入。原初始化函式、FS helper、容量上限、四線／模型／排序及文章整合保持。
+- 驗證：21項微型正式入口接續、保全中斷、錯誤權威拒絕、期限與claim後重入通過；7項原EDC初始化／保全及跨重啟回歸通過。已完成EDC以原v1542 executor獨立唯讀驗回，COMPLETE／EX、14536項及原收據hash不變。固定稿獨立覆核、正式6dad完整窗口、換版與新自然文章仍須依原閘門驗收，未宣稱上線。
+- 證據：`.work/publisher-retired-actor-implementation-20261202/astra-cc-prework-review-20261203/bounded-native-diagnostic/local-initialization/release-materials-1537/sixdad-profile-recovery-research/IMPLEMENTATION-AND-SHIP.md`、`MAINLINE-INTEGRATION.md`、`local-implementation/sixdad-profile-all-green.json`、`local-implementation/sixdad-edc-successor-regression.json`、`EDC-TERMINAL-WIP-READBACK.json`。
+
 ## [0.3.1542] - 2026-12-05
 
 - Release tag：`v0.3.1542`

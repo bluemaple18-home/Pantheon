@@ -629,6 +629,137 @@ def retired_creation_profile(binding):
     return policy
 
 
+_SIXDAD_PROFILE_RECOVERY = 'sixdad-profile-recovery-v1'
+
+
+def _retired_sixdad_profile_authority(binding, *, material_only=False):
+    """僅接6dad已封存的錯profile故障；不改原plan或把它當EDC後繼。"""
+    from scripts import pantheon_content_runtime_promotion as promotion
+    c = binding['creation_recovery']
+    fields = {'kind', 'predecessor_binding', 'predecessor_go', 'failed_receipt',
+              'failed_directory', 'failure_stack', 'retained_leaf', 'target'}
+    _require(set(c) == fields and c['kind'] == _SIXDAD_PROFILE_RECOVERY
+             and not any(k in binding for k in ('adoption', 'postboot_recovery', 'restore_root_creation')),
+             'sixdad successor schema/profile invalid')
+    stamps = {}
+    def read(descriptor):
+        _require(type(descriptor) is dict and set(descriptor) == {'path', 'sha256'},
+                 'sixdad evidence descriptor invalid')
+        path = Path(descriptor['path']); before = _retired_file_stamp(path); raw = _exact_bytes(path)
+        _require(_digest(raw) == descriptor['sha256'] and _retired_file_stamp(path) == before
+                 and stat.S_IMODE(path.stat().st_mode) == 0o600,
+                 'sixdad original evidence changed')
+        if binding['purpose'] == 'fixture':
+            _require(path.resolve(strict=True).is_relative_to(Path(binding['fixture_root'])),
+                     'sixdad fixture evidence escapes fixture')
+        stamps[str(path)] = before
+        return raw
+    previous = json.loads(read(c['predecessor_binding']))
+    old_go = json.loads(read(c['predecessor_go']))
+    _require(c['predecessor_go'] == previous['approval']
+             and previous['kind'] == binding['kind']
+             and previous['purpose'] == binding['purpose']
+             and not any(k in previous for k in ('adoption', 'creation_recovery', 'postboot_recovery'))
+             and previous.get('restore_root_creation', {}).get('kind') == 'restore-root-macl-initialization-v1',
+             'sixdad predecessor is not original profile failure')
+    retired_creation_profile(previous)
+    mutable = {'source_head', 'source_files', 'operator', 'window', 'approval',
+               'creation_recovery', 'restore_root_creation'}
+    _require({k: v for k, v in binding.items() if k not in mutable and not k.startswith('_checked_')}
+             == {k: v for k, v in previous.items() if k not in mutable}
+             and binding['source_files']['scripts/pantheon_runtime_fs_authority.py']
+             == previous['source_files']['scripts/pantheon_runtime_fs_authority.py'],
+             'sixdad original control/policy/fs drift')
+    target = {k: binding.get(k) for k in ('source_head', 'source_files', 'metadata_policy', 'restore_root_creation')}
+    _require(c['target'] == target and target['restore_root_creation'] is None,
+             'sixdad fixed generic successor mismatch')
+    go = None if material_only else json.loads(read(binding['approval']))
+    signed = [(old_go, previous)] + ([] if material_only else [(go, binding)])
+    for payload, original in signed:
+        _require(payload.get('authorization_status') == 'AUTHORIZED' and payload.get('revoked') is False
+                 and payload.get('kind') == original['kind'] and payload.get('purpose') == original['purpose']
+                 and payload.get('operations') == ['preserve-retired-actor', 'recover-retired-actor']
+                 and all(payload.get(k) == v for k, v in original.items()
+                         if k not in ('schema_version', 'kind', 'purpose', 'approval')
+                         and not k.startswith('_checked_')),
+                 'sixdad predecessor/target go mismatch')
+    if not material_only:
+        _require(go.get('creation_recovery_operations')
+                 == ['retain-failed-pending-root', 'one-sixdad-generic-successor'],
+                 'sixdad native recovery scope missing')
+    failed = json.loads(read(c['failed_receipt'])); snapshot = json.loads(read(c['failed_directory']))
+    _require(b'native initialization attributes or namespace drift' in read(c['failure_stack']),
+             'sixdad original failure stack missing')
+    plan = failed.get('plan', {})
+    _require(failed.get('kind') == RETIRED_MAINTENANCE_KIND and failed.get('status') == 'ARCHIVED'
+             and failed.get('removed_count') == 0 and failed.get('remove_intent') is None
+             and failed.get('remove_event', {}).get('outcome') != 'INTENT'
+             and failed.get('verification_cleanup') == {'removed_count': 0, 'remove_intent': None}
+             and not any(k in failed for k in ('executor_adoption', 'executor_creation_recovery',
+                                               'executor_native_initialization', 'executor_postboot_recovery'))
+             and plan.get('binding') == promotion._rp_immutable(previous)
+             and failed.get('plan_digest') == plan.get('plan_digest')
+             and promotion._json_digest({k: v for k, v in plan.items() if k not in ('peak', 'plan_digest')})
+             == failed['plan_digest'], 'sixdad original pristine plan/receipt mismatch')
+    transaction = Path(binding['transaction_root'])
+    _require(failed.get('archive') == str(transaction / 'retired-complete.tar')
+             and failed['transaction_identity']['path'] == str(transaction),
+             'sixdad original transaction/archive mismatch')
+    v = failed.get('verification', {}); pending = v.get('pending_directory', {})
+    _require(set(v) == {'directory_pins', 'links', 'regular_done', 'current', 'intent', 'pending_directory'}
+             and {k: value for k, value in v.items() if k != 'pending_directory'}
+             == {'directory_pins': '', 'links': [], 'regular_done': 0, 'current': None,
+                 'intent': {'operation': 'mkdir', 'relative': ''}}
+             and set(pending) == {'relative', 'identity', 'parent', 'leaf', 'native_initialization'},
+             'sixdad pending birth shape invalid')
+    initial = pending['native_initialization']
+    birth = {k: value for k, value in pending.items() if k != 'native_initialization'}
+    _require(initial == {'kind': 'first-fd-attrs-v1', 'birth': birth,
+                         'profile': previous['restore_root_creation'], 'state': 'INTENT'}
+             and birth['relative'] == '' and birth['leaf'] == 'retired-verify'
+             and all(birth['parent'][k] == failed['transaction_identity'][k] for k in ('device', 'inode')),
+             'sixdad original native intent drift')
+    expected_fields = {'path', 'device', 'inode', 'mode', 'uid', 'gid', 'mtime_ns',
+                       'ctime_ns', 'flags', 'names', 'xattrs_hex'}
+    _require(set(snapshot) == expected_fields and snapshot['path'] == str(transaction / 'retired-verify')
+             and snapshot['names'] == [] and snapshot['mode'] == stat.S_IFDIR | 0o700
+             and snapshot['uid'] == os.getuid() and snapshot['flags'] == 0
+             and all(snapshot[k] == birth['identity'][k] for k in ('device', 'inode', 'mode', 'ctime_ns'))
+             and type(snapshot['xattrs_hex']) is dict
+             and set(snapshot['xattrs_hex']) <= {'com.apple.provenance'}
+             and all(isinstance(value, str) and len(value) % 2 == 0
+                     and re.fullmatch('[0-9a-f]*', value) is not None
+                     for value in snapshot['xattrs_hex'].values())
+             and c['retained_leaf'] == 'retired-verify.unowned-' + c['failed_receipt']['sha256'][:20],
+             'sixdad exact empty snapshot/scope invalid')
+    if binding['purpose'] == 'production':
+        _require(binding['root'] == '/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/actors/article-sidecar-6dadfd72eead-20261124'
+                 and binding['root_identity']['inode'] == 295014599
+                 and str(transaction) == '/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/retired-preservation-6dad-bed49cd9b8684911defd716cb058c553'
+                 and c['failed_receipt']['sha256'] == 'a4319bf3b6339096c54883de1cc1a5431a56a343df4f57924249809232106f17'
+                 and failed['archive_sha256'] == '78e37a4569e87d2bf4a7595faf9b62e1d0867888c73a3e864f0475023b9cfa36'
+                 and plan['inventory_digest'] == 'd36f3cc9334b15a18b76e2a0e4164eaea266c9d41ac5b3fe9f5f042d22afa654',
+                 'sixdad successor is only the named original transaction')
+        if not material_only:
+            event = go.get('native_owner_event', {})
+            _require(go.get('origin') == 'native-owner-interaction' and event != old_go.get('native_owner_event')
+                     and all(event.get(k) for k in ('thread_id', 'event_id'))
+                     and re.fullmatch('[0-9a-f]{64}', event.get('owner_message_sha256', '')) is not None,
+                     'sixdad recovery needs distinct native Owner scope')
+    elif not material_only:
+        _require(go.get('origin') == 'fixture', 'sixdad fixture cannot authorize production')
+    # 原根進入claim或已回收後仍可驗明；由原封定capsule證明generic並未忽略MACL。
+    request = promotion._RetiredControllerRequest(transaction, Path(previous['manifest_path']),
+                                                  retired_identity_binding=previous)
+    with promotion._rp_owned_capsule(request, failed) as stream:
+        inventory = promotion._rp_capsule_inventory(stream, plan['inventory_digest'])
+    _require('com.apple.macl' not in inventory['']['metadata']['xattrs'],
+             'sixdad generic source contains MACL')
+    return {'predecessor': previous, 'predecessor_info': None, 'failed': failed,
+            'snapshot': snapshot, 'target': target, 'origin': previous,
+            'authorization_checked': not material_only}, stamps
+
+
 def retired_creation_recovery_authority(binding):
     """只接原 EDC 的兩個具名故障邊界；不授保留根刪除權或任意後繼。"""
     if binding.get('postboot_recovery') is not None:
@@ -640,6 +771,8 @@ def retired_creation_recovery_authority(binding):
         return legacy, {**stamps, **(epoch_stamps or {})}
     c=binding.get('creation_recovery')
     if c is None:return None,{}
+    if type(c) is dict and c.get('kind') == _SIXDAD_PROFILE_RECOVERY:
+        return _retired_sixdad_profile_authority(binding)
     _require(type(c) is dict and set(c)=={'kind','predecessor_binding','predecessor_go','failed_receipt',
              'failed_directory','failure_stack','retained_leaf','target'}
              and c['kind'] in ('edc-creation-recovery-v1','edc-native-initialization-recovery-v1'),

@@ -4616,6 +4616,7 @@ def _rp_metadata(path, *, _root_context=None):
 _RP_PROVENANCE = 'com.apple.provenance'
 _RP_SPECIAL_NAMES = ('.DS_Store', 'artifacts/.DS_Store', 'artifacts/fortune_council/.DS_Store', 'app/.DS_Store', 'app/web/.DS_Store')
 _RP_MACL = 'com.apple.macl'
+_RP_SIXDAD_PROFILE_RECOVERY = 'sixdad-profile-recovery-v1'
 
 
 def _rp_creation_policy(binding):
@@ -6384,7 +6385,7 @@ def _rp_remove(root, inventory, *, receipt, request, recheck):
 
 
 def _rp_creation_event(receipt, authority):
-    action=('retired-retain-failed-initialization' if authority['kind']=='edc-native-initialization-recovery-v1'
+    action=('retired-retain-failed-initialization' if authority['kind'] in ('edc-native-initialization-recovery-v1', _RP_SIXDAD_PROFILE_RECOVERY)
             else 'retired-retain-unknown-creation')
     events=[e for e in receipt.get('events',[]) if e['action']==action]
     _pg_require(len(events)<=1,'retired multiple unknown creation custody events')
@@ -6422,7 +6423,11 @@ def _rp_creation_custody(binding, receipt, request, checkpoint, *, execute=False
     from scripts.pantheon_runtime_fs_authority import TrustedSandboxDirectoryAuthority
     authority=binding['creation_recovery'];info=_info if _info is not None else binding.get('_checked_creation_info')
     if info is None:info,_=_pg_activation().retired_creation_recovery_authority(binding)
+    if execute and authority['kind'] == _RP_SIXDAD_PROFILE_RECOVERY:
+        _pg_require(info.get('authorization_checked') is True,
+                    'sixdad material-only proof cannot authorize retention')
     initializing=authority['kind']=='edc-native-initialization-recovery-v1'
+    retaining_initialization = initializing or authority['kind'] == _RP_SIXDAD_PROFILE_RECOVERY
     if initializing:
         predecessor = info['predecessor']
         if binding.get('_checked_postboot') is not None:
@@ -6430,12 +6435,12 @@ def _rp_creation_custody(binding, receipt, request, checkpoint, *, execute=False
         _rp_creation_custody(predecessor,receipt,request,checkpoint,_info=info.get('predecessor_info'))
     event=_rp_creation_event(receipt,authority);root=request.transaction_root/'retired-verify'
     retained=request.transaction_root/authority['retained_leaf']
-    if initializing and event is not None:
+    if retaining_initialization and event is not None:
         _pg_require(event.get('verification_before')==info['failed']['verification']
                     and event.get('verification_cleanup_before')==info['failed'].get('verification_cleanup'),
                     'retired initialization retained verification evidence drift')
     def retain_verification():
-        if not initializing or not execute or event.get('verification_retained') is True:return
+        if not retaining_initialization or not execute or event.get('verification_retained') is True:return
         _pg_require(event['outcome']=='READBACK' and receipt.get('verification')==event['verification_before']
                     and receipt.get('verification_cleanup')==event['verification_cleanup_before'],
                     'retired initialization verification not original failed state')
@@ -6470,11 +6475,11 @@ def _rp_creation_custody(binding, receipt, request, checkpoint, *, execute=False
                 return observed
             if event is None:
                 facts={}
-                if initializing:
+                if retaining_initialization:
                     facts={'verification_before':json.loads(json.dumps(receipt['verification'])),
                            'verification_cleanup_before':receipt.get('verification_cleanup')}
                 event=_pg_event(request,receipt,
-                    'retired-retain-failed-initialization' if initializing else 'retired-retain-unknown-creation',
+                    'retired-retain-failed-initialization' if retaining_initialization else 'retired-retain-unknown-creation',
                     authority_digest=_json_digest(authority),snapshot_before=observed,retained_leaf=retained.name,**facts)
             check_parent()
             _rp_creation_snapshot(request.transaction_root/leaf,parent.fd,leaf,fd,expected,renamed=renamed,**epoch)
@@ -6488,6 +6493,33 @@ def _rp_creation_custody(binding, receipt, request, checkpoint, *, execute=False
             retain_verification()
             checkpoint();return observed
         finally:os.close(fd)
+
+
+def _rp_sixdad_profile_executor(binding, receipt, plan, claim, *, _info=None):
+    """原plan不動，單一具名後繼綁定同archive與失敗空副本。"""
+    info = _info
+    if info is None:
+        info, _ = _pg_activation().retired_creation_recovery_authority(binding)
+    failed = info['failed']; previous = info['predecessor']
+    _pg_require(plan == failed['plan'] and receipt['plan_digest'] == failed['plan_digest']
+                and receipt.get('archive_sha256') == failed['archive_sha256']
+                and receipt['transaction_identity'] == failed['transaction_identity']
+                and not any(k in receipt for k in ('executor_adoption', 'executor_native_initialization',
+                                                   'executor_postboot_recovery')),
+                'sixdad original plan/archive/executor drift')
+    expected = {'kind': _RP_SIXDAD_PROFILE_RECOVERY,
+                'authority_digest': _json_digest(binding['creation_recovery']),
+                'previous_to': {k: previous.get(k) for k in (
+                    'source_head', 'source_files', 'metadata_policy', 'restore_root_creation')},
+                'to': info['target']}
+    record = receipt.get('executor_creation_recovery')
+    if record is not None:
+        _pg_require(record == expected and _rp_creation_event(receipt, binding['creation_recovery']) is not None,
+                    'sixdad second successor or missing retention intent')
+        return None
+    _pg_require(receipt == failed and not os.path.lexists(claim),
+                'sixdad first successor requires exact failed receipt/no claim')
+    return expected
 
 
 def _rp_recover_executor(binding, receipt, plan, claim):
@@ -6515,6 +6547,8 @@ def _rp_recover_executor(binding, receipt, plan, claim):
                     'retired postboot requires pristine original receipt/no claim')
         return expected
     _pg_require('executor_postboot_recovery' not in receipt, 'retired postboot downgrade refused')
+    if isinstance(binding.get('creation_recovery'), dict) and binding['creation_recovery'].get('kind') == _RP_SIXDAD_PROFILE_RECOVERY:
+        return _rp_sixdad_profile_executor(binding, receipt, plan, claim)
     record = receipt.get('executor_adoption')
     initialization=receipt.get('executor_native_initialization')
     creation=binding.get('creation_recovery');successor=receipt.get('executor_creation_recovery')
@@ -6744,7 +6778,7 @@ def preserve_retired_actor(binding_path: Path, *, expected_binding_digest: str,
                     _rp_creation_custody(b,receipt,request,recheck)
                     event=_rp_creation_event(receipt,b['creation_recovery'])
                     unowned_creation=(event is None or event['outcome']!='READBACK'
-                        or (b['creation_recovery']['kind']=='edc-native-initialization-recovery-v1'
+                        or (b['creation_recovery']['kind'] in ('edc-native-initialization-recovery-v1', _RP_SIXDAD_PROFILE_RECOVERY)
                             and event.get('verification_retained') is not True))
                 epoch = b.get('_checked_postboot')
                 postboot_pending = False
@@ -6766,7 +6800,7 @@ def preserve_retired_actor(binding_path: Path, *, expected_binding_digest: str,
                         receipt['executor_postboot_recovery'] = pending_adoption
                     elif pending_adoption.get('kind')=='edc-native-initialization-recovery-v1':
                         receipt['executor_native_initialization']=pending_adoption
-                    elif pending_adoption.get('kind')=='edc-creation-recovery-v1':
+                    elif pending_adoption.get('kind') in ('edc-creation-recovery-v1', _RP_SIXDAD_PROFILE_RECOVERY):
                         receipt['executor_creation_recovery']=pending_adoption
                     else:receipt['executor_adoption'] = pending_adoption
                     receipt.setdefault('binding_history', []).append(expected_binding_digest)
