@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1541] - 2026-12-05
+
+- Release tag：`v0.3.1541`
+- 公開文章總數：1128
+- 發布範圍：只修原d648在具名重啟後將前一開機PID／PGID血緣當現役的接點。先經原action／journal全驗，再以實測固定epoch分開歷史與當代；歷史程序、active與群組保留，當代仍走原birth／owned-root／孤兒偵測。原交易寫入並讀回永久見證，提交PASS前與結案後共驗，不以暫存path作authority。
+- 驗證：整合83項PASS，原birth/PID-reuse／孤兒／UNKNOWN／legacy-stop精選35項PASS，含完整finalize與缺見證在提交前拒絕。實際Source verify_old／原生observer／隔離原receipt writer與scratch後永久consumer已驗回19筆歷史與兩active、現役active=[]；原生cold讀回依最終候選另固定。原A/B新候選驗回、正式Root／換版與自然發文仍待完成；未推送部署，大小與效能優化延後。
+- 證據：`.work/publisher-retired-actor-implementation-20261202/astra-cc-prework-review-20261203/bounded-native-diagnostic/local-initialization/release-materials-1537/D648-LINEAGE-MAINLINE-INTEGRATION.json`、`d648-postboot-research/lineage-complete-final.json`、`d648-postboot-research/lineage-core-regression.json`、`d648-lineage-research/INTEGRATED-NATIVE-RESULT.json`。
+
 ## [0.3.1540] - 2026-12-05
 
 - Release tag：`v0.3.1540`

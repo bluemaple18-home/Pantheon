@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import plistlib
@@ -47,6 +48,7 @@ D648_CURRENT_DEVICE = 16777231  # 原窗口裝置；不得改原窗口或舊收�
 D648_POSTBOOT_DEVICE = 16777234
 D648_POSTBOOT_VOLUME_UUID = "0B3936E4-2F4C-4B9C-9F0D-650BE127C1E1"
 D648_POSTBOOT_BOOT_UUID = "DC547884-9950-46BE-844D-DE3E1BAA5B38"
+D648_POSTBOOT_BOOT_EPOCH = 1796382446
 D648_POSTBOOT_CURRENT_SIZE = 24647
 D648_POSTBOOT_CURRENT_MTIME_NS = 1796122206334743526
 D648_SUPPLY = "supply-stable-acquisition-repair1/evidence-1796183805601320000"
@@ -347,6 +349,70 @@ def _manifest_roots(manifest, incident):
     return roots
 
 
+def _previous_boot_cohort(boundary, lineage, incident, proof):
+    """現役證明維持原規則；舊cohort只由永久原件與具名epoch見證承接。"""
+    witness = boundary.get("previous_boot_lineage")
+    if witness is None:
+        return boundary["observation"]
+    expected_epoch = {"boot_epoch": D648_POSTBOOT_BOOT_EPOCH, "device": D648_POSTBOOT_DEVICE,
+                      "volume_uuid": D648_POSTBOOT_VOLUME_UUID, "boot_uuid": D648_POSTBOOT_BOOT_UUID}
+    require(incident["incident_id"] == runtime.ATTENDED_CAPACITY_INCIDENT
+            and proof["boot_epoch"] == D648_POSTBOOT_BOOT_EPOCH
+            and witness.get("epoch") == expected_epoch and witness.get("live") is False,
+            "d648 歷史cohort不屬具名當代")
+    resume = _d648_historical_seal(incident["resume_action_receipt"])
+    source_path = Path(resume["path"]).with_name(f".{Path(resume['path']).name}.verification-processes.json")
+    source = witness["source"]
+    require(witness["resume"] == resume and source["path"] == str(source_path)
+            and source["device"] == D648_POSTBOOT_DEVICE
+            and source["sha256"] == _policy(incident["incident_id"]).resume_journal
+            and activation.file_identity_matches(source), "d648 永久程序原件見證漂移")
+    expected = {"processes": lineage["processes"], "groups": sorted(set(lineage["groups"])),
+                "seen_labels": list(dict.fromkeys(lineage["seen_labels"])),
+                "active": sorted(set(lineage["active"])), "resample_required": lineage["resample_required"]}
+    sample = lineage.get("sampled_at")
+    require(lineage.get("status") == "OBSERVED" and lineage["resample_required"] is False
+            and type(sample) in (int, float) and math.isfinite(sample)
+            and 0 < sample < D648_POSTBOOT_BOOT_EPOCH
+            and all(0 < row["birth"][0] < D648_POSTBOOT_BOOT_EPOCH
+                    and 0 <= row["birth"][1] < 1_000_000
+                    and row["birth"][0] + row["birth"][1] / 1_000_000 <= sample
+                    for row in lineage["processes"].values())
+            and witness["source_sampled_at"] == sample and witness["cohort_sha256"] == digest(expected)
+            and witness["previous_processes"] == expected["processes"]
+            and witness["previous_active"] == lineage["active"]
+            and witness["groups"] == lineage["groups"] and witness["seen_labels"] == lineage["seen_labels"]
+            and witness["process_count"] == len(lineage["processes"]), "d648 歷史程序內容未完整保存")
+    observed = boundary["observation"]
+    overlap = sorted(set(observed["processes"]) & set(lineage["processes"]))
+    require(witness["current_pid_intersection"] == overlap
+            and all(observed["processes"][pid]["birth"][0] >= D648_POSTBOOT_BOOT_EPOCH for pid in overlap),
+            "d648 當代程序與歷史身分混用")
+    return {"groups": witness["groups"], "seen_labels": witness["seen_labels"],
+            "processes": witness["previous_processes"]}
+
+
+def _epoch_event_evidence(receipt, boundaries, lineage, incident, boot_epoch):
+    """提交前與結案後共驗原交易見證；不得先寫PASS才發現證據缺失。"""
+    if not any(boundary.get("previous_boot_lineage") is not None for boundary in boundaries):
+        return
+    require(incident["incident_id"] == runtime.ATTENDED_CAPACITY_INCIDENT,
+            "非d648不得承接具名程序epoch")
+    events = [row for row in receipt["events"] if row["action"] == "d648-previous-boot-observed"]
+    require(len(events) == 1 and events[0]["outcome"] == "READBACK"
+            and events[0]["boot_epoch"] == boot_epoch
+            and events[0]["proof_digest"] == digest(events[0]["process_boundary"]),
+            "d648 缺原交易耐久開機見證")
+    original = events[0]["process_boundary"]
+    _previous_boot_cohort(original, lineage, incident, {"boot_epoch": boot_epoch})
+    basis = {k: v for k, v in original["previous_boot_lineage"].items() if k != "current_pid_intersection"}
+    for boundary in boundaries:
+        if boundary.get("previous_boot_lineage") is not None:
+            _previous_boot_cohort(boundary, lineage, incident, {"boot_epoch": boot_epoch})
+            current = {k: v for k, v in boundary["previous_boot_lineage"].items() if k != "current_pid_intersection"}
+            require(current == basis, "d648 見證與原交易永久來源不符")
+
+
 def _handoff_matches(proof, manifest, binding=None):
     handoff = proof.get("handoff")
     path, _, _, incident = _read_state(Path(manifest["queue_root"]))
@@ -407,16 +473,19 @@ def _handoff_matches(proof, manifest, binding=None):
     boundaries = ["process_boundary", "previous_process_boundary"]
     if case.terminal_window:
         boundaries.append("incident_process_boundary")
+    if case.terminal_window:
+        _epoch_event_evidence(persisted, [proof[key] for key in boundaries], lineage, incident, proof["boot_epoch"])
     for key in boundaries:
         boundary = proof[key]
         observed = boundary["observation"]
+        cohort = _previous_boot_cohort(boundary, lineage, incident, proof)
         require(boundary["status"] == observed["status"] == "OBSERVED"
                 and boundary["active"] == observed["active"] == []
                 and boundary["resample_required"] is observed["resample_required"] is False
                 and incident["started_epoch"] <= observed["sampled_at"] <= incident["updated_epoch"]
-                and set(lineage["groups"]) <= set(observed["groups"])
-                and set(lineage["seen_labels"]) <= set(observed["seen_labels"])
-                and all(observed["processes"].get(pid, {}).get("birth") == row["birth"]
+                and set(lineage["groups"]) <= set(cohort["groups"])
+                and set(lineage["seen_labels"]) <= set(cohort["seen_labels"])
+                and all(cohort["processes"].get(pid, {}).get("birth") == row["birth"]
                         for pid, row in lineage["processes"].items()),
                 "結案缺少當前程序觀測或歷史血緣")
 
@@ -599,7 +668,7 @@ def _boot(commands, *, expected=BOOT):
 
 def verify_old(request, manifest, commands):
     """只在首次改動服務前核對同事故的七服務與原 resume 血緣。"""
-    _, _, _, incident = _read_state(Path(manifest["queue_root"]))
+    _, identity, _, incident = _read_state(Path(manifest["queue_root"]))
     if incident["incident_id"] == runtime.ATTENDED_CAPACITY_INCIDENT:
         require(manifest.get("attended_capacity_window") == D648_WINDOW
                 and manifest["manifest_digest"] == D648_OLD_MANIFEST, "d648 舊世代漂移")
@@ -607,11 +676,26 @@ def verify_old(request, manifest, commands):
                      for label in runtime.SERVICE_LABELS}
         require(digest(installed) == D648_INSTALLED,
                 "d648 舊 installed plist 漂移")
-        boot = _boot(commands, expected=None)
+        boot = _boot(commands, expected=(D648_POSTBOOT_BOOT_EPOCH
+                     if identity["device"] == D648_POSTBOOT_DEVICE else None))
         first = _services(request, commands, terminal_old=True)
         require(all(not row["pids"] for row in first.values()), "舊服務仍在運作")
         with tempfile.TemporaryDirectory(prefix="capacity-old-observe-", dir=request.transaction_root) as folder:
-            _processes(manifest, Path(folder), commands)
+            boundary = _processes(manifest, Path(folder), commands)
+        if boundary.get("previous_boot_lineage") is not None:
+            from scripts import pantheon_content_runtime_promotion as promotion
+            receipt = getattr(commands, "receipt", None)
+            require(receipt is not None, "d648 當代見證缺原交易收據")
+            durable = promotion._pg_event(request, receipt, "d648-previous-boot-observed", boot_epoch=boot,
+                                          process_boundary=boundary, proof_digest=digest(boundary))
+            saved = activation.load_action_receipt(promotion._pg_receipt_path(request))
+            event = saved["events"][-1]
+            require(event["action"] == "d648-previous-boot-observed" and event["boot_epoch"] == boot
+                    and event["process_boundary"] == boundary and event["proof_digest"] == digest(boundary),
+                    "d648 當代見證未耐久讀回")
+            promotion._pg_finish(request, receipt, durable, evidence_readback=True)
+            require(activation.load_action_receipt(promotion._pg_receipt_path(request))["events"][-1]["outcome"]
+                    == "READBACK", "d648 當代見證讀回終態不符")
         require(first == _services(request, commands, terminal_old=True), "d648 舊程序在取樣中改變")
         return boot
     require(str(request.old_manifest_path) == incident["manifest_file"]["path"]
@@ -637,14 +721,74 @@ def _require_bootstrapped(receipt, services):
             "目標載入後有其他控制者重載")
 
 
+def _d648_lineage_epoch(identity, commands):
+    """實讀並核定具名卷、開機UUID及kernel秒數；不把宣告當觀測。"""
+    native = activation.retired_postboot_volume_identity(Path(identity["path"]))
+    require((native["device"], native["volume_uuid"], native["boot_uuid"])
+            == (D648_POSTBOOT_DEVICE, D648_POSTBOOT_VOLUME_UUID, D648_POSTBOOT_BOOT_UUID)
+            and identity["device"] == native["device"], "d648 程序開機或卷身分不符")
+    boot = _boot(commands, expected=D648_POSTBOOT_BOOT_EPOCH)
+    require(activation.file_identity_matches(identity), "d648 程序查證期間guard改變")
+    return {"boot_epoch": boot, "device": native["device"],
+            "volume_uuid": native["volume_uuid"], "boot_uuid": native["boot_uuid"]}
+
+
+def _handoff_process_lineage(resume, stop, journal, commands, incident, identity):
+    """原件完整驗證後才分開前一開機cohort；同boot與未知仍沿原守衛。"""
+    if (incident["incident_id"] != runtime.ATTENDED_CAPACITY_INCIDENT
+            or identity["device"] != D648_POSTBOOT_DEVICE):
+        activation._inherit_resume_process_lineage(resume, stop, journal, None)
+        return None
+    epoch = _d648_lineage_epoch(identity, commands)
+    require(activation.file_identity_matches(resume), "d648 原resume身分漂移")
+    resume_path = Path(resume["path"])
+    source_path = resume_path.with_name(f".{resume_path.name}.verification-processes.json")
+    prior = activation.load_action_receipt(resume_path)
+    require(prior.get("process_journal_path") == str(source_path), "d648 原journal綁定不符")
+    source_identity = activation.capture_file_identity(source_path)
+    require(source_identity["sha256"] == _policy(incident["incident_id"]).resume_journal,
+            "d648 原程序journal封印漂移")
+    source = activation._load_boundary_record(source_path)
+    sample = source.get("sampled_at")
+    require(source.get("status") == "OBSERVED" and source.get("resample_required") is False
+            and type(sample) in (int, float) and math.isfinite(sample) and sample > 0
+            and activation.file_identity_matches(source_identity), "d648 原程序觀測不完整")
+    require_absent(journal)
+    historical = journal.with_name("previous-boot-processes.json")
+    require_absent(historical)
+    # 先由原函式核action／authority／labels／birth schema，再碰birth分類。
+    inherited = activation._inherit_resume_process_lineage(resume, stop, historical, None)
+    require(inherited["process_journal_path"] == str(source_path), "d648 血緣來源改變")
+    copied = activation._load_boundary_record(historical)
+    expected = {"processes": source["processes"], "groups": sorted(set(source["groups"])),
+                "seen_labels": list(dict.fromkeys(source["seen_labels"])),
+                "active": sorted(set(source["active"])), "resample_required": source["resample_required"]}
+    require(all(copied.get(k) == value for k, value in expected.items())
+            and copied.get("deadline") == source.get("deadline")
+            and activation.file_identity_matches(source_identity)
+            and activation.file_identity_matches(resume), "d648 驗證副本或原件改變")
+    births = [process["birth"] for process in source["processes"].values()]
+    require(all(0 <= usec < 1_000_000 and sec + usec / 1_000_000 <= sample
+                for sec, usec in births), "d648 birth晚於原觀測或格式無效")
+    if sample >= epoch["boot_epoch"] or any(sec >= epoch["boot_epoch"] for sec, _ in births):
+        activation._inherit_resume_process_lineage(resume, stop, journal, None)
+        return None
+    require(_d648_lineage_epoch(identity, commands) == epoch, "d648 開機界線漂移")
+    return {"epoch": epoch, "resume": dict(resume), "source": source_identity,
+            "source_sampled_at": sample, "cohort_sha256": digest(expected),
+            "previous_active": source["active"], "process_count": len(source["processes"]),
+            "previous_processes": source["processes"], "groups": source["groups"],
+            "seen_labels": source["seen_labels"], "live": False}
+
+
 def _processes(manifest, scratch, commands):
     journal = scratch / "target-processes.json"
-    _, _, _, incident = _read_state(Path(manifest["queue_root"]))
+    _, identity, _, incident = _read_state(Path(manifest["queue_root"]))
     stop = activation.load_action_receipt(Path(incident["stop_action_receipt"]["path"]))
     resume = incident["resume_action_receipt"]
     if incident["incident_id"] == runtime.ATTENDED_CAPACITY_INCIDENT:
         resume = _d648_historical_seal(resume)
-    activation._inherit_resume_process_lineage(resume, stop, journal, None)
+    previous_boot = _handoff_process_lineage(resume, stop, journal, commands, incident, identity)
     sampled_pids = set()
     zombies = set()
 
@@ -692,8 +836,18 @@ def _processes(manifest, scratch, commands):
     require(proof["status"] == "OBSERVED" and proof["active"] == observed["active"] == []
             and proof["resample_required"] is observed["resample_required"] is False
             and observed["sampled_at"] >= started, "有業務程序或未閉合血緣")
+    if previous_boot is not None:
+        require(_d648_lineage_epoch(identity, commands) == previous_boot["epoch"],
+                "d648 現役觀測跨越開機界線")
+        overlap = sorted(set(observed["processes"]) & set(previous_boot["previous_processes"]))
+        require(all(observed["processes"][pid]["birth"][0] >= previous_boot["epoch"]["boot_epoch"]
+                    for pid in overlap), "d648 現役birth未在本次開機")
+        previous_boot["current_pid_intersection"] = overlap
+        require(activation.file_identity_matches(previous_boot["source"])
+                and activation.file_identity_matches(previous_boot["resume"]), "d648 歷史原件在現役觀測中改變")
     return {key: value for key, value in proof.items() if key != "journal"} | {
         "observation": {**observed, "status": "OBSERVED"},
+        **({"previous_boot_lineage": previous_boot} if previous_boot is not None else {}),
     }
 
 
@@ -775,6 +929,11 @@ def finalize(request, receipt, manifest, commands):
             expected_boot = observed[0]["boot_epoch"]
             require(type(expected_boot) is int and expected_boot > 0, "d648 開機身分不明")
         _boot(commands, expected=expected_boot)
+        if case.terminal_window:
+            prior_resume = activation.load_action_receipt(Path(incident["resume_action_receipt"]["path"]))
+            historical_lineage = activation._load_boundary_record(Path(prior_resume["process_journal_path"]))
+            _epoch_event_evidence(receipt, [census, old_census, historical_census],
+                                  historical_lineage, incident, expected_boot)
         require(incident["started_epoch"] <= old_census["observation"]["sampled_at"]
                 <= census["observation"]["sampled_at"] <= timestamp,
                 "重開機和本次程序觀測的時間不符")
