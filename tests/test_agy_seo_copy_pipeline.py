@@ -1764,6 +1764,7 @@ def test_create_writing_contract_is_projected_and_generic_copy_fails_closed() ->
         "^查.{1,40}的人通常不是想背"
     ]
     assert writing_contract["minimumDistinctActionVerbs"] == 3
+    assert set(writing_contract["countedActionVerbs"]) == pipeline.ARTICLE_ACTION_VERBS
     assert writing_contract["minimumSceneSentences"] == 2
     assert writing_contract["minimumObservableActionSentences"] == 2
     assert writing_contract["minimumCounterexamples"] == 1
@@ -2083,6 +2084,17 @@ def test_create_repair_prompt_includes_measured_targets_for_lite_writer() -> Non
     context_tail = prompt.rfind("bounded repair contract:")
     assert prompt.rfind("title 硬範圍為 20 到 45 字") > context_tail
     assert prompt.rfind("description 硬範圍為 70 到 95 字") > context_tail
+
+
+def test_create_action_verb_repair_exposes_validator_vocabulary() -> None:
+    directives = pipeline._create_repair_directives(
+        [{"code": "concrete_verbs", "message": "至少需要 3 個不同的具體行動動詞"}]
+    )
+
+    assert all(verb in directives for verb in pipeline.ARTICLE_ACTION_VERBS)
+    assert "正文情境" in directives
+    assert "不得只列出動詞" in directives
+    assert "本機計數" in directives
 
 
 def test_create_repair_directives_cover_description_boundary_without_length_finding() -> None:

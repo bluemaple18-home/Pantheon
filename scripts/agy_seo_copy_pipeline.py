@@ -2310,6 +2310,7 @@ def compact_publication_policy() -> dict[str, Any]:
             "secondSentenceMustBeArticleSpecific": policy["writing_contract"]["second_sentence_must_be_article_specific"],
             "forbiddenOpeningPatterns": policy["writing_contract"]["forbidden_opening_patterns"],
             "minimumDistinctActionVerbs": policy["writing_contract"]["minimum_distinct_action_verbs"],
+            "countedActionVerbs": sorted(ARTICLE_ACTION_VERBS),
             "minimumSceneSentences": policy["writing_contract"]["minimum_scene_sentences"],
             "minimumObservableActionSentences": policy["writing_contract"]["minimum_observable_action_sentences"],
             "minimumCounterexamples": policy["writing_contract"]["minimum_counterexamples"],
@@ -3943,6 +3944,13 @@ def _create_repair_directives(
     if codes & {"banned_phrase", "generic_ai_phrase"}:
         directives.append(
             "逐一移除 findings 指出的禁詞與模板詞，包含標題、description、answer、FAQ 與正文，不得只改其中一處"
+        )
+    if "concrete_verbs" in codes:
+        contract = compact_publication_policy()["writingContract"]
+        directives.append(
+            f"本機計數至少需要 {contract['minimumDistinctActionVerbs']} 種不同動詞，"
+            f"採計集合為：{'、'.join(contract['countedActionVerbs'])}；"
+            "請把合適的動詞放入正文情境中的可觀察行動，不得只列出動詞湊數"
         )
     if codes & {
         "concrete_verbs",
