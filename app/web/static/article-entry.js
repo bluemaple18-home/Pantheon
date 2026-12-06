@@ -1,1 +1,1 @@
-import "./article.js?v=agy-i18n-0-3-1559";
+import "./article.js?v=agy-auto-new-v1-20260920-205-01";
