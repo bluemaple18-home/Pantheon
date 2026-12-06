@@ -2230,7 +2230,8 @@ console.log(JSON.stringify({
 
 def test_public_articles_follow_latest_publication_standard() -> None:
     script = f"""
-import {{ buildArticleContent }} from "./app/web/static/article-meta.js";
+import {{ createArticleContentBatch }} from "./app/web/static/article-meta.js";
+const buildArticleContent = createArticleContentBatch();
 const paths = {json.dumps(PUBLIC_ARTICLE_PATHS)};
 const data = paths.map((path) => {{
   const content = buildArticleContent(path, "https://www.mysticpantheon.com", {{

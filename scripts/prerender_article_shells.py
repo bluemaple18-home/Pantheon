@@ -47,7 +47,8 @@ PRODUCT_HUBS = {
 def registry_articles() -> list[dict[str, Any]]:
     script = """
 import { listArticleRecords, getArticlePath, getArticleSectionRecord } from './app/web/static/article-registry.js';
-import { buildArticleContent } from './app/web/static/article-meta.js';
+import { createArticleContentBatch } from './app/web/static/article-meta.js';
+const buildArticleContent = createArticleContentBatch();
 const records = listArticleRecords().map((article) => {
   const path = getArticlePath(article);
   const content = buildArticleContent(path, 'https://www.mysticpantheon.com', {
