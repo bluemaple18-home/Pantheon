@@ -82,3 +82,30 @@ def test_full_checkout_hidden_index_remains_rejected(actor):
     git(root, 'update-index', '--skip-worktree', 'app/main.py')
     with pytest.raises(publisher.PublishBlocked):
         publisher.validate_runtime_checkout(root)
+
+
+def test_enabled_sparse_all_h_cannot_hide_next_checkout_drift(actor, tmp_path):
+    root, _ = actor
+    git(root, 'config', 'core.sparseCheckout', 'true')
+    git(root, 'config', 'core.sparseCheckoutCone', 'false')
+    pattern = Path(git(root, 'rev-parse', '--git-path', 'info/sparse-checkout'))
+    if not pattern.is_absolute():
+        pattern = root / pattern
+    pattern.parent.mkdir(parents=True, exist_ok=True)
+    pattern.write_text('/*\n!/artifacts/\n')
+    assert all(row.startswith('H ') for row in git(root, 'ls-files', '-v').splitlines())
+    assert git(root, 'status', '--porcelain') == ''
+    transaction = tmp_path / 'next'
+    git(root, 'worktree', 'add', '--detach', str(transaction), 'HEAD')
+    assert all(not (transaction / p).exists() for p in publisher.RUNTIME_ARTIFACT_PATHS)
+    with pytest.raises(publisher.PublishBlocked, match='patterns differ'):
+        publisher.validate_runtime_checkout(root)
+
+
+def test_configure_empty_index_is_not_materialized_ready(tmp_path):
+    root = tmp_path / 'empty'
+    root.mkdir()
+    git(root, 'init', '-q')
+    publisher.configure_runtime_checkout(root)
+    with pytest.raises(publisher.PublishBlocked):
+        publisher.validate_runtime_checkout(root)

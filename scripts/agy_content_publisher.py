@@ -2484,31 +2484,34 @@ def runtime_checkout_patterns() -> list[str]:
 
 def configure_runtime_checkout(repo_root: Path, git: GitRunner = run_git) -> None:
     git(repo_root, ["sparse-checkout", "set", "--no-cone", "--", *runtime_checkout_patterns()], None)
-    validate_runtime_checkout(repo_root, git)
+    # 首次 checkout 前可設定 pattern；空 index 不代表正式 ready。
+    if git(repo_root, ["ls-files", "-v", "-z"], None):
+        validate_runtime_checkout(repo_root, git)
 
 
 def validate_runtime_checkout(repo_root: Path, git: GitRunner = run_git) -> None:
     """接受全量或固定精簡版，仍拒絕隱藏檔案及其他 index 省略。"""
     rows = [row for row in git(repo_root, ["ls-files", "-v", "-z"], None).split("\0") if row]
-    if all(row.startswith("H ") for row in rows):
-        # 全量 checkout 沿原契約；必要依賴仍由同版 runtime manifest 驗證。
-        return
-    if any(not row.startswith("H ") for row in rows):
-        if (git(repo_root, ["config", "--bool", "--default", "false", "core.sparseCheckout"], None) != "true"
-                or git(repo_root, ["config", "--bool", "--default", "true", "core.sparseCheckoutCone"], None) != "false"):
+    sparse = git(repo_root, ["config", "--bool", "--default", "false", "core.sparseCheckout"], None) == "true"
+    if not sparse:
+        if rows and all(row.startswith("H ") for row in rows):
+            # 未啟用 sparse 的全量 checkout 沿原契約。
+            return
+        raise PublishBlocked("actor index has hidden worktree changes")
+    if git(repo_root, ["config", "--bool", "--default", "true", "core.sparseCheckoutCone"], None) != "false":
+        raise PublishBlocked("actor index has hidden worktree changes")
+    pattern_path = Path(git(repo_root, ["rev-parse", "--git-path", "info/sparse-checkout"], None))
+    if not pattern_path.is_absolute():
+        pattern_path = repo_root / pattern_path
+    if pattern_path.read_text().splitlines() != runtime_checkout_patterns():
+        raise PublishBlocked("actor runtime checkout patterns differ")
+    for row in rows:
+        flag, name = row[:2], row[2:]
+        omitted = name.startswith("artifacts/") and name not in RUNTIME_ARTIFACT_PATHS
+        if flag != ("S " if omitted else "H "):
             raise PublishBlocked("actor index has hidden worktree changes")
-        pattern_path = Path(git(repo_root, ["rev-parse", "--git-path", "info/sparse-checkout"], None))
-        if not pattern_path.is_absolute():
-            pattern_path = repo_root / pattern_path
-        if pattern_path.read_text().splitlines() != runtime_checkout_patterns():
-            raise PublishBlocked("actor runtime checkout patterns differ")
-        for row in rows:
-            flag, name = row[:2], row[2:]
-            omitted = name.startswith("artifacts/") and name not in RUNTIME_ARTIFACT_PATHS
-            if flag != ("S " if omitted else "H "):
-                raise PublishBlocked("actor index has hidden worktree changes")
-            if omitted and os.path.lexists(repo_root / name):
-                raise PublishBlocked("actor skipped artifact has materialized content")
+        if omitted and os.path.lexists(repo_root / name):
+            raise PublishBlocked("actor skipped artifact has materialized content")
     for name in RUNTIME_ARTIFACT_PATHS:
         path = repo_root / name
         if not path.is_file() or path.is_symlink():
@@ -3984,6 +3987,13 @@ def _assert_batch_unique(candidates: list[dict[str, Any]]) -> None:
         raise PublishBlocked(f"batch writing policy findings: {codes}")
 
 
+def _redraft_proof_object(path: Path) -> dict[str, Any]:
+    value = _read_json(path)
+    if type(value) is not dict:
+        raise PublishBlocked("create redraft proof must be a JSON object")
+    return value
+
+
 def _validate_redraft_publication(
     repo_root: Path | None, queue_root: Path, state: dict[str, Any],
     candidate: dict[str, Any], review: dict[str, Any],
@@ -4015,7 +4025,7 @@ def _validate_redraft_publication(
     if (run_dir.name != run_id or run_dir.resolve() != run_dir
             or [article["id"] for article in candidate["articles"]] != [lineage["article_id"]]):
         raise PublishBlocked("create redraft candidate identity differs")
-    evidence = _read_json(run_dir / "run-evidence.json")
+    evidence = _redraft_proof_object(run_dir / "run-evidence.json")
     digest = lambda value: hashlib.sha256(pipeline.compact_json_bytes(value)).hexdigest()
     if (evidence.get("run_id") != run_id or evidence.get("mode") != "create"
             or evidence.get("candidate_sha256") != digest(candidate)
@@ -4026,40 +4036,93 @@ def _validate_redraft_publication(
     if (_read_json(attempt / "candidate.json") != candidate
             or _read_json(attempt / "review.json") != review):
         raise PublishBlocked("create redraft attempt output differs")
-    namespace = hashlib.sha256(run_id.encode()).hexdigest()[:24]
-    model_routes = pipeline.model_route_config_from_environment().routes
-    consumed_models: set[str] = set()
-    for role, external_name in (("writer", "external-candidate.json"), ("reviewer", "external-review.json")):
-        operation = _read_json(attempt / f"{role}-operation.json")
-        identity = operation.get("outbox")
-        external = _read_json(attempt / external_name)
-        if (operation.get("role") != role or operation.get("status") != "success"
-                or type(identity) is not dict or identity.get("namespace") != namespace
-                or identity.get("result_sha256") != digest(external)
-                or re.fullmatch(r"[0-9a-f]{40}", str(identity.get("job_id") or "")) is None):
-            raise PublishBlocked("create redraft lacks fresh Writer or Reviewer operation")
-        lane_root = queue_root / "lanes" / "new"
-        request = gemini_outbox._load_known_external_request(lane_root, identity["job_id"])
-        gemini_outbox.validate_external_request(request)
-        response = _read_json(lane_root / "inbox" / f"{identity['job_id']}.json")
-        if (request["namespace"] != namespace or request["role"] != role
-                or request["request_sha256"] != identity.get("request_sha256")
-                or request["model"] != operation.get("model")
-                or request["model"] not in model_routes[role]
-                or request["prompt_sha256"] != operation.get("prompt_sha256")
-                or request["schema_sha256"] != operation.get("schema_sha256")
-                or response.get("job_id") != request["job_id"]
-                or response.get("request_sha256") != request["request_sha256"]
-                or response.get("model") != request["model"]
-                or response.get("result") != external):
-            raise PublishBlocked("create redraft request or response identity differs")
-        consumed_models.add(request["model"])
-    if len(consumed_models) != 2:
-        raise PublishBlocked("create redraft requires distinct Writer and Reviewer models")
     today = datetime.now(CONTINUOUS_TIMEZONE).date().isoformat()
     if any(article.get("published") != today or article.get("updated") != today
            for article in candidate["articles"]):
         raise PublishBlocked("create redraft first publication date requires a fresh review")
+    namespace = hashlib.sha256(run_id.encode()).hexdigest()[:24]
+    model_routes = pipeline.model_route_config_from_environment().routes
+    consumed_models: set[str] = set()
+    lane_root = queue_root / "lanes" / "new"
+
+    def load_external(number: int, role: str, prompt: str, schema: dict[str, Any]) -> dict[str, Any]:
+        directory = run_dir / "attempts" / f"{number:02d}"
+        operation = _redraft_proof_object(directory / f"{role}-operation.json")
+        if (operation.get("role") != role or operation.get("model") not in model_routes[role]
+                or operation.get("schema_sha256") != digest(schema)):
+            raise PublishBlocked("create redraft operation differs from original prompt or schema")
+        identity = operation.get("outbox")
+        if operation.get("status") == "error" and role == "writer":
+            # 原 broker schema repair 沒有成功 outbox receipt；由固定 request 摘要找回原失敗。
+            request_hash = operation.get("request_sha256")
+            transport_attempts = operation.get("transport_attempts")
+            if (re.fullmatch(r"[0-9a-f]{64}", str(request_hash or "")) is None
+                    or type(transport_attempts) is not int
+                    or not 1 <= transport_attempts <= gemini_outbox.OUTBOX_MAX_TRANSPORT_RETRIES + 1):
+                raise PublishBlocked("create redraft schema failure request differs")
+            # 沿原 outbox job 身分公式定位；下面仍驗原 request 的完整 prompt/schema。
+            job_id = (request_hash[:40] if transport_attempts == 1 else hashlib.sha256(
+                f"{request_hash}:{transport_attempts - 1}".encode("ascii")
+            ).hexdigest()[:40])
+        else:
+            if (operation.get("status") != "success" or type(identity) is not dict
+                    or identity.get("namespace") != namespace):
+                raise PublishBlocked("create redraft lacks fresh Writer or Reviewer operation")
+            job_id = identity.get("job_id")
+        if re.fullmatch(r"[0-9a-f]{40}", str(job_id or "")) is None:
+            raise PublishBlocked("create redraft operation job identity differs")
+        request_path = gemini_outbox._known_external_request_path(lane_root, job_id)
+        if request_path is None or request_path.is_symlink() or not request_path.is_file():
+            raise PublishBlocked("create redraft request is missing")
+        request = gemini_outbox.read_closed_json_artifact(
+            request_path, max_bytes=gemini_outbox.MAX_EXTERNAL_REQUEST_ARTIFACT_BYTES,
+            label="create redraft request",
+        )
+        if type(request) is not dict:
+            raise PublishBlocked("create redraft request must be a JSON object")
+        gemini_outbox.validate_external_request(request)
+        if (request["job_id"] != job_id or request["namespace"] != namespace or request["role"] != role
+                or request["model"] != operation["model"]
+                or request["prompt_sha256"] != operation.get("prompt_sha256")
+                or request["schema_sha256"] != operation.get("schema_sha256")
+                or not pipeline.model_prompt_matches(request["prompt"], prompt)
+                or request["response_schema"] != schema):
+            raise PublishBlocked("create redraft request differs from original prompt or schema")
+        if operation.get("status") == "error":
+            if request["request_sha256"] != operation.get("request_sha256"):
+                raise PublishBlocked("create redraft schema failure identity differs")
+            _redraft_proof_object(lane_root / "failed" / f"{job_id}.json")
+            try:
+                gemini_outbox.consume_external_response(lane_root, request)
+            except gemini_outbox.ExternalWriterSchemaInvalid:
+                raise
+            except gemini_outbox.ExternalJobFailed as error:
+                raise PublishBlocked("create redraft Writer failure proof rejected") from error
+            raise PublishBlocked("create redraft Writer failure is not a schema rejection")
+        external_name = "external-candidate.json" if role == "writer" else "external-review.json"
+        raw = _redraft_proof_object(directory / external_name)
+        response = _redraft_proof_object(lane_root / "inbox" / f"{job_id}.json")
+        if (request["request_sha256"] != identity.get("request_sha256")
+                or identity.get("result_sha256") != digest(raw)
+                or response.get("job_id") != request["job_id"]
+                or response.get("request_sha256") != request["request_sha256"]
+                or response.get("model") != request["model"]
+                or response.get("result") != raw):
+            raise PublishBlocked("create redraft request or response identity differs")
+        consumed_models.add(request["model"])
+        return raw
+
+    reconstructed, reconstructed_review, content_repairs, schema_repairs = pipeline.reconstruct_create_outputs(
+        brief, evidence["attempts"], load_external,
+    )
+    if reconstructed != candidate or reconstructed_review != review:
+        raise PublishBlocked("create redraft external outputs differ from final candidate or review")
+    if (evidence.get("content_repairs_used") != content_repairs
+            or evidence.get("schema_repairs_used") != schema_repairs):
+        raise PublishBlocked("create redraft repair counts differ from external outputs")
+    if len(consumed_models) != 2:
+        raise PublishBlocked("create redraft requires distinct Writer and Reviewer models")
+
 
 
 def collect_ready_runs(

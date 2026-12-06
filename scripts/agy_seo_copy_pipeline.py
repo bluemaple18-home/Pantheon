@@ -4846,6 +4846,162 @@ def _generate_with_receipt(
     return result
 
 
+def _schema_repair_prompt(prompt: str, number: int, diagnostics: Any, hints: tuple[str, ...]) -> str:
+    """產製與唯讀驗回共用原有格式修復提示。"""
+    if not number:
+        return prompt
+    return "\n".join([
+        prompt,
+        f"schema repair {number}: 前次 Writer JSON 格式無效。",
+        "closed schema diagnostics: " + json.dumps(
+            [{"keyword": keyword, "path": list(path)} for keyword, path in diagnostics],
+            ensure_ascii=False,
+        ),
+        *hints,
+        "必須輸出完整 schema，且每篇都不得漏掉任何 required field。",
+    ])
+
+
+def _schema_length_hints(error: Exception, mode: str) -> tuple[str, ...]:
+    """只沿用已驗回錯誤的安全長度觀測。"""
+    hints = []
+    if mode == "create":
+        for observation in getattr(error, "schema_length_observations", ()):
+            lower, upper = observation["minLength"], observation["maxLength"]
+            width = upper - lower
+            target_lower = lower + width * 2 // 5
+            target_upper = upper - width // 5
+            path = json.dumps(list(observation["path"]), ensure_ascii=False)
+            hints.append(
+                f"安全長度觀測 {path}：實際 {observation['char_count']} 字；"
+                f"contract {lower}–{upper} 字；target {target_lower}–{target_upper} 字（僅建議）。"
+                "請重寫相應欄位、增加實質內容、不得空白補字；仍須輸出完整 schema。"
+            )
+    return tuple(hints)
+
+
+def _deterministic_review(brief: dict[str, Any], candidate: dict[str, Any], deterministic: list[dict[str, Any]]) -> dict[str, Any]:
+    """本機 finding 的既有審稿結果，供產製與驗回共用。"""
+    deterministic_by_id: dict[str, list[dict[str, Any]]] = {}
+    for finding in deterministic:
+        deterministic_by_id.setdefault(
+            str(finding["article_id"]),
+            [],
+        ).append(
+            {
+                "code": finding["code"],
+                "message": finding["message"],
+            }
+        )
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "run_id": brief["run_id"],
+        "articles": [
+            {
+                "article_id": _candidate_id(article),
+                "candidate_sha256": article_sha256(article),
+                "verdict": (
+                    "REJECT"
+                    if deterministic_by_id.get(_candidate_id(article))
+                    else "APPROVE"
+                ),
+                "findings": deterministic_by_id.get(
+                    _candidate_id(article),
+                    [],
+                ),
+                "hard_failure": False,
+            }
+            for article in candidate["articles"]
+        ],
+    }
+
+
+def _hydrate_create_review(brief: dict[str, Any], candidate: dict[str, Any], external: dict[str, Any]) -> dict[str, Any]:
+    review = reconcile_external_review_with_machine_gate(
+        hydrate_review(brief, candidate, external), MACHINE_OWNED_REVIEW_CODES,
+    )
+    for item in review["articles"]:
+        item["hard_failure"] = False
+    return review
+
+
+def model_prompt_matches(actual: str, expected: str) -> bool:
+    """指令逐行全等；獨立 JSON 行只允許序列化順序／空白差異。"""
+    def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        value = dict(pairs)
+        if len(value) != len(pairs):
+            raise ValueError("duplicate prompt JSON key")
+        return value
+
+    actual_lines, expected_lines = actual.split("\n"), expected.split("\n")
+    if len(actual_lines) != len(expected_lines):
+        return False
+    for left, right in zip(actual_lines, expected_lines):
+        if left == right:
+            continue
+        try:
+            if compact_json_bytes(json.loads(left, object_pairs_hook=unique_object)) != compact_json_bytes(json.loads(right, object_pairs_hook=unique_object)):
+                return False
+        except (ValueError, TypeError):
+            return False
+    return True
+
+
+def reconstruct_create_outputs(
+    brief: dict[str, Any],
+    attempts: int,
+    external: Callable[[int, str, str, dict[str, Any]], dict[str, Any]],
+) -> tuple[dict[str, Any], dict[str, Any], int, int]:
+    """唯讀沿原純函式驗回寫審鏈；不呼叫 client 或任何落盤 producer。"""
+    validate_new_brief(brief)
+    candidate = review = None
+    deterministic_review = False
+    schema_repairs = content_repairs = current_schema_repair = 0
+    diagnostics: Any = ()
+    hints: tuple[str, ...] = ()
+    for number in range(1, attempts + 1):
+        if review is not None and all(item["verdict"] == "APPROVE" for item in review["articles"]):
+            raise ValueError("create proof continues after approved output")
+        findings = [] if review is None else [
+            {"article_id": item["article_id"], **finding}
+            for item in review["articles"] for finding in item.get("findings", [])
+        ]
+        contract = (_create_repair_contract(candidate, findings, deterministic_findings=deterministic_review)
+                    if candidate is not None else None)
+        prompt = _schema_repair_prompt(
+            _writer_prompt(brief, candidate, findings, contract), current_schema_repair, diagnostics, hints,
+        )
+        schema = external_create_repair_schema(contract) if contract is not None else external_candidate_schema("create")
+        # 外部身分或 prompt/schema 錯誤必須直接拒絕，不能冒充合法 schema repair。
+        try:
+            raw = external(number, "writer", prompt, schema)
+            hydrated = (hydrate_create_repair(candidate, raw, contract, enforce_policy=False)
+                        if contract is not None else hydrate_candidate(brief, raw, enforce_policy=False))
+        except CandidateValidationError as error:
+            schema_repairs += 1
+            current_schema_repair += 1
+            diagnostics = getattr(error, "schema_diagnostics", ())
+            hints = _schema_length_hints(error, "create")
+            if schema_repairs > MAX_WRITER_SCHEMA_REPAIRS or number == attempts:
+                raise ValueError("create proof has no valid Writer output") from error
+            continue
+        current_schema_repair = 0
+        if review is not None:
+            content_repairs += 1
+        candidate = hydrated
+        deterministic = quality_findings(candidate["articles"])
+        deterministic_review = bool(deterministic)
+        if deterministic:
+            review = _deterministic_review(brief, candidate, deterministic)
+        else:
+            validate_candidate(candidate)
+            raw_review = external(number, "reviewer", _reviewer_prompt(brief, candidate, deterministic), create_external_review_schema())
+            review = _hydrate_create_review(brief, candidate, raw_review)
+    if candidate is None or review is None:
+        raise ValueError("create proof lacks output")
+    return candidate, review, content_repairs, schema_repairs
+
+
 def run_writer_reviewer(run_dir: Path, client: GeminiClient, max_repairs: int = 2) -> tuple[dict[str, Any], dict[str, Any]]:
     if (run_dir / DISCLOSURE_AMENDMENT_FILE).exists() or (run_dir / "disclosure-amendment-review.json").exists():
         raise ValueError("disclosure amendment requires reviewer-only outbox tick")
@@ -4899,23 +5055,9 @@ def run_writer_reviewer(run_dir: Path, client: GeminiClient, max_repairs: int = 
             findings,
             create_repair_contract,
         )
-        if current_schema_repair:
-            writer_prompt = "\n".join(
-                [
-                    writer_prompt,
-                    f"schema repair {current_schema_repair}: 前次 Writer JSON 格式無效。",
-                    "closed schema diagnostics: "
-                    + json.dumps(
-                        [
-                            {"keyword": keyword, "path": list(path)}
-                            for keyword, path in schema_repair_diagnostics
-                        ],
-                        ensure_ascii=False,
-                    ),
-                    *schema_length_hints,
-                    "必須輸出完整 schema，且每篇都不得漏掉任何 required field。",
-                ]
-            )
+        writer_prompt = _schema_repair_prompt(
+            writer_prompt, current_schema_repair, schema_repair_diagnostics, schema_length_hints,
+        )
         writer_schema = (
             external_create_repair_schema(create_repair_contract)
             if create_repair_contract is not None
@@ -4949,21 +5091,7 @@ def run_writer_reviewer(run_dir: Path, client: GeminiClient, max_repairs: int = 
             schema_repairs_used += 1
             current_schema_repair += 1
             schema_repair_diagnostics = getattr(error, "schema_diagnostics", ())
-            schema_length_hints = ()
-            if mode == "create":
-                hints = []
-                for observation in getattr(error, "schema_length_observations", ()):
-                    lower, upper = observation["minLength"], observation["maxLength"]
-                    width = upper - lower
-                    target_lower = lower + width * 2 // 5
-                    target_upper = upper - width // 5
-                    path = json.dumps(list(observation["path"]), ensure_ascii=False)
-                    hints.append(
-                        f"安全長度觀測 {path}：實際 {observation['char_count']} 字；"
-                        f"contract {lower}–{upper} 字；target {target_lower}–{target_upper} 字（僅建議）。"
-                        "請重寫相應欄位、增加實質內容、不得空白補字；仍須輸出完整 schema。"
-                    )
-                schema_length_hints = tuple(hints)
+            schema_length_hints = _schema_length_hints(error, mode)
             write_json(
                 attempt_dir / "writer-schema-rejection.json",
                 {
@@ -5020,38 +5148,7 @@ def run_writer_reviewer(run_dir: Path, client: GeminiClient, max_repairs: int = 
         invalid_reviewer = False
         if mode in {"create", "rewrite_existing_body"} and deterministic:
             repair_findings_are_deterministic = True
-            deterministic_by_id: dict[str, list[dict[str, Any]]] = {}
-            for finding in deterministic:
-                deterministic_by_id.setdefault(
-                    str(finding["article_id"]),
-                    [],
-                ).append(
-                    {
-                        "code": finding["code"],
-                        "message": finding["message"],
-                    }
-                )
-            review = {
-                "schema_version": SCHEMA_VERSION,
-                "run_id": brief["run_id"],
-                "articles": [
-                    {
-                        "article_id": _candidate_id(article),
-                        "candidate_sha256": article_sha256(article),
-                        "verdict": (
-                            "REJECT"
-                            if deterministic_by_id.get(_candidate_id(article))
-                            else "APPROVE"
-                        ),
-                        "findings": deterministic_by_id.get(
-                            _candidate_id(article),
-                            [],
-                        ),
-                        "hard_failure": False,
-                    }
-                    for article in candidate["articles"]
-                ],
-            }
+            review = _deterministic_review(brief, candidate, deterministic)
         else:
             repair_findings_are_deterministic = False
             try:
@@ -5070,13 +5167,10 @@ def run_writer_reviewer(run_dir: Path, client: GeminiClient, max_repairs: int = 
                 review = (
                     hydrate_rewrite_review(brief, candidate, external_review)
                     if mode == "rewrite_existing_body"
+                    else _hydrate_create_review(brief, candidate, external_review)
+                    if mode == "create"
                     else hydrate_review(brief, candidate, external_review)
                 )
-                if mode == "create":
-                    review = reconcile_external_review_with_machine_gate(
-                        review,
-                        MACHINE_OWNED_REVIEW_CODES,
-                    )
                 for item in review["articles"]:
                     item["hard_failure"] = False
             except (json.JSONDecodeError, TypeError, ValueError) as error:

@@ -85,6 +85,10 @@ class LaunchdUnitRunner:
                 if self.push_behavior in {"timeout_old", "timeout_accepted"}:
                     raise subprocess.TimeoutExpired(argv, timeout)
                 code = 0 if self.push_behavior == "accepted" else 1
+            elif operation == ["ls-files", "-v", "-z"]:
+                output = "".join(f"H scripts/{Path(module.__file__).name}\0" for module in (manifest, activation))
+            elif operation == ["config", "--bool", "--default", "false", "core.sparseCheckout"]:
+                output = "false"
             elif operation[:2] == ["config", "--get"]:
                 output = self.case.request.expected_remote
             elif operation[:2] == ["merge-base", "--is-ancestor"]:
