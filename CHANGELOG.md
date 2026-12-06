@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1558] - 2026-12-06
+
+- Release tag：`v0.3.1558`
+- 公開文章總數：1128（本次程式與打包換版，不新增公開文章）
+- 發布範圍：RSS metadata 與批次正文效能、968個未發布原題的受控全新寫作／獨立審稿接點；3題近似題保留。固定精簡打包保留四份必要輸入與完整Git blobs，原ledger停用舊批准；實際啟用依本次原流程換版收據，不冒稱968題已發布。
+- 驗證：原兩位獨立CODE GO；受審候選937項發布回歸、真Git七wrapper正反與原APF-004七段／容量readiness通過；最新自然1556／1557內容保留，程式bytes僅其自然cache token校準。最後release record、現場容量及服務／自然稿驗收另存同包原件。
+- 證據：`/Users/mattkuo/Documents/Pantheon/.work/publisher-create-redraft-20261206/RESULT-WIP.md` 與 `review/A/rereview-1/REPORT.md`、`review/B/rereview-1/REPORT.md`；新自然文章與下一週期依實際ledger／公開正文驗收。
+
 ## [0.3.1557] - 2026-12-06
 
 - Release tag：`v0.3.1557`
