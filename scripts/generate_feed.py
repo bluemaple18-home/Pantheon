@@ -8,7 +8,7 @@ from xml.sax.saxutils import escape
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
-from scripts.prerender_article_shells import PRERENDER_ARTICLES  # noqa: E402
+from scripts.agy_seo_copy_pipeline import feed_article_metadata  # noqa: E402
 
 
 WEB_DIR = Path("app/web")
@@ -48,7 +48,7 @@ def build_item(article: dict[str, str]) -> str:
 
 
 def build_feed() -> str:
-    items = "\n".join(build_item(article) for article in PRERENDER_ARTICLES)
+    items = "\n".join(build_item(article) for article in feed_article_metadata(REPO_ROOT))
     return "\n".join(
         [
             '<?xml version="1.0" encoding="UTF-8"?>',

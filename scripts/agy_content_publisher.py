@@ -53,6 +53,7 @@ TRANSACTION_RUNTIME_PATHS = (
     "scripts/agy_seo_copy_pipeline.py",
     "scripts/agy_multilingual_pipeline.py",
     "scripts/prerender_article_shells.py",
+    "scripts/generate_feed.py",
     "pnpm-lock.yaml",
     "uv.lock",
 )

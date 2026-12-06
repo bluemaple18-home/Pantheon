@@ -39,6 +39,41 @@ MODEL_ROUTE_SCHEMA_VERSION = 1
 MODEL_ROUTE_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
 
+def citability_description(description: str) -> str:
+    value = " ".join(str(description or "").split())
+    if len(value) >= 50:
+        return value[:160]
+    suffix = "閱讀時仍要搭配具體問題、情境脈絡與使用限制，不能直接當成個人結論。"
+    return f"{value}{suffix}"[:160]
+
+
+def feed_article_metadata(repo_root: Path) -> list[dict[str, Any]]:
+    """只查 Feed 消費的公開欄位，不建構全站正文。"""
+    script = """
+import { listArticleRecords, getArticlePath, getArticleSectionRecord } from './app/web/static/article-registry.js';
+const items = listArticleRecords().map((article) => ({
+  route: getArticlePath(article),
+  title: article.title || '',
+  description: article.description || '',
+  published: article.published || '',
+  product_label: getArticleSectionRecord(article.section)?.label || article.articleCategory || article.product || '文章',
+}));
+console.log(JSON.stringify(items));
+"""
+    result = subprocess.run(
+        ["node", "--input-type=module", "-e", script],
+        cwd=repo_root,
+        check=True,
+        capture_output=True,
+        text=True,
+        **formal_runtime.runtime_work_child_transport(),
+    )
+    records = json.loads(result.stdout)
+    for record in records:
+        record["description"] = citability_description(record["description"])
+    return records
+
+
 @dataclass(frozen=True)
 class ModelRouteConfig:
     schema_version: int
