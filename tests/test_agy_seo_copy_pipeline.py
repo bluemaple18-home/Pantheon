@@ -6045,6 +6045,7 @@ def test_existing_rewrite_inventory_filters_before_build(tmp_path: Path, monkeyp
         '  return {bodySections: [{heading: path, paragraphs: ["原始正文"]}],\n'
         '    published: "2026-07-01", updated: "2026-11-20"};\n'
         '}\n'
+        'export function createArticleContentBatch() { return buildArticleContent; }\n'
     )
     observed_calls = []
     original = pipeline._run_registry_node_script

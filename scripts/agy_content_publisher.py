@@ -24,6 +24,8 @@ import time
 from typing import Any, Callable
 
 from scripts import agy_multilingual_pipeline as multilingual
+from scripts import agy_create_redraft as create_redraft
+from scripts import agy_gemini_outbox as gemini_outbox
 from scripts import agy_seo_copy_pipeline as pipeline
 from scripts import pantheon_content_runtime_manifest as formal_runtime
 from scripts import pantheon_content_capacity_guard as capacity_guard
@@ -46,6 +48,12 @@ PUBLISHER_ID = "agy-content-publisher"
 LEGACY_ARTICLE_COUNT_CUTOFF = 353
 LEGACY_CUTOFF_REASON = "articles present before automated Gemini publisher v0.3.1 / harness-new-*"
 GitRunner = Callable[[Path, list[str], str | None], str]
+RUNTIME_ARTIFACT_PATHS = (
+    "artifacts/fortune_council/content_seo_execution/evidence/scale_clusters/cluster_plan.md",
+    "artifacts/fortune_council/content_seo_execution/evidence/content_matrix_v2/content-matrix-v2.json",
+    "artifacts/fortune_council/four_lane_runtime_execution/PANTHEON-G8-RELEASE-STATE-CONTRACT-V1-20260821.md",
+    "artifacts/fortune_council/four_lane_runtime_execution/PANTHEON-G8-TRANSITION-EDGE-MAP-V1-20260821.md",
+)
 TRANSACTION_RUNTIME_PATHS = (
     "app/core/article_publication_policy_v2.json",
     "scripts/agy_content_publisher.py",
@@ -54,8 +62,13 @@ TRANSACTION_RUNTIME_PATHS = (
     "scripts/agy_multilingual_pipeline.py",
     "scripts/prerender_article_shells.py",
     "scripts/generate_feed.py",
+    "scripts/agy_create_redraft.py",
+    "scripts/agy_gemini_coordinator.py",
+    "scripts/agy_gemini_outbox.py",
+    "config/agy_create_redraft_20261206.json",
     "pnpm-lock.yaml",
     "uv.lock",
+    *RUNTIME_ARTIFACT_PATHS,
 )
 _TRANSACTION_RUNTIME_AUTHORITY: ContextVar[tuple[Path, Path] | None] = ContextVar(
     "publisher_transaction_runtime_authority",
@@ -2459,6 +2472,53 @@ def _repo_clean(repo_root: Path, git: GitRunner = run_git) -> bool:
     return git(repo_root, ["status", "--porcelain"], None) == ""
 
 
+def runtime_checkout_patterns() -> list[str]:
+    """只省略非執行依賴的歷史 artifacts；Git blob 全部保留。"""
+    directories = {str(parent) for name in RUNTIME_ARTIFACT_PATHS
+                   for parent in Path(name).parents if str(parent) not in {".", "artifacts"}}
+    patterns = ["/*", "!/artifacts/*"]
+    for directory in sorted(directories, key=lambda name: (len(Path(name).parts), name)):
+        patterns.extend([f"/{directory}/", f"!/{directory}/*"])
+    return [*patterns, *(f"/{name}" for name in RUNTIME_ARTIFACT_PATHS)]
+
+
+def configure_runtime_checkout(repo_root: Path, git: GitRunner = run_git) -> None:
+    git(repo_root, ["sparse-checkout", "set", "--no-cone", "--", *runtime_checkout_patterns()], None)
+    validate_runtime_checkout(repo_root, git)
+
+
+def validate_runtime_checkout(repo_root: Path, git: GitRunner = run_git) -> None:
+    """接受全量或固定精簡版，仍拒絕隱藏檔案及其他 index 省略。"""
+    rows = [row for row in git(repo_root, ["ls-files", "-v", "-z"], None).split("\0") if row]
+    if all(row.startswith("H ") for row in rows):
+        # 全量 checkout 沿原契約；必要依賴仍由同版 runtime manifest 驗證。
+        return
+    if any(not row.startswith("H ") for row in rows):
+        if (git(repo_root, ["config", "--bool", "--default", "false", "core.sparseCheckout"], None) != "true"
+                or git(repo_root, ["config", "--bool", "--default", "true", "core.sparseCheckoutCone"], None) != "false"):
+            raise PublishBlocked("actor index has hidden worktree changes")
+        pattern_path = Path(git(repo_root, ["rev-parse", "--git-path", "info/sparse-checkout"], None))
+        if not pattern_path.is_absolute():
+            pattern_path = repo_root / pattern_path
+        if pattern_path.read_text().splitlines() != runtime_checkout_patterns():
+            raise PublishBlocked("actor runtime checkout patterns differ")
+        for row in rows:
+            flag, name = row[:2], row[2:]
+            omitted = name.startswith("artifacts/") and name not in RUNTIME_ARTIFACT_PATHS
+            if flag != ("S " if omitted else "H "):
+                raise PublishBlocked("actor index has hidden worktree changes")
+            if omitted and os.path.lexists(repo_root / name):
+                raise PublishBlocked("actor skipped artifact has materialized content")
+    for name in RUNTIME_ARTIFACT_PATHS:
+        path = repo_root / name
+        if not path.is_file() or path.is_symlink():
+            raise PublishBlocked("actor required runtime artifact is missing")
+        actual = git(repo_root, ["hash-object", "--no-filters", name], None)
+        expected = git(repo_root, ["rev-parse", f"HEAD:{name}"], None)
+        if actual != expected:
+            raise PublishBlocked("actor required runtime artifact differs from fixed Git blob")
+
+
 def deployment_preflight(
     repo_root: Path,
     queue_root: Path,
@@ -3924,6 +3984,84 @@ def _assert_batch_unique(candidates: list[dict[str, Any]]) -> None:
         raise PublishBlocked(f"batch writing policy findings: {codes}")
 
 
+def _validate_redraft_publication(
+    repo_root: Path | None, queue_root: Path, state: dict[str, Any],
+    candidate: dict[str, Any], review: dict[str, Any],
+) -> None:
+    """本輪新題只能消費同一新 run 的 Writer／Reviewer 成功原件。"""
+    run_id = str(state["run_id"])
+    marked = "create_redraft" in state or run_id.startswith("redraft-new-v1-")
+    if repo_root is None:
+        if marked:
+            raise PublishBlocked("create redraft requires source authority")
+        return
+    campaign = create_redraft.load_campaign(repo_root)
+    if campaign is not None:
+        controlled_ids = {item["article_id"] for key in ("ready", "held") for item in campaign[key]}
+        marked = marked or any(article.get("id") in controlled_ids for article in candidate["articles"])
+    run_dir = Path(str(state["run_dir"]))
+    brief_path = run_dir / "brief.json"
+    # 普通舊 run 沿原介面；本輪 topic 的舊稿在 collector 前段排除。
+    if not brief_path.is_file():
+        if marked:
+            raise PublishBlocked("create redraft brief is missing")
+        return
+    brief = _read_json(brief_path)
+    lineage = create_redraft.validate_lineage(repo_root, queue_root, state, brief)
+    if lineage is None:
+        if marked:
+            raise PublishBlocked("create redraft candidate lacks required lineage")
+        return
+    if (run_dir.name != run_id or run_dir.resolve() != run_dir
+            or [article["id"] for article in candidate["articles"]] != [lineage["article_id"]]):
+        raise PublishBlocked("create redraft candidate identity differs")
+    evidence = _read_json(run_dir / "run-evidence.json")
+    digest = lambda value: hashlib.sha256(pipeline.compact_json_bytes(value)).hexdigest()
+    if (evidence.get("run_id") != run_id or evidence.get("mode") != "create"
+            or evidence.get("candidate_sha256") != digest(candidate)
+            or evidence.get("review_sha256") != digest(review)
+            or type(evidence.get("attempts")) is not int or evidence["attempts"] < 1):
+        raise PublishBlocked("create redraft evidence is not bound to candidate and review")
+    attempt = run_dir / "attempts" / f"{evidence['attempts']:02d}"
+    if (_read_json(attempt / "candidate.json") != candidate
+            or _read_json(attempt / "review.json") != review):
+        raise PublishBlocked("create redraft attempt output differs")
+    namespace = hashlib.sha256(run_id.encode()).hexdigest()[:24]
+    model_routes = pipeline.model_route_config_from_environment().routes
+    consumed_models: set[str] = set()
+    for role, external_name in (("writer", "external-candidate.json"), ("reviewer", "external-review.json")):
+        operation = _read_json(attempt / f"{role}-operation.json")
+        identity = operation.get("outbox")
+        external = _read_json(attempt / external_name)
+        if (operation.get("role") != role or operation.get("status") != "success"
+                or type(identity) is not dict or identity.get("namespace") != namespace
+                or identity.get("result_sha256") != digest(external)
+                or re.fullmatch(r"[0-9a-f]{40}", str(identity.get("job_id") or "")) is None):
+            raise PublishBlocked("create redraft lacks fresh Writer or Reviewer operation")
+        lane_root = queue_root / "lanes" / "new"
+        request = gemini_outbox._load_known_external_request(lane_root, identity["job_id"])
+        gemini_outbox.validate_external_request(request)
+        response = _read_json(lane_root / "inbox" / f"{identity['job_id']}.json")
+        if (request["namespace"] != namespace or request["role"] != role
+                or request["request_sha256"] != identity.get("request_sha256")
+                or request["model"] != operation.get("model")
+                or request["model"] not in model_routes[role]
+                or request["prompt_sha256"] != operation.get("prompt_sha256")
+                or request["schema_sha256"] != operation.get("schema_sha256")
+                or response.get("job_id") != request["job_id"]
+                or response.get("request_sha256") != request["request_sha256"]
+                or response.get("model") != request["model"]
+                or response.get("result") != external):
+            raise PublishBlocked("create redraft request or response identity differs")
+        consumed_models.add(request["model"])
+    if len(consumed_models) != 2:
+        raise PublishBlocked("create redraft requires distinct Writer and Reviewer models")
+    today = datetime.now(CONTINUOUS_TIMEZONE).date().isoformat()
+    if any(article.get("published") != today or article.get("updated") != today
+           for article in candidate["articles"]):
+        raise PublishBlocked("create redraft first publication date requires a fresh review")
+
+
 def collect_ready_runs(
     queue_root: Path,
     state_root: Path,
@@ -3935,6 +4073,8 @@ def collect_ready_runs(
     selected_run_ids = _normalize_exact_run_ids(exact_run_ids)
     ledger = _load_ledger(state_root)
     quarantined = {str(item.get("run_id")) for item in ledger["quarantined_runs"]}
+    campaign = create_redraft.load_campaign(repo_root) if repo_root is not None else None
+    retired = create_redraft.retired_run_ids(campaign) if campaign is not None else set()
     ready: list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]] = []
     reference_articles = (
         pipeline.load_publication_reference_corpus(repo_root)
@@ -3944,6 +4084,8 @@ def collect_ready_runs(
     for state_path in _selected_run_files(
         queue_root, state_root, "create", selected_run_ids
     ):
+        if _read_json(state_path).get("run_id") in retired:
+            continue
         try:
             state, candidate, review = _load_completed_run(state_path)
         except PublishBlocked:
@@ -3963,6 +4105,11 @@ def collect_ready_runs(
             continue
         if not _review_is_clean_approve(review):
             _record_quarantine(state_root, state, REVIEWER_QUARANTINE_REASON)
+            continue
+        try:
+            _validate_redraft_publication(repo_root, queue_root, state, candidate, review)
+        except (OSError, KeyError, TypeError, ValueError, PublishBlocked):
+            _record_quarantine(state_root, state, "create redraft fresh Writer/Reviewer proof rejected")
             continue
         findings = (
             pipeline.quality_findings(

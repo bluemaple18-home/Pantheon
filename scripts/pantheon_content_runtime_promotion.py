@@ -2459,8 +2459,13 @@ def _pg_spec(request: PublisherGuardRequest, commands, *, receipt=None, restorin
     _pg_require(_pg_git(commands, actor, "rev-parse", "HEAD") == request.target_sha
                 and new.get("actor_head") == request.target_sha, "actor target SHA mismatch")
     _pg_require(not _pg_git(commands, actor, "status", "--porcelain", "--untracked-files=all"), "actor not clean")
-    _pg_require(all(line.startswith("H ") for line in _pg_git(commands, actor, "ls-files", "-v").splitlines()),
-                "actor index has hidden worktree changes")
+    from scripts import agy_content_publisher as publisher
+    try:
+        publisher.validate_runtime_checkout(
+            actor, lambda repo, args, _input=None: _pg_git(commands, repo, *args),
+        )
+    except (OSError, ValueError, publisher.PublishBlocked) as error:
+        _pg_require(False, str(error))
     _pg_require(all(not line.startswith(("120000 ", "160000 "))
                     for line in _pg_git(commands, actor, "ls-files", "--stage").splitlines()),
                 "actor tracked symlink/submodule is not self-contained")

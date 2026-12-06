@@ -21,6 +21,7 @@ from typing import Any, Callable, Iterator
 from urllib.parse import urlsplit
 
 from scripts import agy_content_publisher as publisher
+from scripts import agy_create_redraft as create_redraft
 from scripts import agy_editorial_contracts as editorial_contracts
 from scripts import agy_multilingual_pipeline as multilingual
 from scripts import agy_seo_copy_pipeline as pipeline
@@ -809,6 +810,8 @@ def _activate_run_reservation(
             if brief.get("run_id") != run_id or staging_run_dir.name != run_id:
                 raise ValueError("exact run identity closure failed")
             identity_envelope = _identity_envelope_from_brief(brief)
+            if "create_redraft" in brief:
+                create_redraft._validate_reserved_lineage(queue_root, brief)
             if run_dir.exists():
                 raise ValueError("exact run identity is already in use")
             staging_identity = staging_run_dir.stat()
@@ -826,6 +829,8 @@ def _activate_run_reservation(
                 "updated_at": now,
                 "identity_envelope": identity_envelope,
             }
+            if "create_redraft" in brief:
+                state["create_redraft"] = brief["create_redraft"]
             transition_path.unlink()
             _write_json_exclusive(state_path, state)
             active_created = True
@@ -915,6 +920,8 @@ def register_run(
     state["routing_schema_version"] = ROUTING_SCHEMA_VERSION
     state["mode"] = mode
     state["lane"] = lane
+    if "create_redraft" in brief:
+        state["create_redraft"] = brief["create_redraft"]
     atomic_write_json(path, state)
     return state
 
@@ -6057,6 +6064,9 @@ def _seed_exact_new_matrix_run(
 ) -> dict[str, Any]:
     if EXACT_RUN_ID_PATTERN.fullmatch(exact_run_id) is None:
         raise ValueError("exact run id format is invalid")
+    campaign = create_redraft.load_campaign(repo_root)
+    if campaign is not None:
+        create_redraft._registry(queue_root)
     run_dir = run_root / exact_run_id
     correlation_id = secrets.token_hex(16)
     reservation_token = secrets.token_hex(16)
@@ -6072,6 +6082,8 @@ def _seed_exact_new_matrix_run(
     try:
         active_create_before = _active_count_by_mode(queue_root, "create")
         excluded_ids = _registered_article_ids_by_mode(queue_root, "create")
+        if campaign is not None:
+            excluded_ids.update(item["article_id"] for key in ("ready", "held") for item in campaign[key])
         paths = pipeline.prepare_matrix_runs(
             repo_root,
             exact_run_id,
@@ -6111,6 +6123,37 @@ def _seed_exact_new_matrix_run(
         raise
 
 
+def _seed_create_redraft(
+    repo_root: Path, queue_root: Path, run_root: Path, campaign: dict[str, Any],
+) -> dict[str, Any] | None:
+    brief = create_redraft._next_brief(repo_root, queue_root, run_root, campaign)
+    if brief is None:
+        return None
+    run_id = brief["run_id"]
+    run_dir = run_root / run_id
+    correlation_id, token = secrets.token_hex(16), secrets.token_hex(16)
+    staging_root = run_root / ".exact-run-staging" / token
+    staging_dir = staging_root / run_id
+    _reserve_run_identity(run_id, run_dir, queue_root, correlation_id, token)
+    try:
+        staging_dir.mkdir(parents=True, exist_ok=False)
+        pipeline.write_json(staging_dir / "brief.json", brief)
+        prepared = _brief(staging_dir)
+        state = {
+            "run_id": run_id, "identity_envelope": _identity_envelope_from_brief(prepared),
+            "create_redraft": prepared["create_redraft"],
+        }
+        create_redraft.validate_lineage(repo_root, queue_root, state, prepared)
+        create_redraft._admission(repo_root, queue_root, prepared)
+        return _activate_run_reservation(run_id, staging_dir, run_dir, queue_root, correlation_id, token)
+    except BaseException:
+        try:
+            _cleanup_staging(staging_root)
+        finally:
+            _release_run_reservation(run_id, run_dir, queue_root, correlation_id, token)
+        raise
+
+
 def seed_new_matrix_runs(
     repo_root: Path,
     queue_root: Path,
@@ -6132,12 +6175,18 @@ def seed_new_matrix_runs(
         )
     if min_active_runs <= 0 or max_new_runs <= 0 or max_articles_per_run <= 0:
         return {"status": "disabled", "created": 0, "created_run_ids": []}
+    campaign = create_redraft.load_campaign(repo_root)
+    if campaign is not None:
+        # 先只讀驗明，避免既有相容性掃描回填本輪須保留的歷史原件。
+        create_redraft._registry(queue_root)
     active_create = _active_count_by_mode(queue_root, "create")
     if active_create >= min_active_runs:
         return {"status": "active_floor_met", "created": 0, "created_run_ids": [], "active_create": active_create}
 
     created: list[str] = []
     excluded_ids = _registered_article_ids_by_mode(queue_root, "create")
+    if campaign is not None:
+        excluded_ids.update(item["article_id"] for key in ("ready", "held") for item in campaign[key])
     for _ in range(min(1, max_new_runs, min_active_runs - active_create)):
         run_prefix = _next_new_matrix_run_prefix(run_root, queue_root)
         paths = pipeline.prepare_matrix_runs(
@@ -6149,6 +6198,10 @@ def seed_new_matrix_runs(
             max_articles_per_run=min(1, max_articles_per_run),
         )
         if not paths:
+            if campaign is not None:
+                state = _seed_create_redraft(repo_root, queue_root, run_root, campaign)
+                if state is not None:
+                    created.append(str(state["run_id"]))
             break
         for brief_path in paths[:1]:
             state = register_run(brief_path.parent, queue_root)

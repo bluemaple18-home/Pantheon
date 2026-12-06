@@ -2244,7 +2244,8 @@ def load_publication_reference_corpus(repo_root: Path) -> list[dict[str, Any]]:
     """載入全量可見正文，讓新文與重寫不只和當批比較。"""
     script = """
 import { getArticlePath, listArticleRecords } from './app/web/static/article-registry.js';
-import { buildArticleContent } from './app/web/static/article-meta.js';
+import { createArticleContentBatch } from './app/web/static/article-meta.js';
+const buildArticleContent = createArticleContentBatch();
 const origin = 'https://www.mysticpantheon.com';
 console.log(JSON.stringify(listArticleRecords().map((article) => {
   const path = getArticlePath(article);
@@ -2501,7 +2502,8 @@ def _existing_rewrite_inventory(
 ) -> dict[str, dict[str, Any]]:
     script = "const selectedIds = " + json.dumps(article_ids) + ";\n" + """
 import { getArticlePath, listArticleRecords } from './app/web/static/article-registry.js';
-import { buildArticleContent } from './app/web/static/article-meta.js';
+import { createArticleContentBatch } from './app/web/static/article-meta.js';
+const buildArticleContent = createArticleContentBatch();
 const origin = 'https://www.mysticpantheon.com';
 console.log(JSON.stringify(listArticleRecords()
   .filter((record) => selectedIds === null || selectedIds.includes(String(record.id)))
@@ -4836,6 +4838,9 @@ def _generate_with_receipt(
         if type(selected_model) is str and selected_model:
             receipt["model"] = selected_model
     receipt["status"] = "success"
+    provenance = getattr(client, "operation_provenance", None)
+    if callable(provenance):
+        receipt["outbox"] = provenance(role)
     receipt["finished_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
     write_json(receipt_path, receipt)
     return result

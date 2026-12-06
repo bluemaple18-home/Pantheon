@@ -1603,10 +1603,11 @@ def test_all_slots_quota_blocked_preserves_primary_and_allows_fallback_model(
         def __exit__(self, *_args: object) -> None:
             return None
 
-        def read(self) -> bytes:
-            return json.dumps(
+        def read(self, size: int = -1) -> bytes:
+            raw = json.dumps(
                 {"candidates": [{"content": {"parts": [{"text": "{\"ok\":true}"}]}}]}
             ).encode()
+            return raw if size < 0 else raw[:size]
 
     monkeypatch.setattr(
         pipeline,
