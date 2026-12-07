@@ -64,7 +64,7 @@ def plist_for(m,label,manifest_path,ready):
                 '--legacy-state-root',m['publisher_state_root'],
                 '--legacy-run-root',str(Path(m['actor_root'])/'.work/gsc-copy'),'--legacy-sweep','--lane-mode','cycle']
         else:
-            inner=[m['python_executable'],'-m','scripts.agy_gemini_runner','--queue-root',m['queue_root'],
+            inner=[m['python_executable'],'-m','scripts.agy_gemini_runner','--queue-root',str(Path(m['queue_root'])/'lanes'/label.removeprefix('com.pantheon.agy-gemini-')),
                 '--lane',label.removeprefix('com.pantheon.agy-gemini-'),'process-once']
     args=[m['python_executable'],'-m','scripts.pantheon_content_runtime_manifest','barrier-exec',
         '--barrier',str(barrier),'--expected-digest',m['manifest_digest'],'--manifest',str(manifest_path),
@@ -131,19 +131,26 @@ class HybridHost:
             p.wait(timeout=5)
 
 
-def _run_real_git_source_outcome(tmp_path,mode,*,full=False):
+def _run_real_git_source_outcome(tmp_path,mode,*,full=False,compact=False):
     started=time.time()
     source=tmp_path/'source';source.mkdir();bare=tmp_path/'remote.git'
     subprocess.run(['/usr/bin/git','init','--bare','--template=','--initial-branch=main',str(bare)],check=True,capture_output=True)
     git(source,'init','--template=','--initial-branch=main')
+    if compact:
+        for name in (*publisher.RUNTIME_ARTIFACT_PATHS,'artifacts/obsolete/history.txt'):
+            path=source/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_text(name+'\n')
     (source/'epoch.txt').write_text('before');before=commit(source,'before')
     git(source,'remote','add','origin',str(bare));git(source,'push','origin','HEAD:refs/heads/main')
     old_actor=tmp_path/'old-actor';subprocess.run(['/usr/bin/git','clone','--no-local','--template=',str(source),str(old_actor)],check=True,capture_output=True)
+    if compact:
+        publisher.configure_runtime_checkout(old_actor)
     scripts=source/'scripts';scripts.mkdir();(scripts/'__init__.py').write_text('')
     for name in ['pantheon_content_runtime_manifest.py','pantheon_runtime_activation.py','pantheon_content_runtime_promotion.py']:
         (scripts/name).write_bytes((ROOT/'scripts'/name).read_bytes())
     (source/'epoch.txt').write_text('target');target=commit(source,'target')
     actor=tmp_path/'actor';subprocess.run(['/usr/bin/git','clone','--no-local','--template=',str(source),str(actor)],check=True,capture_output=True);git(actor,'remote','set-url','origin',str(bare))
+    if compact:
+        publisher.configure_runtime_checkout(actor)
     queue=tmp_path/'queue';state=tmp_path/'state';logs=tmp_path/'logs';launch=tmp_path/'launch';stage=tmp_path/'stage'
     for p in [queue,state,logs,launch,stage]:p.mkdir()
     (state/'runtime-work.lock').touch(mode=0o600)
@@ -308,6 +315,11 @@ def test_real_git_source_outcome_and_real_wrapper_pair(tmp_path,mode):
 @pytest.mark.parametrize('mode',['success','reject','lost_ack','release_gap','cleanup_gap'])
 def test_real_git_mixed_previous_and_seven_real_wrappers(tmp_path,mode):
     _run_real_git_source_outcome(tmp_path,mode,full=True)
+
+
+@pytest.mark.parametrize('mode',['success','reject','lost_ack'])
+def test_fixed_compact_profile_preserves_real_guard_and_seven_wrappers(tmp_path,mode):
+    _run_real_git_source_outcome(tmp_path,mode,full=True,compact=True)
 
 
 @pytest.mark.parametrize('mode',[0o600,0o644])

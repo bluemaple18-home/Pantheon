@@ -1,0 +1,52 @@
+# 固定上下版的最小重做
+
+👉 [假設與目標確認] Owner於2026-12-07明示照減法裁決重做並完成同候選CC、Astra覆核。沿原研究分支codex/source-research-topic-cutover-20261207-103949，以09bf2ea61f1為前件。只做本機隔離；主線、正式環境及外部remote保持未操作。先前兩輪快照、NO_GO、原件及反例保留。
+
+## 唯一控制流程
+
+切換前在Git準備候選，上版及退版均走原quiesce→plan／prepare→EX內原子source push確認TARGET→歷史已結案事故退場／在途保全→七服務安裝／barrier→EX釋放及健康讀回。資料改動中斷時，原recover沿同一receipt前進，已完成來源推進不重送。
+
+退版準備一筆目前已接受source的descendant提交，恢復固定已驗SHA的scripts／config tree並保留已接受正文／ledger；沿原release record、版本與annotated tag核對。已驗目標與hash、相容設定、演練引用仍須備妥。本次交易負責實際健康，不重新判讀歷史HEALTHY事件。
+
+刪除本輪額外runtime_restore介面、歷史HEALTHY解析器、受控target-only分岔及保全開關。普通受控換版必經保全；原capacity_stop_handoff／attended window沿既有專用契約。原非受控介面不擴張。
+
+在途原件依既有queue／registry／ledger擁有權封存，保留run ID，晚回件不接新工作，已發布內容不倒退。首次source push前重用inventory唯讀核對封印及未決發布；任何未知拒絕。
+
+歷史結案沿原cap.inspect／reader驗明，再封存原件及固定after INTENT。每次寫入前驗摘要與即時容量；cancel先核已封before，缺檔／替換不得復機。只保留原receipt、原鎖與原helper hash封印，不新增native UUID、現役回指registry或通用事故框架。
+
+## 修改與分工
+
+主線是唯一產品writer。可改原promotion controller、release preservation helper、直接受影響測試及本卡；不改Publisher、Coordinator、runtime reader與Guard產品。原Worker僅在controller-integration/minimal準備重放腳本，產品唯讀。
+
+完整沙箱走既有project_sandbox_policy與tmp lifecycle，容量、檔案及清理先准入，舊sandbox不動。控制器原子push只允許該受管root內私有bare庫，不推送研究分支或外部目的地。結束前保存必要原件與正文證據，再exact-owned回收本輪可重建沙箱。
+
+## 最小驗收
+
+1. 原controlled release push不可省略，沒有保全漏選開關與歷史健康依賴；UP與DOWN同一入口。
+2. 真EX、在途中斷同receipt收斂、run ID不重用、晚回件／已發布稿不重發、ledger與正文保留。
+3. 歷史退場的未知before、錯INTENT、當前容量未知在任何現役寫入／復機前拒絕；合法Guard前進用真barrier／七ACK驗回。
+4. 真Publisher隔離transaction另發不同文章，HTTP200且靜態正文可見；app shell限制明列。
+5. 原自然matrix sweep無exact_run_ids、無手工brief／register，sweep非null、下一輪有唯一Writer request。
+6. 程式／測試／重放指紋固定後，CC claude-opus-5/high與Astra gpt-6.2-astra/high同輪獨立覆核。GREEN與程序結束不代替覆核／主線接受。
+
+證據根為/Users/mattkuo/Documents/Pantheon/.work/create-topic-pretest-20261207/research-worktrees/topic-cutover-evidence，本輪寫controller-integration/minimal與controller-review/minimal。前件裁決為controller-review/repair2/MAINLINE-DECISION.md。原生主機量測與fixture代接分開記，local成功不外推正式環境。Python沿既有.venv，Node用pnpm；不安裝新依賴、不擴充架構。
+
+## 同收據權威的最小補齊
+
+指定Astra獨立覆核發現兩個原時點缺口，已先用原控制器反例重現。普通受控交易也沿用原推送證明，只有同收據已完成的EX內原子推送才能進保全；同值TARGET無我方推送依據時，不自動復機。普通quiesce亦把原cap已驗事故權威放入既有guard_stop_authority，plan落盤前的缺件／替換不能取消復機；沿原事故權威比對，合法Guard取樣更新仍可取消，不另封歷史HEALTHY。
+
+兩份直接測試以既有project_sandbox_pytest_policy及ai_core_pytest_storage重跑，沒有改policy／監測器；反例舊程式6 failed／65 passed，修正後73 passed。完整上下版與同候選覆核仍須以後續固定提交和本輪實跑原件為準。先前9156及其NO_GO／成功旅程原件均保留，不冒用舊GO。
+
+普通換版保留原本的傳輸恢復語意：同收據原子命令已結束、遠端精確符合候選時，即使命令回覆非零或逾時，或推送讀回尚未落盤，原recover仍可對帳前進而不重送。容量事故專用路徑仍要求原零退出證明，未知程序狀態仍拒絕。沿既有測試增列必要案例，先重現4項傳輸回歸及1項讀回中斷，再驗10項針對性案例通過。
+
+Astra限縮複審確認原兩P1閉合，但指出首次遠端查詢UNKNOWN已落盤時也須能對帳。根因同為把首次觀測當成永久權威，始於d008普通交易接入容量專用proof；a873只處理INTENT不足。純記憶體執行原proof先重現此反例，再補沿原事件對帳並保留remote_revalidation_before；UNKNOWN當下仍停止，後續須精確TARGET、原lease與唯一終態命令才可續行。原整合案例增列此狀態，不另建測試框架。此後完整測試與整段旅程尚未重跑：a873的05演練被原暫存監測I/O故障停住，現場隔離保留，不把先前489項或d008完整04冒算新修正通過。CC本輪一次240秒到限無完整回件，不自動續費。
+
+## 最新主線整合與上版準備
+
+Owner明示轉主線準備上版。以遠端main f48950376cae717c0a0c1146b78c44fe1cfd5b04（v0.3.1576）為第一父線，整合已驗研究a0ec53a2b6c55a6292b4aaffa8eec748b48b35d4與原已驗程式前置；原Publisher namespace選定v0.3.1577，不重用研究版號。不改最新主線的正文、ledger、SEO及其他已接受發布資料。
+
+scripts/config與已驗研究一致；article-meta.js及test_web.py保留最新主線內容再合入共用索引。以本卡所在提交固定新候選，舊a0ec收據只證明未變程式，不能冒作新主線候選已驗。受影響既有測試、版本／tag核對及同候選完整上下版後才接受；不重開全案架構審。
+
+新整合worktree位於外接碟；預設主目錄83筆未提交工作與舊隔離原件保留。正式plist／manifest唯讀核對指向已驗858d actor，未改服務。只有本機整合與準備，尚未授權外部push、停服、部署、排程或canary。本機暫存fixture設定不作正式容量／控制權證明。
+
+本次準備證據根：/Users/mattkuo/Documents/Pantheon/.work/create-topic-pretest-20261207/research-worktrees/topic-cutover-evidence/mainline-prep-20261207。實測結果及最新候選SHA在該目錄收據；上版前須以原正式入口重新核對遠端main、現場容量及權威。

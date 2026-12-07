@@ -982,6 +982,11 @@ class OutboxGeminiClient:
             "reviewer": self.reviewer_model,
         }
         self.transport = self._outbox_transport
+        self._completed_operations: dict[str, dict[str, str]] = {}
+
+    def operation_provenance(self, role: str) -> dict[str, str]:
+        """回傳本 client 真正消費成功的 request 與輸出身分。"""
+        return dict(self._completed_operations[role])
 
     def _quota_state_path(self, role: str) -> Path:
         return self.queue_root / "model-routing" / f"{role}-quota-blocks.json"
@@ -1141,6 +1146,18 @@ class OutboxGeminiClient:
                             break
                     raise
                 self._active_models[role] = model
+                completed = request
+                while (request_root / "failed" / f"{completed['job_id']}.json").exists():
+                    replacement = _load_failed_external_replacement(request_root, completed)
+                    if replacement is None:
+                        raise ValueError("successful operation has no closed replacement request")
+                    completed = replacement
+                self._completed_operations[role] = {
+                    "namespace": str(completed["namespace"]),
+                    "job_id": str(completed["job_id"]),
+                    "request_sha256": str(completed["request_sha256"]),
+                    "result_sha256": hashlib.sha256(_json_bytes(result)).hexdigest(),
+                }
                 if model != primary:
                     atomic_write_json(
                         self.queue_root

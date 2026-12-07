@@ -3043,7 +3043,10 @@ const ARTICLE_BODY_LIBRARY = {
 };
 
 export function buildArticleContent(pathname, origin, defaults = {}) {
-  const view = resolveArticleView(pathname, origin, defaults);
+  return buildArticleContentFromView(resolveArticleView(pathname, origin, defaults));
+}
+
+function buildArticleContentFromView(view) {
   if (view.content) return view.content;
   const { metadata, route, article, section, intent, productTheme, managedArticle, localeRecord } = view;
   return {
@@ -3054,8 +3057,7 @@ export function buildArticleContent(pathname, origin, defaults = {}) {
   };
 }
 
-// 僅供單次生成程序使用；正文仍由原 builder 計算一次。
-export function buildArticleHydrationMetadataIndex(origin, defaults = {}) {
+function createArticleBuildContext() {
   const records = listArticleRecords();
   const byPath = new Map(records.map((article) => [getArticlePath(article), article]));
   const siblings = new Map();
@@ -3079,7 +3081,22 @@ export function buildArticleHydrationMetadataIndex(origin, defaults = {}) {
     context.topics.set(article, new Set(getArticleTopicSlugs(article, context)));
   }
   for (const group of siblings.values()) group.sort((a, b) => context.compare(String(a.serial || ""), String(b.serial || "")));
-  return Object.fromEntries(records.map((article) => {
+  return context;
+}
+
+// 僅供同一來源、同一 Node 程序的一批文章共用索引。
+export function createArticleContentBatch() {
+  const context = createArticleBuildContext();
+  return (pathname, origin, defaults = {}) => {
+    const batchContext = context.byPath.has(pathname) ? context : null;
+    return buildArticleContentFromView(resolveArticleView(pathname, origin, defaults, batchContext));
+  };
+}
+
+// 正文仍由原 builder 計算一次。
+export function buildArticleHydrationMetadataIndex(origin, defaults = {}) {
+  const context = createArticleBuildContext();
+  return Object.fromEntries(context.records.map((article) => {
     const pathname = getArticlePath(article);
     const { metadata } = resolveArticleView(pathname, origin, defaults, context);
     if (!metadata || metadata.contentType !== "Article" || metadata.canonicalPath !== pathname) {

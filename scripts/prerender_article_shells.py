@@ -16,6 +16,7 @@ sys.path.insert(0, str(REPO_ROOT))
 from main import ARTICLE_PUBLISHED_DATE, ARTICLE_UPDATED_DATE, SITE_ORIGIN, article_updated_date, render_article_shell_from_meta  # noqa: E402
 from scripts import pantheon_content_runtime_manifest as formal_runtime
 from scripts import agy_seo_copy_pipeline as pipeline  # noqa: E402
+from scripts.agy_seo_copy_pipeline import citability_description  # noqa: E402
 
 
 WEB_DIR = Path("app/web")
@@ -41,14 +42,13 @@ PRODUCT_HUBS = {
         "description": "Pantheon 星座文章主頁，整理星盤、上升星座、月亮星座、金星星座與感情需求，避免把單一星座當成完整結論。",
     },
 }
-MIN_CITABILITY_DESCRIPTION_LEN = 50
-MAX_CITABILITY_DESCRIPTION_LEN = 160
 
 
 def registry_articles() -> list[dict[str, Any]]:
     script = """
 import { listArticleRecords, getArticlePath, getArticleSectionRecord } from './app/web/static/article-registry.js';
-import { buildArticleContent } from './app/web/static/article-meta.js';
+import { createArticleContentBatch } from './app/web/static/article-meta.js';
+const buildArticleContent = createArticleContentBatch();
 const records = listArticleRecords().map((article) => {
   const path = getArticlePath(article);
   const content = buildArticleContent(path, 'https://www.mysticpantheon.com', {
@@ -117,14 +117,6 @@ console.log(JSON.stringify(records));
         **formal_runtime.runtime_work_child_transport(),
     )
     return json.loads(result.stdout)
-
-
-def citability_description(description: str) -> str:
-    value = " ".join(str(description or "").split())
-    if len(value) >= MIN_CITABILITY_DESCRIPTION_LEN:
-        return value[:MAX_CITABILITY_DESCRIPTION_LEN]
-    suffix = "閱讀時仍要搭配具體問題、情境脈絡與使用限制，不能直接當成個人結論。"
-    return f"{value}{suffix}"[:MAX_CITABILITY_DESCRIPTION_LEN]
 
 
 def target_for_route(route: str) -> str:

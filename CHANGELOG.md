@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1577] - 2026-12-07
+
+- Release tag：`v0.3.1577`
+- 公開文章總數：1129
+- 發布範圍：整合已驗新版題庫寫審／發布、精簡 runtime、上下版共用控制器與在途保全；保留 v0.3.1576 全部已接受正文及發布紀錄，不新增文章。
+- 驗證：受影響既有測試、同候選隔離上下版／在途保全／另發與自然接單、主線整合差異覆核及原 release record gate；實測收據依任務卡，正式啟用未執行。
+- 證據：`docs/task_cards/topic_release_controller_20261207.md`
+
 ## [0.3.1576] - 2026-12-07
 
 - Release tag：`v0.3.1576`

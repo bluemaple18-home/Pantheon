@@ -2063,7 +2063,7 @@ def _pg_push_source(request, receipt, commands):
 
 
 def _pg_capacity_stop_source_proof(request, receipt, remote):
-    """只接受同收據已完成的原子推送；不重新判定不明結果。"""
+    """只對帳本收據已送命令；容量事故仍保留原本的零退出要求。"""
     events = receipt["events"]
     pushes = [row for row in events if row["action"] == "source-push"]
     release = receipt["plan"]["release"]
@@ -2079,16 +2079,23 @@ def _pg_capacity_stop_source_proof(request, receipt, remote):
                 and push.get("source_repo") == str(request.source_repo) and push.get("ref") == request.remote_ref
                 and push.get("before_sha") == request.before_sha and push.get("lease") == receipt["lease"],
                 "capacity stop handoff push authority changed")
-    _pg_require(push["outcome"] == "READBACK" and push["remote"] == remote,
-                "capacity stop atomic push intent UNKNOWN")
     expected = _pg_release_push_arguments(request)
     commands = [row for row in events[events.index(push) + 1:]
                 if row["action"] == "command" and row.get("argv") == expected]
     _pg_require(len(commands) == 1, "capacity stop atomic push command UNKNOWN")
     command = commands[0]
-    confirmed = (command.get("outcome") == "READBACK" and command.get("returncode") == 0
-                 and command.get("child_terminal") is True and command.get("group_terminal") is True)
+    terminal = (command.get("child_terminal") is True and command.get("group_terminal") is True)
+    confirmed = ((command.get("outcome") == "READBACK" and command.get("returncode") == 0 and terminal)
+                 if request.capacity_stop_handoff else
+                 terminal or command.get("terminal_revalidation", {}).get("group_absent") is True)
     _pg_require(confirmed, "capacity stop atomic push outcome UNKNOWN")
+    if not request.capacity_stop_handoff and (push["outcome"] == "INTENT"
+            or (push["outcome"] == "READBACK" and push["remote"].get("status") == "UNKNOWN")):
+        runtime_manifest.assert_runtime_shutdown_lease(Path(receipt["plan"]["state_root"]))
+        _pg_finish(request, receipt, push, remote=remote, remote_revalidation_before=push["remote"],
+                   terminal_verified_at=push.get("terminal_verified_at") or _utc_now())
+    _pg_require(push["outcome"] == "READBACK" and push["remote"] == remote,
+                "capacity stop atomic push intent UNKNOWN")
 
 
 def _pg_remote(request, commands, *, expected_release=None) -> dict[str, Any]:
@@ -2360,6 +2367,8 @@ def _pg_helper_identities(request):
     modules = (runtime_manifest, _pg_activation())
     if request.capacity_stop_handoff:
         modules += (_pg_capacity_stop(),)
+    elif _pg_preservation_required(request):
+        modules += (_pg_capacity_stop(), _pg_capacity_stop().guard)
     return {module.__name__: file_sha256(Path(module.__file__)) for module in modules}
 
 
@@ -2401,7 +2410,7 @@ def _pg_spec(request: PublisherGuardRequest, commands, *, receipt=None, restorin
     if request.controlled_quiesce:
         _pg_require(request.push_source is True and request.release_tag is not None
                     and request.remote_ref == "refs/heads/main" and request.lock_budget_seconds <= 60,
-                    "controlled quiesce requires release push to main within 60s")
+                    "controlled quiesce requires explicit release push within 60s")
     _pg_require(type(request.push_source) is bool, "push_source must be an explicit boolean")
     _pg_require(request.release_tag is None or (request.push_source is True
                 and isinstance(request.release_tag, str)
@@ -2459,8 +2468,13 @@ def _pg_spec(request: PublisherGuardRequest, commands, *, receipt=None, restorin
     _pg_require(_pg_git(commands, actor, "rev-parse", "HEAD") == request.target_sha
                 and new.get("actor_head") == request.target_sha, "actor target SHA mismatch")
     _pg_require(not _pg_git(commands, actor, "status", "--porcelain", "--untracked-files=all"), "actor not clean")
-    _pg_require(all(line.startswith("H ") for line in _pg_git(commands, actor, "ls-files", "-v").splitlines()),
-                "actor index has hidden worktree changes")
+    from scripts import agy_content_publisher as publisher
+    try:
+        publisher.validate_runtime_checkout(
+            actor, lambda repo, args, _input=None: _pg_git(commands, repo, *args),
+        )
+    except (OSError, ValueError, publisher.PublishBlocked) as error:
+        _pg_require(False, str(error))
     _pg_require(all(not line.startswith(("120000 ", "160000 "))
                     for line in _pg_git(commands, actor, "ls-files", "--stage").splitlines()),
                 "actor tracked symlink/submodule is not self-contained")
@@ -2471,6 +2485,9 @@ def _pg_spec(request: PublisherGuardRequest, commands, *, receipt=None, restorin
     _pg_git(commands, actor, "fsck", "--full", "--no-reflogs")
     _pg_require(_pg_git(commands, request.source_repo, "config", "--get", "remote.origin.url")
                 == request.expected_remote, "source origin mismatch")
+    _pg_require(_pg_git(commands, request.source_repo, "rev-parse", request.target_sha + "^{commit}")
+                == request.target_sha, "source target commit unavailable")
+    _pg_git(commands, request.source_repo, "merge-base", "--is-ancestor", request.before_sha, request.target_sha)
     release = _pg_validate_push_source(request, commands) if request.push_source else None
     _pg_git(commands, actor, "merge-base", "--is-ancestor", request.before_sha, request.target_sha)
     _pg_require(request.old_manifest_path != request.new_manifest_path
@@ -2524,6 +2541,8 @@ def _pg_spec(request: PublisherGuardRequest, commands, *, receipt=None, restorin
                 and request.launch_agents_dir not in txn.parents and txn != request.launch_agents_dir
                 and txn not in ready_root.parents and ready_root not in txn.parents,
                 "transaction/readiness paths overlap")
+    closed_history = (_pg_preservation().closed_history_plan(request, old, receipt)
+                      if _pg_preservation_required(request) else None)
     stop = None
     if request.capacity_stop_handoff:
         published = receipt is not None and _pg_handoff_published(receipt)
@@ -2535,7 +2554,7 @@ def _pg_spec(request: PublisherGuardRequest, commands, *, receipt=None, restorin
         if "attended_capacity_window" in old:
             _pg_require(request.new_manifest_path == request.transaction_root / runtime_manifest.D648_TARGET_NAME,
                         "terminal guard must resolve the same controller receipt after restart")
-    else:
+    elif closed_history is None:
         _pg_guard_clear(new, request.attended_capacity_window, restoring=restoring)
     quiesce = (_pg_q_proof(request, commands, paused=False, capacity_stop_target=stop, restoring=restoring)
                if request.controlled_quiesce else None)
@@ -2546,6 +2565,11 @@ def _pg_spec(request: PublisherGuardRequest, commands, *, receipt=None, restorin
         "request": _pg_request_payload(request),
         **({"quiesce": quiesce} if quiesce is not None else {}),
         **({"guard_stop_authority": stop["authority"]} if stop is not None else {}),
+        **({"closed_capacity_history": closed_history} if closed_history is not None else {}),
+        **({"preservation_helper": activation.capture_file_identity(Path(_pg_preservation().__file__), require_private=False)}
+           if _pg_preservation_required(request) else {}),
+        **({"inflight_preservation": (receipt["plan"]["inflight_preservation"] if receipt is not None
+            else _pg_preservation().inventory(request, old))} if _pg_preservation_required(request) else {}),
         "capacity_receipt": capacity_identity,
         "old_manifest": activation.capture_file_identity(request.old_manifest_path),
         "manifest": activation.capture_file_identity(request.new_manifest_path),
@@ -2558,6 +2582,25 @@ def _pg_spec(request: PublisherGuardRequest, commands, *, receipt=None, restorin
             "five_plists": {label: activation.capture_file_identity(request.launch_agents_dir / f"{label}.plist")
                             for label in runtime_manifest.SERVICE_LABELS if label not in PUBGUARD_LABELS}}),
     }
+
+
+def _pg_preservation_required(request):
+    """普通受控換版固定保全在途；原容量事故／限時窗口沿既有專用契約。"""
+    return (getattr(request, "controlled_quiesce", False) and not request.capacity_stop_handoff
+            and request.attended_capacity_window is None)
+
+
+def _pg_preservation():
+    from scripts import pantheon_content_release_preservation
+    return pantheon_content_release_preservation
+
+
+
+
+
+
+
+
 
 
 def _pg_guard_clear(manifest, attended_capacity_window=None, *, restoring=False):
@@ -2575,7 +2618,8 @@ def _pg_guard_clear(manifest, attended_capacity_window=None, *, restoring=False)
         stop = _pg_capacity_stop_observation(manifest, allow_closed=True)
         _pg_require(stop["closed"], "d648 ordinary proof is incomplete")
         _pg_capacity_stop()._sync_closed(path, current, incident)
-        return {"identity": _pg_activation().capture_file_identity(path), "status": "PASS"}
+        return {"identity": _pg_activation().capture_file_identity(path), "status": "PASS",
+                "guard_stop_authority": stop["authority"]}
     _pg_require(current.get("status") == "PASS" and current.get("recovery_incident") is None,
                 "Guard stop/recovery lineage requires resolution before handoff")
     return {"identity": _pg_activation().capture_file_identity(path), "status": "PASS"}
@@ -2725,6 +2769,8 @@ def _pg_q_files(request, commands, *, require_capacity=True, restoring=False):
                        for label in labels},
         "previous_authorities": _pg_previous_authorities(request, commands, old),
         **({"guard_stop_authority": stop_authority} if request.capacity_stop_handoff else {}),
+        **({"guard_stop_authority": stop_authority["guard_stop_authority"]}
+           if "guard_stop_authority" in stop_authority else {}),
         **({"attended_capacity_authority": stop_authority} if request.attended_capacity_window else {}),
         "shutdown_lease": activation.capture_file_identity(Path(old["publisher_state_root"]) / "runtime-work.lock"),
         "capacity_receipt": _pg_capacity_receipt_identity(request),
@@ -3272,6 +3318,12 @@ def _pg_q_proof(request, commands, *, paused=True, capacity_stop_target=None, re
 
 
 def _pg_cancel_quiesce_locked(request, receipt, commands):
+    if receipt.get("plan", {}).get("closed_capacity_history") is not None:
+        _pg_require(_pg_preservation().verify_closed_history(request, receipt)["status"] == "BEFORE",
+                    "RESUME_REQUIRED: closed history requires same-receipt recover")
+    _pg_require(not any(e.get("action") in {"preserve-inflight", "archive-closed-capacity", "retire-closed-capacity"}
+                        for e in receipt.get("events", [])),
+                "RESUME_REQUIRED: inflight preservation started; same-receipt recover required")
     """只恢復本操作的 disable／bootout；UNKNOWN 不猜，原 actor／資料不寫。"""
     _pg_require("plan" not in receipt or not _pg_handoff_published(receipt),
                 "barrier published; only same-receipt forward recover")
@@ -3909,8 +3961,10 @@ def _pg_forward(request, receipt, commands, *, allow_source_push=False):
                     _pg_save(request, receipt)
                     _pg_check_five(request, commands, plan)
                     _pg_check_previous(request, receipt, commands)
+                    guard_manifest = (activation.load_action_receipt(request.old_manifest_path)
+                                      if plan.get("closed_capacity_history") is not None else manifest)
                     observed = (_pg_capacity_stop_match(manifest, plan["guard_stop_authority"])
-                                if request.capacity_stop_handoff else _pg_guard_clear(manifest, request.attended_capacity_window))
+                                if request.capacity_stop_handoff else _pg_guard_clear(guard_manifest, request.attended_capacity_window))
                     receipt.setdefault("guard_observations", []).append(observed)
                     _pg_save(request, receipt)
                     if _pg_d648_plan(plan):
@@ -3921,10 +3975,22 @@ def _pg_forward(request, receipt, commands, *, allow_source_push=False):
                         _pg_require(not any(_pg_d648_pair(request, receipt, label) for label in labels),
                                     "d648 old installed authority changed")
                     if remote["status"] == "OLD" and allow_source_push:
+                        if _pg_preservation_required(request):
+                            _pg_require(_pg_preservation().inventory(request, guard_manifest)
+                                        == plan["inflight_preservation"],
+                                        "inflight work changed before source push")
                         remote = _pg_push_source(request, receipt, commands)
                     _pg_require(remote["status"] == "TARGET", "remote not TARGET; no control mutation")
-                    if request.capacity_stop_handoff:
+                    if request.capacity_stop_handoff or _pg_preservation_required(request):
                         _pg_capacity_stop_source_proof(request, receipt, remote)
+                    # 來源由原交易確認TARGET後才改動資料；中斷時可直接沿既有recover前進。
+                    if plan.get("closed_capacity_history") is not None:
+                        _pg_q_proof(request, commands, paused=False)
+                        _pg_preservation().retire_closed_history(request, receipt, guard_manifest)
+                        _pg_guard_clear(manifest)
+                    if _pg_preservation_required(request):
+                        _pg_q_proof(request, commands, paused=False)
+                        _pg_preservation().preserve(request, receipt, manifest)
                     # 舊 actor 與新 actor 都取樣；既有 lineage journal 按同一 manifest 保留。
                     old = _pg_load_manifest(request.old_manifest_path, commands)
                     # EX 已排除 protected payload；先記錄 wrapper/後代，再 bootout，最後證明終態。
@@ -4037,6 +4103,8 @@ def _pg_forward(request, receipt, commands, *, allow_source_push=False):
                             time.sleep(0.05)
                     activation._fsync_directory(ready)
                     activation._fsync_directory(ready.parent)
+                    if _pg_preservation_required(request):
+                        _pg_preservation().preserve(request, receipt, manifest)
                     event = _pg_event(request, receipt, "activate-barrier", acknowledgements=acks, ack_files=fresh)
                     if request.attended_capacity_window is not None:
                         _pg_guard_clear(manifest, request.attended_capacity_window)
@@ -4218,7 +4286,12 @@ def _pg_publication_ledger_snapshot(path: Path):
 
 def _pg_published_remote(request, receipt, commands):
     """交接後接受有 ledger/tag/同版 runtime 證據的有界正常前進；push fence 仍只准精確 TARGET。"""
+    state = Path(receipt["plan"]["state_root"])
+    _pg_require(not os.path.lexists(state / "push-outcome-unresolved.json"),
+                "PUBLICATION_RECOVERY_REQUIRED: publisher push unresolved")
     remote = _pg_remote(request, commands, expected_release=receipt["plan"].get("release"))
+    _pg_require(not os.path.lexists(state / "push-outcome-unresolved.json"),
+                "PUBLICATION_RECOVERY_REQUIRED: publisher push unresolved after remote readback")
     if remote["status"] in {"OLD", "TARGET"}:
         return remote
     try:
@@ -4406,6 +4479,8 @@ def _pg_health(request, receipt, commands):
         if (request.capacity_stop_handoff or request.attended_capacity_window is not None
                 ) and remote["status"] == "TARGET":
             pending.setdefault(PUBGUARD_LABELS[0], "READY_PENDING_NATURAL_PUBLICATION")
+        _pg_require(not os.path.lexists(state / "push-outcome-unresolved.json"),
+                    "PUBLICATION_RECOVERY_REQUIRED: publisher push unresolved before health commit")
         if "health" in receipt:
             receipt.setdefault("health_history", []).append(receipt["health"])
         receipt["health"] = {"services": observed, "five_services": five, "remote": remote,
@@ -4436,7 +4511,7 @@ def _pg_run_locked(request, *, expected_plan_digest, runner, recovering):
             # 已發布只讀回與撤 permit，逾期不能阻斷排空後的收尾。
             restoring = recovering and published and request.attended_capacity_window is not None
             static = _pg_spec(request, commands,
-                              receipt=receipt if request.capacity_stop_handoff else None,
+                              receipt=receipt if request.capacity_stop_handoff or _pg_preservation_required(request) else None,
                               restoring=restoring)
             sealed = {key: value for key, value in receipt["plan"].items()
                       if key not in {"old_plists", "initial_services", "previous_authorities", "previous_disabled", "startup_semantics"}}
@@ -4461,6 +4536,8 @@ def _pg_run_locked(request, *, expected_plan_digest, runner, recovering):
         writer = nullcontext()
         if request.capacity_stop_handoff and stop.get("incident_id") == runtime_manifest.ATTENDED_CAPACITY_INCIDENT:
             writer = _pg_capacity_stop().terminal_writer(Path(stop["queue_state"]))
+        if _pg_preservation_required(request) and published:
+            _pg_preservation().verify(request, receipt)
         health_due = False
         with writer:
             if not _pg_handoff_published(receipt):
@@ -4517,7 +4594,9 @@ def _pg_run(request, *, expected_plan_digest, runner, recovering):
             if request.controlled_quiesce:
                 receipt = _pg_activation().load_action_receipt(_pg_receipt_path(request))
                 pushed = any(event["action"] == "source-push" for event in receipt["events"])
-                if ("plan" not in receipt or not _pg_handoff_published(receipt)) and (not pushed or (
+                unowned_target = (_pg_preservation_required(request) and not pushed
+                                  and receipt.get("remote", {}).get("status") == "TARGET")
+                if not unowned_target and ("plan" not in receipt or not _pg_handoff_published(receipt)) and (not pushed or (
                         receipt.get("remote", {}).get("status") == "OLD"
                         and receipt["remote"].get("release_tag") is None)):
                     _pg_q_resume_error(request, receipt, runner, error)
