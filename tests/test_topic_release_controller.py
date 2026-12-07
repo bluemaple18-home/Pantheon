@@ -5,7 +5,7 @@ from scripts import pantheon_content_runtime_promotion as promotion
 
 def test_release_contract_is_part_of_original_request():
     names = {item.name for item in fields(promotion.PublisherGuardRequest)}
-    assert {'preserve_inflight', 'runtime_restore'} <= names
+    assert not {'preserve_inflight', 'runtime_restore'} & names
 
 from dataclasses import replace
 import hashlib
@@ -209,8 +209,34 @@ def controller_case(monkeypatch):
     monkeypatch.setattr(unit, 'controller', promotion)
     native = unit.LaunchdUnitRunner.__call__
     def quiesce_controls(self, argv, *, timeout):
+        import subprocess
+        tag = self.case.request.release_tag
+        if tag is not None:
+            output = None
+            if Path(argv[0]).name == 'git':
+                operation = argv[argv.index('-C') + 2:]
+                while operation[:1] == ['-c']:
+                    operation = operation[2:]
+                ref = 'refs/tags/' + tag
+                if operation == ['show', unit.TARGET + ':package.json']:
+                    output = json.dumps({'version': tag[1:]})
+                elif operation == ['rev-parse', 'refs/heads/main^{commit}']:
+                    output = unit.TARGET
+                elif operation == ['cat-file', '-t', ref]:
+                    output = 'tag'
+                elif operation == ['rev-parse', ref + '^{commit}']:
+                    output = unit.TARGET
+                elif operation == ['rev-parse', ref]:
+                    output = 'a' * 40
+                elif operation[0] == 'ls-remote' and ref in operation:
+                    output = ('' if self.remote == unit.OLD else
+                              f"{'a' * 40}\t{ref}\n{unit.TARGET}\t{ref}^{{}}\n")
+            elif len(argv) > 2 and Path(argv[2]).name == 'check_release_record.py':
+                output = json.dumps({'status': 'PASS', 'version': tag[1:]})
+            if output is not None:
+                self.commands.append(list(argv))
+                return subprocess.CompletedProcess(argv, 0, output, '')
         if argv[:2] in (['/bin/launchctl', 'enable'], ['/bin/launchctl', 'disable']):
-            import subprocess
             self.commands.append(list(argv))
             label = argv[2].split('/')[-1]
             assert label in runtime.SERVICE_LABELS
@@ -239,7 +265,7 @@ def next_request(host, unit):
     actor = host.root / 'next-actor'
     (actor / '.git').mkdir(parents=True)
     (actor / 'scripts').mkdir()
-    for module in (runtime, promotion._pg_activation()):
+    for module in (runtime, promotion._pg_activation(), promotion._pg_capacity_stop(), promotion._pg_capacity_stop().guard):
         (actor / 'scripts' / Path(module.__file__).name).write_bytes(Path(module.__file__).read_bytes())
     target = runtime.build_manifest(actor_root=actor, identity='next-runtime', generation='next-runtime',
               actor_head=unit.TARGET, queue_root=host.queue, publisher_state_root=host.state,
@@ -285,7 +311,7 @@ def next_request(host, unit):
           launch_agents_dir=host.launch, transaction_root=q.transaction_root,
           capacity_receipt_path=host.capacity_path, capacity_receipt_digest=q.capacity_receipt_digest,
           lock_budget_seconds=10, command_timeout_seconds=1, health_timeout_seconds=2,
-          controlled_quiesce=True, preserve_inflight=True, push_source=False)
+          controlled_quiesce=True, push_source=True, release_tag="v0.0.9")
     host.old, host.old_path, host.old_actor = old, old_path, old_root
     host.new, host.new_path, host.actor, host.ready = target, target_path, actor, ready
     host.request = request
@@ -293,7 +319,7 @@ def next_request(host, unit):
 
 
 @pytest.mark.parametrize('interrupted', [False, True])
-def test_original_target_only_quiesce_prepare_apply_recover(controller_case, monkeypatch, interrupted):
+def test_original_release_quiesce_prepare_apply_recover(controller_case, monkeypatch, interrupted):
     host, unit = controller_case
     _, _, ns = add_run(host.root, 'inflight')
     job_path, job = add_job(host.root, ns)
@@ -301,14 +327,13 @@ def test_original_target_only_quiesce_prepare_apply_recover(controller_case, mon
     plan = promotion.plan_publisher_guard(request, runner=host.runner)
     receipt = promotion.prepare_publisher_guard(request, expected_plan_digest=plan['plan_digest'], runner=host.runner)
     assert receipt['status'] == 'PREPARED'
-    host.runner.remote = unit.TARGET  # 離線 remote 觀測切換；controller 不得送 push。
     original = preservation._rename_exclusive
     if interrupted:
         def crash(source, destination):
             original(source, destination)
             raise promotion.PromotionCrashStop('rename 後程序中斷')
         monkeypatch.setattr(preservation, '_rename_exclusive', crash)
-        with pytest.raises(promotion.PromotionError, match='RESUME_REQUIRED'):
+        with pytest.raises(promotion.PromotionError, match='中斷'):
             promotion.apply_publisher_guard(request, expected_plan_digest=plan['plan_digest'], runner=host.runner)
         assert all(not host.runner.loaded[label] for label in runtime.SERVICE_LABELS)
         monkeypatch.setattr(preservation, '_rename_exclusive', original)
@@ -322,103 +347,22 @@ def test_original_target_only_quiesce_prepare_apply_recover(controller_case, mon
     control_count = len(host.runner.mutations())
     final = promotion.recover_publisher_guard(request, expected_plan_digest=plan['plan_digest'], runner=host.runner)
     assert final['status'] == 'HEALTHY' and len(host.runner.mutations()) == control_count
-    assert not any(e['action'] == 'source-push' for e in final['events'])
-
-@pytest.fixture
-def historical_restore(tmp_path):
-    """合成歷史 authority fixture；Git、manifest、barrier、ACK 與 actor HEAD 都為真檔案。"""
-    import subprocess
-    root = tmp_path.resolve()
-    source = root / 'source'
-    source.mkdir()
-    def git(repo, *args):
-        return subprocess.check_output(['/usr/bin/git', '-C', str(repo), *args], stderr=subprocess.PIPE, text=True).strip()
-    def commit(repo, text):
-        git(repo, 'add', '.')
-        git(repo, '-c', 'user.name=Local Test', '-c', 'user.email=test@localhost', 'commit', '-qm', text)
-        return git(repo, 'rev-parse', 'HEAD')
-    git(source, 'init', '--template=', '--initial-branch=main')
-    for directory in ('scripts', 'config', 'app', 'public', 'src'):
-        (source / directory).mkdir()
-        (source / directory / 'kept.txt').write_text('已驗舊版\n')
-    verified = commit(source, '本機已驗 runtime 樹 fixture')
-    actor = root / 'historical-actor'
-    subprocess.run(['/usr/bin/git', 'clone', '--local', '--no-hardlinks', '--quiet', str(source), str(actor)], check=True)
-    for name in ('queue', 'state', 'logs'):
-        (root / name).mkdir()
-    manifest = runtime.build_manifest(actor_root=actor, actor_head=verified, identity='historical', generation='historical',
-                  queue_root=root / 'queue', publisher_state_root=root / 'state', log_root=root / 'logs',
-                  python_executable=Path(__import__('sys').executable).resolve())
-    manifest_path = root / 'historical.json'
-    runtime.write_manifest(manifest_path, manifest)
-    ready, barrier = root / 'historical-ready', root / 'state/historical.barrier'
-    acks = [runtime.write_readiness_ack(ready, manifest, label) for label in runtime.SERVICE_LABELS]
-    acks = [runtime._load_readiness_ack(ready / (label + '.json'), manifest, label) for label in runtime.SERVICE_LABELS]
-    result = runtime.activate_barrier(barrier, ready, manifest)
-    # 原控制器 receipt 的序列化契約；不把這份合成 fixture 稱為正式健康證據。
-    plan = {'manifest': promotion._pg_activation().capture_file_identity(manifest_path),
-            'manifest_digest': manifest['manifest_digest'], 'actor_root': str(actor),
-            'request': {'target_sha': verified}, 'target_labels': list(runtime.SERVICE_LABELS),
-            'barrier': str(barrier)}
-    receipt_path = root / 'historical-receipt.json'
-    write(receipt_path, {'status': 'HEALTHY', 'plan': plan, 'plan_digest': promotion._json_digest(plan),
-          'events': [{'action': 'activate-barrier', 'outcome': 'READBACK', 'acknowledgements': acks,
-                      'ack_files': {label: promotion._pg_activation().capture_file_identity(ready / (label + '.json'))
-                                    for label in runtime.SERVICE_LABELS},
-                      'result': {**result, 'barrier': str(barrier), 'acknowledgements': acks}}]})
-    # 已驗 actor 合法發文前進；歷史 manifest 仍保留初始已驗 SHA。
-    (actor / 'app/published-later.txt').write_text('之後已發布的文章\n')
-    advanced = commit(actor, '歷史 actor 發文後 HEAD 前進')
-    assert advanced != verified
-    (source / 'scripts/kept.txt').write_text('待回復新版\n')
-    commit(source, '新版 runtime')
-    (source / 'app/new-publication.txt').write_text('新版已接受正文\n')
-    before = commit(source, '新版已發布來源')
-    git(source, 'restore', '--source', verified, '--worktree', 'scripts', 'config')
-    target = commit(source, '從已發布來源恢復舊 runtime paths')
-    binding = {'verified_runtime_sha': verified, 'paths': ['scripts', 'config'],
-               'verified_manifest_path': str(manifest_path), 'verified_manifest_digest': manifest['manifest_digest'],
-               'healthy_receipt_path': str(receipt_path), 'healthy_receipt_digest': promotion.file_sha256(receipt_path)}
-    request = SimpleNamespace(source_repo=source, before_sha=before, target_sha=target, runtime_restore=binding)
-    def commands(argv):
-        # 測試保證不讀歷史 actor HEAD，也不呼叫 validate CLI。
-        assert argv[0] == '/usr/bin/git' and str(actor) not in argv
-        return subprocess.run(argv, text=True, capture_output=True, check=False)
-    return SimpleNamespace(root=root, git=git, commit=commit, actor=actor, source=source, request=request,
-                           commands=commands, receipt=receipt_path, manifest=manifest_path, verified=verified)
+    assert len([e for e in final['events'] if e['action'] == 'source-push']) == 1
+    assert host.runner.push_under_ex == [True]
 
 
-def test_restore_accepts_historical_healthy_actor_after_publication(original_health_restore):
-    case = original_health_restore
-    assert case.git(case.actor, 'rev-parse', 'HEAD') != case.verified
-    result = promotion._pg_runtime_restore(case.request, case.commands)
-    assert result['verified_runtime_sha'] == case.verified
-    assert result['published_source_sha'] == case.request.before_sha
-    assert result['descendant_sha'] == case.request.target_sha
-    assert set(result['runtime_trees']) == {'scripts', 'config'}
+def test_controlled_release_has_no_target_only_branch(controller_case):
+    host, unit = controller_case
+    request, _ = next_request(host, unit)
+    mutations = len(host.runner.mutations())
+    with pytest.raises(promotion.PromotionError, match='explicit release push'):
+        promotion.plan_publisher_guard(replace(request, push_source=False, release_tag=None), runner=host.runner)
+    assert len(host.runner.mutations()) == mutations and host.runner.push_under_ex == []
 
 
-@pytest.mark.parametrize('fault', ['receipt-bytes', 'receipt-not-healthy', 'manifest-digest', 'runtime-tree', 'published-body'])
-def test_restore_rejects_drift_with_advanced_historical_actor(original_health_restore, fault):
-    case = original_health_restore
-    assert case.git(case.actor, 'rev-parse', 'HEAD') != case.verified
-    if fault == 'receipt-bytes':
-        case.receipt.write_bytes(case.receipt.read_bytes() + b'\n')
-    elif fault == 'receipt-not-healthy':
-        data = json.loads(case.receipt.read_bytes())
-        data['status'] = 'POSTCHECK_PENDING'
-        write(case.receipt, data)
-        case.request.runtime_restore['healthy_receipt_digest'] = promotion.file_sha256(case.receipt)
-    elif fault == 'manifest-digest':
-        data = json.loads(case.manifest.read_bytes())
-        data['generation'] = 'drift'
-        write(case.manifest, data)
-    else:
-        folder = 'scripts' if fault == 'runtime-tree' else 'app'
-        (case.source / folder / 'kept.txt').write_text('錯誤內容\n')
-        case.request.target_sha = case.commit(case.source, '反例')
-    with pytest.raises(promotion.PromotionError):
-        promotion._pg_runtime_restore(case.request, case.commands)
+
+
+
 
 
 def test_two_process_reentry_after_hard_exit(data_case):
@@ -641,7 +585,6 @@ def test_original_controller_unresolved_publication_cannot_report_healthy(contro
     request, _ = next_request(host, unit)
     plan = promotion.plan_publisher_guard(request, runner=host.runner)
     promotion.prepare_publisher_guard(request, expected_plan_digest=plan['plan_digest'], runner=host.runner)
-    host.runner.remote = unit.TARGET
     if phase == 'published-recover':
         assert promotion.apply_publisher_guard(request, expected_plan_digest=plan['plan_digest'], runner=host.runner)['status'] == 'HEALTHY'
     marker = host.state / 'push-outcome-unresolved.json'
@@ -659,10 +602,6 @@ def test_original_controller_unresolved_publication_cannot_report_healthy(contro
         preservation.stamp(Path(json.loads(registry.read_bytes())['run_dir']))
 
 
-def test_repair2_minimal_healthy_assertion_is_not_verified(historical_restore):
-    case = historical_restore
-    with pytest.raises(promotion.PromotionError):
-        promotion._pg_runtime_restore(case.request, case.commands)
 
 
 def test_repair2_published_ledger_article_mismatch_refuses_before_intent(data_case):
@@ -684,7 +623,6 @@ def test_repair2_post_ex_publication_marker_refuses_healthy_then_readback_only(c
     request, _ = next_request(host, unit)
     plan = promotion.plan_publisher_guard(request, runner=host.runner)
     promotion.prepare_publisher_guard(request, expected_plan_digest=plan['plan_digest'], runner=host.runner)
-    host.runner.remote = unit.TARGET
     marker = host.state / 'push-outcome-unresolved.json'
     payload = b'{"status":"UNKNOWN","owner":"publisher-after-ex"}\n'
     if phase == 'during-remote':
@@ -715,7 +653,11 @@ def test_repair2_post_ex_publication_marker_refuses_healthy_then_readback_only(c
     receipt = promotion._pg_activation().load_action_receipt(promotion._pg_receipt_path(request))
     assert receipt['status'] != 'HEALTHY'
     controls = len(host.runner.mutations())
-    monkeypatch.undo()
+    if phase == 'during-remote':
+        monkeypatch.setattr(promotion, '_pg_observe', native_observe)
+        monkeypatch.setattr(promotion, '_pg_remote', native_remote)
+    else:
+        monkeypatch.setattr(promotion, '_pg_published_remote', native)
     # 測試模擬原 Publisher 完成對帳後合法移除自己的 marker，產品不執行此動作。
     marker.unlink()
     result = promotion.recover_publisher_guard(request, expected_plan_digest=plan['plan_digest'], runner=host.runner)
@@ -741,121 +683,14 @@ def test_repair2_valid_terminalized_history_with_missing_artifact_is_retained(da
     assert (registry.read_bytes(), original_receipt.read_bytes()) == before
 
 
-@pytest.mark.parametrize('choice', ['omitted', 'false'])
-def test_repair2_controlled_target_only_requires_explicit_preservation(controller_case, choice):
-    host, unit = controller_case
-    _, _, ns = add_run(host.root, 'must-preserve')
-    job, _ = add_job(host.root, ns)
-    request, _ = next_request(host, unit)
-    payload = promotion._pg_request_payload(request)
-    if choice == 'omitted':
-        payload.pop('preserve_inflight')
-    else:
-        payload['preserve_inflight'] = False
-    changed = promotion._pg_promotion_request_payload(payload)
-    with pytest.raises(promotion.PromotionError, match='target-only.*preserv'):
-        promotion.plan_publisher_guard(changed, runner=host.runner)
-    assert job.exists()
 
 
-@pytest.fixture
-def original_health_restore(historical_restore, monkeypatch):
-    """沿原控制器真正產生 HEALTHY receipt；Git/launchd 仍用既有離線 adapter。"""
-    import test_p1_07_pubguard_controller as unit
-    case = historical_restore
-    monkeypatch.setattr(unit, 'TARGET', case.verified)
-    controller = controller_case.__wrapped__(monkeypatch)
-    host, _unit = next(controller)
-    case.manifest = host.new_path
-    case.receipt = promotion._pg_receipt_path(host.request)
-    case.request.runtime_restore.update(verified_manifest_path=str(case.manifest),
-         verified_manifest_digest=host.new['manifest_digest'], healthy_receipt_path=str(case.receipt),
-         healthy_receipt_digest=promotion.file_sha256(case.receipt))
-    case.request.transaction_root = case.root / 'restore-tx'
-    case.request.transaction_root.mkdir(mode=0o700)
-    case.original_host = host
-    try:
-        yield case
-    finally:
-        try:
-            next(controller)
-        except StopIteration:
-            pass
 
 
-@pytest.mark.parametrize('fault', ['health-missing', 'pending', 'ex-open', 'permit-live', 'service-missing', 'service-running', 'service-no-exit', 'wrong-origin'])
-def test_repair2_original_health_contract_rejects_incomplete_evidence(original_health_restore, fault):
-    case = original_health_restore
-    data = json.loads(case.receipt.read_bytes())
-    if fault == 'health-missing': data.pop('health')
-    elif fault == 'pending': data['health']['pending_services'] = {runtime.SERVICE_LABELS[0]: 'RUNNING_NATURAL_TICK'}
-    elif fault == 'ex-open': data['ex_releases'][-1]['fd_closed'] = False
-    elif fault == 'permit-live': data['permit_revoked'] = False
-    elif fault == 'service-missing': data['health']['services'].pop(runtime.SERVICE_LABELS[-1])
-    elif fault == 'service-running': data['health']['services'][runtime.SERVICE_LABELS[0]]['identity'].update(pids=[12345], states=['running'])
-    elif fault == 'service-no-exit': data['health']['services'][runtime.SERVICE_LABELS[0]]['identity']['last_exit_codes'] = []
-    else:
-        copied = case.root / 'copied-health.json'
-        write(copied, data)
-        case.receipt = copied
-        case.request.runtime_restore['healthy_receipt_path'] = str(copied)
-    if fault != 'wrong-origin': write(case.receipt, data)
-    case.request.runtime_restore['healthy_receipt_digest'] = promotion.file_sha256(case.receipt)
-    with pytest.raises(promotion.PromotionError):
-        promotion.validate_publisher_guard_health_evidence(case.request.runtime_restore)
 
 
-def test_repair2_frozen_health_survives_original_public_recover(original_health_restore):
-    case = original_health_restore
-    proof = promotion._pg_runtime_restore(case.request, case.commands)
-    for source, name in ((case.manifest, 'verified-runtime.manifest.original.json'),
-                         (case.receipt, 'verified-runtime.healthy.original.json')):
-        promotion._pg_activation().maintenance_atomic(case.request.transaction_root / name, source.read_bytes())
-    before = promotion.file_sha256(case.receipt)
-    host = case.original_host
-    assert host.recover()['status'] == 'HEALTHY'
-    assert promotion.file_sha256(case.receipt) != before
-    assert promotion._pg_runtime_restore(case.request, case.commands, sealed=proof) == proof
-    frozen = case.request.transaction_root / 'verified-runtime.healthy.original.json'
-    frozen.write_bytes(frozen.read_bytes() + b'\n')
-    with pytest.raises(promotion.PromotionError, match='digest mismatch'):
-        promotion._pg_runtime_restore(case.request, case.commands, sealed=proof)
 
 
-def test_repair2_prepare_freezes_health_and_apply_ignores_later_origin_updates(original_health_restore, monkeypatch):
-    case = original_health_restore
-    host = case.original_host
-    import test_p1_07_pubguard_controller as unit
-    old_request = host.request
-    old_receipt = json.loads(case.receipt.read_bytes())
-    binding = dict(case.request.runtime_restore)
-    monkeypatch.setattr(unit, 'OLD', case.request.before_sha)
-    monkeypatch.setattr(unit, 'TARGET', case.request.target_sha)
-    request, _ = next_request(host, unit)
-    request = replace(request, runtime_restore=binding)
-    host.request = request
-    original_git = promotion._pg_git
-    def objects(commands, repo, *args):
-        # 真 Git objects 驗 runtime/已發布正文；其餘 source/launchd 觀測沿既有 adapter。
-        if repo == host.source and (args[0] == 'ls-tree' or args[:2] == ('cat-file', '-t')
-                                   or (args[0] == 'rev-parse' and ':' in args[1])):
-            return case.git(case.source, *args)
-        return original_git(commands, repo, *args)
-    monkeypatch.setattr(promotion, '_pg_git', objects)
-    plan = promotion.plan_publisher_guard(request, runner=host.runner)
-    promotion.prepare_publisher_guard(request, expected_plan_digest=plan['plan_digest'], runner=host.runner)
-    copied = request.transaction_root / 'verified-runtime.healthy.original.json'
-    assert promotion.file_sha256(copied) == binding['healthy_receipt_digest']
-    assert (request.transaction_root / 'verified-runtime.manifest.original.json').read_bytes() == case.manifest.read_bytes()
-    old_receipt['attempts'].append({'recovering': True, 'outcome': 'HEALTHY', 'at': promotion._utc_now()})
-    promotion._pg_save(old_request, old_receipt)
-    assert promotion.file_sha256(case.receipt) != binding['healthy_receipt_digest']
-    host.runner.remote = request.target_sha
-    result = promotion.apply_publisher_guard(request, expected_plan_digest=plan['plan_digest'], runner=host.runner)
-    assert result['status'] == 'HEALTHY'
-    mutations = len(host.runner.mutations())
-    assert promotion.recover_publisher_guard(request, expected_plan_digest=plan['plan_digest'], runner=host.runner)['status'] == 'HEALTHY'
-    assert len(host.runner.mutations()) == mutations
 
 
 def test_repair2_superseded_ledger_is_terminal_without_published_classification(data_case):

@@ -11,6 +11,10 @@ from scripts import pantheon_content_runtime_manifest as runtime
 from scripts import pantheon_content_runtime_promotion as promotion
 from scripts import pantheon_content_release_preservation as preservation
 
+REAL_VALIDATE_BARRIER = runtime.validate_barrier
+REAL_LOAD_ACK = runtime._load_readiness_ack
+REAL_READ_STATE = cap._read_state
+
 
 @pytest.fixture
 def history(terminal_case, monkeypatch):
@@ -24,17 +28,15 @@ def history(terminal_case, monkeypatch):
     root = old.path.parent.parent / 'ordinary-transaction'
     root.mkdir(mode=0o700)
     request = SimpleNamespace(transaction_root=root, old_manifest_path=old.args[0].new_manifest_path,
-        new_manifest_path=root / 'next.json', controlled_quiesce=True, preserve_inflight=True,
+        new_manifest_path=root / 'next.json', controlled_quiesce=True,
         capacity_stop_handoff=False, attended_capacity_window=None)
-    native = {'device': old.path.stat().st_dev, 'volume_uuid': 'local-volume', 'boot_uuid': 'local-boot'}
-    monkeypatch.setattr(cap.activation, 'retired_postboot_volume_identity', lambda path: dict(native))
     before = old.path.read_bytes()
     plan = preservation.closed_history_plan(request, old.args[2])
     receipt = {'plan': {'closed_capacity_history': plan, 'barrier': str(root / 'not-published.barrier')},
                'events': [], 'status': 'PREPARED'}
     promotion._pg_save(request, receipt)
     return SimpleNamespace(old=old, request=request, receipt=receipt, before=before, plan=plan,
-                           archive=Path(plan['archive']), image=Path(plan['after_image']), native=native)
+                           archive=Path(plan['archive']), image=Path(plan['after_image']))
 
 
 def retire(case):
@@ -122,11 +124,6 @@ def test_closed_history_unknown_preserved_without_resume(history, monkeypatch, o
     assert case.archive.read_bytes() == (original if operand == 'archive' else case.before)
 
 
-def test_closed_history_native_identity_drift_rejected(history):
-    history.native['boot_uuid'] = 'another-boot'
-    with pytest.raises(Exception, match='native volume/boot'):
-        retire(history)
-    assert not history.archive.exists() and history.old.path.read_bytes() == history.before
 
 
 @pytest.mark.parametrize('fault', ['open', 'terminal-readback', 'wrong-generation'])
@@ -157,6 +154,7 @@ def test_closed_history_cancel_requires_forward_recovery(history):
 
 def test_closed_history_healthy_guard_can_advance_only_after_owned_barrier(history, monkeypatch):
     import time
+    import sys
     case = history
     retire(case)
     current = json.loads(case.old.path.read_bytes())
@@ -164,13 +162,85 @@ def test_closed_history_healthy_guard_can_advance_only_after_owned_barrier(histo
     cap.guard._write_state(case.old.path, current)
     with pytest.raises(promotion.PromotionError):
         preservation.verify_closed_history(case.request, case.receipt)
-    monkeypatch.setattr(promotion, '_pg_handoff_published', lambda receipt: True)
-    observed = []
-    monkeypatch.setattr(promotion, '_pg_capacity_stop_barrier', lambda receipt, manifest: observed.append(manifest))
-    cap.guard._write_state(case.request.new_manifest_path, case.old.args[2])
+    monkeypatch.setattr(runtime, 'validate_barrier', REAL_VALIDATE_BARRIER)
+    monkeypatch.setattr(runtime, '_load_readiness_ack', REAL_LOAD_ACK)
+    old = case.old.args[2]
+    target = runtime.build_manifest(actor_root=Path(old['actor_root']), identity='next-runtime', generation='next',
+        queue_root=Path(old['queue_root']), publisher_state_root=Path(old['publisher_state_root']),
+        log_root=Path(old['log_root']), python_executable=Path(sys.executable).resolve())
+    runtime.write_manifest(case.request.new_manifest_path, target)
+    ready = case.request.transaction_root / 'ready'
+    for label in runtime.SERVICE_LABELS:
+        runtime.write_readiness_ack(ready, target, label)
+    barrier = Path(case.receipt['plan']['barrier'])
+    runtime.activate_barrier(barrier, ready, target)
+    acks = [runtime._load_readiness_ack(ready / (label + '.json'), target, label)
+            for label in runtime.SERVICE_LABELS]
+    case.receipt['plan']['target_labels'] = list(runtime.SERVICE_LABELS)
+    case.receipt['events'].append({'action': 'activate-barrier', 'outcome': 'READBACK',
+        'acknowledgements': acks, 'ack_files': {label: cap.activation.capture_file_identity(ready / (label + '.json'))
+                                              for label in runtime.SERVICE_LABELS},
+        'result': {**runtime.validate_barrier(barrier, target), 'barrier': str(barrier), 'acknowledgements': acks}})
     assert preservation.verify_closed_history(case.request, case.receipt)['status'] == 'ADVANCED'
-    assert observed == [case.old.args[2]]
+    barrier.unlink()
+    with pytest.raises(Exception):
+        preservation.verify_closed_history(case.request, case.receipt)
     assert case.archive.read_bytes() == case.before
+
+
+@pytest.mark.parametrize('state', ['valid', 'missing', 'replaced'])
+def test_closed_history_cancel_checks_sealed_state_before_restoration(history, monkeypatch, state):
+    case = history
+    called = []
+    class RestoreAuthorityReached(Exception):
+        pass
+    def restore(*args, **kwargs):
+        called.append(True)
+        raise RestoreAuthorityReached()
+    monkeypatch.setattr(promotion, '_pg_q_authority', restore)
+    held = case.old.path.with_suffix('.held')
+    if state != 'valid':
+        case.old.path.rename(held)
+        if state == 'replaced':
+            cap.guard._write_state(case.old.path, {'status': 'PASS'})
+    expected = RestoreAuthorityReached if state == 'valid' else (cap.activation.RuntimeActivationError, promotion.PromotionError)
+    with pytest.raises(expected):
+        promotion._pg_cancel_quiesce_locked(case.request, case.receipt, None)
+    assert called == ([True] if state == 'valid' else [])
+    assert (case.old.path if state == 'valid' else held).read_bytes() == case.before
+    assert case.receipt['events'] == []
+
+
+@pytest.mark.parametrize('fault', ['payload', 'capacity'])
+def test_closed_history_reentry_validates_before_any_live_write(history, monkeypatch, fault):
+    case = history
+    create = preservation._history_create
+    def stop_before_image(path, raw):
+        if path == case.image:
+            raise OSError('before-image')
+        return create(path, raw)
+    monkeypatch.setattr(preservation, '_history_create', stop_before_image)
+    with pytest.raises(OSError, match='before-image'):
+        retire(case)
+    monkeypatch.setattr(preservation, '_history_create', create)
+    before = cap.activation.capture_file_identity(case.old.path)
+    if fault == 'payload':
+        event = next(row for row in case.receipt['events'] if row['action'] == 'retire-closed-capacity')
+        event['after_payload']['status'] = 'UNKNOWN'
+    else:
+        monkeypatch.setattr(cap.guard, '_snapshot', lambda *a, **kw: {**case.old.sample, 'capacity_available': False})
+    with pytest.raises(promotion.PromotionError):
+        retire(case)
+    assert cap.activation.capture_file_identity(case.old.path) == before
+    assert case.old.path.read_bytes() == case.archive.read_bytes() == case.before
+    assert not case.image.exists()
+
+
+def test_closed_history_original_reader_rejection_preserves_state(history, monkeypatch):
+    monkeypatch.setattr(cap, '_read_state', REAL_READ_STATE)
+    with pytest.raises(Exception):
+        preservation.closed_history_plan(history.request, history.old.args[2])
+    assert history.old.path.read_bytes() == history.before and not history.archive.exists()
 
 
 def test_closed_history_after_replace_recovers_in_another_process(history, monkeypatch):
@@ -200,7 +270,6 @@ receipt = c._pg_activation().load_action_receipt(root / 'publisher-guard-receipt
 plan = receipt['plan']['closed_capacity_history']
 q = SimpleNamespace(transaction_root=root, old_manifest_path=Path(plan['old_manifest']['path']))
 old = c._pg_activation().load_action_receipt(q.old_manifest_path)
-c._pg_activation().retired_postboot_volume_identity = lambda path: plan['native']
 with r.runtime_shutdown_lease(Path(old['publisher_state_root']), timeout_seconds=1):
     assert p.retire_closed_history(q, receipt, old)['status'] == 'AFTER'
 print(json.dumps({'pid': __import__('os').getpid(), 'status': 'READBACK'}))

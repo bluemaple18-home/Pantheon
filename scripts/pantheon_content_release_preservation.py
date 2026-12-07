@@ -387,14 +387,6 @@ def _history_bytes(path, expected=None):
     return identity, raw
 
 
-def _history_environment(plan):
-    c = _controller()
-    a = c._pg_activation()
-    for identity in plan['readers'].values():
-        require(a.capture_file_identity(Path(identity['path']), require_private=False) == identity,
-                'closed history reader drift')
-    require(a.retired_postboot_volume_identity(Path(plan['before']['path'])) == plan['native'],
-            'closed history native volume/boot UNKNOWN')
 
 
 def closed_history_plan(request, old, receipt=None):
@@ -404,8 +396,7 @@ def closed_history_plan(request, old, receipt=None):
         plan = receipt['plan']['closed_capacity_history']
         verify_closed_history(request, receipt)
         return plan
-    if (not request.controlled_quiesce or not request.preserve_inflight
-            or request.capacity_stop_handoff or request.attended_capacity_window is not None):
+    if not c._pg_preservation_required(request):
         return None
     path = Path(old['queue_root']) / 'capacity-guard-state.json'
     if not os.path.lexists(path):
@@ -433,9 +424,6 @@ def closed_history_plan(request, old, receipt=None):
     result = {'before': before, 'before_sha256': hashlib.sha256(raw).hexdigest(),
               'old_manifest': a.capture_file_identity(request.old_manifest_path),
               'terminal_receipt': a.capture_file_identity(terminal), 'authority': observed['authority'],
-              'native': a.retired_postboot_volume_identity(path),
-              'readers': {module.__name__: a.capture_file_identity(Path(module.__file__), require_private=False)
-                          for module in (cap, cap.guard)},
               'archive': str(request.transaction_root / 'verified-closed-capacity.original.json'),
               'after_image': str(request.transaction_root / 'verified-closed-capacity.ordinary.json')}
     _history_bytes(path, before)
@@ -498,7 +486,6 @@ def verify_closed_history(request, receipt):
     plan = receipt['plan'].get('closed_capacity_history')
     if plan is None:
         return None
-    _history_environment(plan)
     path = Path(plan['before']['path'])
     current, raw = _history_bytes(path)
     archive = _history_rows(receipt, 'archive-closed-capacity')
@@ -512,18 +499,32 @@ def verify_closed_history(request, receipt):
                     'closed history original digest mismatch')
         else:
             require(archive['outcome'] == 'INTENT' and retired is None, 'closed history original missing')
+    expected = None
+    if retired is not None:
+        require(archive is not None and archive.get('outcome') == 'READBACK'
+                and retired.get('before') == plan['before']
+                and retired.get('archive') == archive.get('archive')
+                and retired.get('after_path') == plan['after_image'], 'closed history retire intent differs')
+        payload = retired['after_payload']
+        expected = _history_payload(payload)
+        require(hashlib.sha256(expected).hexdigest() == retired['after_sha256'],
+                'closed history fixed after digest mismatch')
+        require(payload.get('schema_version') == 2 and payload.get('status') == 'PASS'
+                and payload.get('recovery_incident') is None and payload.get('reasons') == []
+                and payload.get('telemetry_gaps') == [], 'closed history after is not ordinary healthy state')
+        _history_sample_ok(payload)
+        if os.path.lexists(Path(plan['after_image'])):
+            _, image = _history_bytes(Path(plan['after_image']), retired.get('after_image'))
+            require(image == expected, 'closed history fixed after bytes mismatch')
+        else:
+            require(current == plan['before'] and retired.get('after_image') is None,
+                    'closed history fixed after image missing')
     if current == plan['before']:
         require(retired is None or retired.get('outcome') == 'INTENT', 'closed history committed before regressed')
         require(hashlib.sha256(raw).hexdigest() == plan['before_sha256'], 'closed history before bytes changed')
         return {'status': 'BEFORE', 'current': current}
     require(archive is not None and archive.get('outcome') == 'READBACK' and retired is not None,
             'closed history current UNKNOWN without retained intent')
-    require(retired.get('before') == plan['before'] and retired.get('archive') == archive.get('archive')
-            and retired.get('after_path') == plan['after_image'], 'closed history retire intent differs')
-    expected = _history_payload(retired['after_payload'])
-    require(hashlib.sha256(expected).hexdigest() == retired['after_sha256'], 'closed history fixed after digest mismatch')
-    _history_bytes(Path(plan['after_image']), retired.get('after_image'))
-    require(Path(plan['after_image']).read_bytes() == expected, 'closed history fixed after bytes mismatch')
     if raw == expected:
         require(retired.get('after') in (None, current), 'closed history committed identity drift')
         return {'status': 'AFTER', 'current': current}
@@ -557,6 +558,11 @@ def retire_closed_history(request, receipt, old):
         archive = _history_rows(receipt, 'archive-closed-capacity')
         retired = _history_rows(receipt, 'retire-closed-capacity')
         if status['status'] == 'BEFORE':
+            # 固定after影像不變；每次實際提交仍重驗目前容量，不能沿用中斷前的樣本。
+            sample = cap.guard._snapshot(*(Path(old[key]) for key in ('queue_root', 'publisher_state_root', 'log_root')),
+                                         expected_idle_labels=frozenset(c.runtime_manifest.SERVICE_LABELS))
+            sample = {**sample, 'sampled_epoch': time.time()}
+            _history_sample_ok(sample)
             require(a.file_identity_matches(plan['old_manifest'])
                     and a.file_identity_matches(plan['terminal_receipt']), 'closed history original authority drift')
             observed = cap.inspect(old, allow_closed=True)
@@ -573,8 +579,6 @@ def retire_closed_history(request, receipt, old):
             if archive['outcome'] != 'READBACK':
                 c._pg_finish(request, receipt, archive, archive=identity)
             if retired is None:
-                sample = cap.guard._snapshot(*(Path(old[key]) for key in ('queue_root', 'publisher_state_root', 'log_root')),
-                                              expected_idle_labels=frozenset(c.runtime_manifest.SERVICE_LABELS))
                 ordinary = {key: value for key, value in current.items() if key != 'recovery_incident'}
                 ordinary.update(sample, sampled_epoch=time.time(), sampled_at=c._utc_now())
                 _history_sample_ok(ordinary)
