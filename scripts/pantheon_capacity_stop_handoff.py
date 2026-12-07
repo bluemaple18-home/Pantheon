@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import plistlib
 import re
+import subprocess
 import tempfile
 import time
 
@@ -53,6 +54,7 @@ D648_POSTBOOT_CURRENT_SIZE = 24647
 D648_POSTBOOT_CURRENT_MTIME_NS = 1796122206334743526
 D648_SUPPLY = "supply-stable-acquisition-repair1/evidence-1796183805601320000"
 _HELD_WRITER = ContextVar("d648_guard_writer", default=None)
+_CLOSED_HISTORY_EPOCH = ContextVar("d648_closed_history_epoch", default=None)
 
 
 @contextmanager
@@ -104,11 +106,92 @@ def _policy(incident_id):
                           "NATIVE_PROMOTION_FAILED_RESUME", "ATTENDED_FAILED_RESUME_HANDOFF")
 
 
+@contextmanager
+def _closed_history_read(manifest, *, enabled=True):
+    """只在已結案歷史消費期間映射重開機的裝置號，原件與現役准入不改。"""
+    path = Path(manifest["queue_root"]) / "capacity-guard-state.json"
+    active = _CLOSED_HISTORY_EPOCH.get()
+    if active is not None:
+        require(enabled and active["path"] == path, "結案歷史查核跨越其他queue")
+        yield
+        return
+    if not enabled:
+        yield
+        return
+    identity = activation.capture_file_identity(path)
+    snapshot = activation.load_action_receipt(path)
+    incident = snapshot.get("recovery_incident")
+    if not (snapshot.get("status") == "PASS" and isinstance(incident, dict)
+            and incident.get("status") == "RECOVERED"
+            and incident.get("incident_id") == runtime.ATTENDED_CAPACITY_INCIDENT):
+        yield
+        return
+    proof = incident.get("attended_recovery", {})
+    if proof.get("boot_epoch") != D648_POSTBOOT_BOOT_EPOCH:
+        # 原窗口與其他事故不提升為新的跨開機授權，仍由原嚴格reader判斷。
+        yield
+        return
+    native = activation.retired_postboot_volume_identity(path)
+    if (native.get("device") == D648_POSTBOOT_DEVICE
+            and native.get("boot_uuid") == D648_POSTBOOT_BOOT_UUID
+            and native.get("volume_uuid") == D648_POSTBOOT_VOLUME_UUID):
+        yield
+        return
+    proof = incident.get("attended_recovery", {})
+    boot = _boot(lambda argv: subprocess.run(argv, capture_output=True, text=True, timeout=5), expected=None)
+    require(native.get("device") == identity["device"]
+            and native.get("volume_uuid") == D648_POSTBOOT_VOLUME_UUID
+            and isinstance(native.get("boot_uuid"), str)
+            and re.fullmatch(r"[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}", native["boot_uuid"])
+            and native["boot_uuid"] != D648_POSTBOOT_BOOT_UUID
+            and proof.get("status") == "VERIFIED"
+            and proof.get("boot_epoch") == D648_POSTBOOT_BOOT_EPOCH < boot,
+            "已結案歷史的當前開機或卷身分不符")
+    require(activation.file_identity_matches(identity), "結案原件在開機查核時改變")
+    token = _CLOSED_HISTORY_EPOCH.set({"path": path, "device": identity["device"], "native": native})
+    try:
+        yield
+        require(activation.file_identity_matches(identity)
+                and activation.retired_postboot_volume_identity(path) == native,
+                "結案歷史查核期間原件或開機改變")
+    finally:
+        _CLOSED_HISTORY_EPOCH.reset(token)
+
+
+def _history_expected(identity):
+    """歷史完整seal只換算同卷的裝置號；其餘欄位逐項保留。"""
+    epoch = _CLOSED_HISTORY_EPOCH.get()
+    if (epoch is not None and isinstance(identity, dict)
+            and (activation.valid_file_identity_record(identity) or set(identity) == {"device", "inode"})
+            and identity.get("device") == D648_POSTBOOT_DEVICE):
+        return {**identity, "device": epoch["device"]}
+    return identity
+
+
+def _history_equal(left, right):
+    def projected(value):
+        if isinstance(value, dict):
+            return {key: projected(item) for key, item in _history_expected(value).items()}
+        if isinstance(value, list):
+            return [projected(item) for item in value]
+        return value
+    return projected(left) == projected(right)
+
+
+def _same_recorded_file(identity):
+    return guard._same_file_identity(_history_expected(identity))
+
+
 def _d648_live_device(identity):
     """只接本次具名開機；使用呼叫端原捕獲值，原件完整讀回不省略。"""
     path = Path(identity["path"])
     require(activation.valid_file_identity_record(identity)
             and path.resolve(strict=True) == path, "d648 當前原件身分或路徑無效")
+    epoch = _CLOSED_HISTORY_EPOCH.get()
+    if epoch is not None:
+        require(identity["device"] == epoch["device"] and activation.file_identity_matches(identity),
+                "結案歷史原件不在已驗當前卷")
+        return epoch["device"]
     if identity["device"] == D648_CURRENT_DEVICE:
         require(activation.file_identity_matches(identity), "d648 原窗口原件在查核時改變")
         return D648_CURRENT_DEVICE
@@ -363,10 +446,10 @@ def _previous_boot_cohort(boundary, lineage, incident, proof):
     resume = _d648_historical_seal(incident["resume_action_receipt"])
     source_path = Path(resume["path"]).with_name(f".{Path(resume['path']).name}.verification-processes.json")
     source = witness["source"]
-    require(witness["resume"] == resume and source["path"] == str(source_path)
+    require(_history_equal(witness["resume"], resume) and source["path"] == str(source_path)
             and source["device"] == D648_POSTBOOT_DEVICE
             and source["sha256"] == _policy(incident["incident_id"]).resume_journal
-            and activation.file_identity_matches(source), "d648 永久程序原件見證漂移")
+            and _same_recorded_file(source), "d648 永久程序原件見證漂移")
     expected = {"processes": lineage["processes"], "groups": sorted(set(lineage["groups"])),
                 "seen_labels": list(dict.fromkeys(lineage["seen_labels"])),
                 "active": sorted(set(lineage["active"])), "resample_required": lineage["resample_required"]}
@@ -429,19 +512,21 @@ def _handoff_matches(proof, manifest, binding=None):
             and guard._file_sha256(roots["actor_root"] / "scripts/pantheon_content_capacity_guard.py") == GUARD_CODE,
             "結案目標程式漂移")
     plan = handoff["plan"]
-    require(plan["helpers"].get(__name__) == guard._file_sha256(Path(__file__))
-            == guard._file_sha256(roots["actor_root"] / "scripts/pantheon_capacity_stop_handoff.py"),
+    historical_helper = guard._file_sha256(roots["actor_root"] / "scripts/pantheon_capacity_stop_handoff.py")
+    require(plan["helpers"].get(__name__) == historical_helper
+            and (_CLOSED_HISTORY_EPOCH.get() is not None
+                 or historical_helper == guard._file_sha256(Path(__file__))),
             "結案 helper 與原生計畫封印不符")
     require(digest(plan) == handoff["plan_digest"]
-            and plan["guard_stop_authority"] == _authority(path, incident)
+            and _history_equal(plan["guard_stop_authority"], _authority(path, incident))
             and plan["request"]["capacity_stop_handoff"] is True
             and plan["manifest_digest"] == manifest["manifest_digest"]
             and manifest["manifest_digest"] == runtime._manifest_digest(
                 {k: v for k, v in manifest.items() if k != "manifest_digest"})
             and plan["actor_root"] == manifest["actor_root"]
             and plan["target_labels"] == list(runtime.SERVICE_LABELS)
-            and guard._same_file_identity(plan["manifest"])
-            and guard._same_file_identity(handoff["barrier"])
+            and _same_recorded_file(plan["manifest"])
+            and _same_recorded_file(handoff["barrier"])
             and handoff["barrier"]["path"] == plan["barrier"],
             "結案計畫或 barrier 漂移")
     barrier = runtime.validate_barrier(Path(plan["barrier"]), manifest)
@@ -458,13 +543,13 @@ def _handoff_matches(proof, manifest, binding=None):
         lock = (roots["publisher_state_root"] / "runtime-work.lock").lstat()
         require(persisted["plan"] == plan and persisted["plan_digest"] == handoff["plan_digest"]
                 and intent.get("proof_digest") == digest(proof) and intent.get("lease") == persisted["lease"]
-                and persisted["lease"] == {"device": lock.st_dev, "inode": lock.st_ino}
+                and _history_equal(persisted["lease"], {"device": lock.st_dev, "inode": lock.st_ino})
                 and plan["old_manifest"] == plan["guard_stop_authority"]["current_seals"]["old_manifest"]
                 and intent.get("boot_epoch") == proof["boot_epoch"]
                 and manifest.get("attended_capacity_window") is None, "d648 原交易結案證據漂移")
         for label, installed in _latest_actions(persisted, "install-plist").items():
             require(installed["identity"]["sha256"] == plan["staged_plists"][label]["sha256"]
-                    and guard._same_file_identity(installed["identity"]), f"d648 現役安裝身分漂移：{label}")
+                    and _same_recorded_file(installed["identity"]), f"d648 現役安裝身分漂移：{label}")
     require(proof["original_journal_sha256"] == case.resume_journal
             and (case.terminal_window or proof["boot_epoch"] == BOOT)
             and proof["mode"] == case.mode and proof["original_digest"] == case.original, "結案事故來源不符")
@@ -491,7 +576,13 @@ def _handoff_matches(proof, manifest, binding=None):
 
 
 def inspect(manifest, *, allow_closed=False, require_capacity=True):
-    """在原生換版的指定入口核對精確事故。一般入口繼續使用原安全閘門。"""
+    """已結案歷史可跨後續開機消費；普通准入仍使用原安全閘門。"""
+    with _closed_history_read(manifest, enabled=allow_closed):
+        return _inspect(manifest, allow_closed=allow_closed, require_capacity=require_capacity)
+
+
+def _inspect(manifest, *, allow_closed=False, require_capacity=True):
+    """核對原事故、七服務與永久血緣；不把歷史cohort當成現役程序。"""
     require(guard._file_sha256(Path(guard.__file__)) == GUARD_CODE, "隔離 operator Guard 漂移")
     path, identity, snapshot, incident = _read_state(Path(manifest["queue_root"]))
     roots = _manifest_roots(manifest, incident)
@@ -956,6 +1047,14 @@ def finalize(request, receipt, manifest, commands):
 
 
 def _sync_closed(path, snapshot, incident):
+    manifest_path = Path(incident["attended_recovery"]["handoff"]["plan"]["manifest"]["path"])
+    manifest = activation.load_action_receipt(manifest_path)
+    require(Path(manifest["queue_root"]) / "capacity-guard-state.json" == path, "結案同步queue不符")
+    with _closed_history_read(manifest):
+        return _sync_closed_current(path, snapshot, incident)
+
+
+def _sync_closed_current(path, snapshot, incident):
     descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
     try:
         initial = os.fstat(descriptor)

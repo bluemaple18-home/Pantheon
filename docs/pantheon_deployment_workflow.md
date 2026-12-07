@@ -121,7 +121,12 @@ launchctl print "gui/$(id -u)/com.pantheon.content-capacity-guard"
 歷史 PASS 不代替現在的量測。舊事故已結案時，沿既有
 `pantheon_capacity_stop_handoff.inspect(manifest, allow_closed=True, require_capacity=False)`
 唯讀核對結案權威；這個模式不驗當前容量，不是放行。開機 UUID、卷或封印
-不符即保留 NO_GO，先補原恢復入口的跨開機相容證據。禁止直接改封印常數、
+不符即保留 NO_GO，先補原恢復入口的跨開機相容證據。
+已驗 postboot 世代的 d648 結案，可由上述 inspect 與原封存退場入口在後續開機
+驗讀：核同卷 UUID、當前開機與完整原件，僅換算歷史裝置號；保留舊 plan、
+helper、inode／內容與程序血緣的核對。驗讀不會啟動現役工作；新交易仍須
+取得當前 lease／容量及身分，原事故退場後才沿正常入口接單。
+禁止直接改封印常數、
 舊 receipt、隔離 marker 或刪鎖。`check`、quiesce 與 installer 不作唯讀探針。
 
 **主要旅程（Drive）**：以下是換版順序，正式執行仍須完成容量、監控／停損、
