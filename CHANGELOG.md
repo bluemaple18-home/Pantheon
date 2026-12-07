@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1578] - 2026-12-08
+
+- Release tag：`v0.3.1578`
+- 公開文章總數：1129（保留已接受內容，不新增文章）
+- 發布範圍：已結案事故在後續開機的歷史驗讀與原換版退場；普通現役與未結案准入維持原限制。此為本機發布候選，尚未推送或啟用。
+- 驗證：149個不同相關測試節點通過；真實舊結案唯讀驗讀、六種記憶體拒絕探針及原控制器中斷接續／自然唯一Writer request通過；獨立窄審bounded GO。正式容量與服務前置仍NO_GO。
+- 證據：`docs/task_cards/topic_release_controller_20261207.md`；原件保存於`.work/topic-postboot-recovery-20261208`。
+
 ## [0.3.1577] - 2026-12-07
 
 - Release tag：`v0.3.1577`

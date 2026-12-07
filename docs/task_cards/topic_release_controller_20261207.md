@@ -50,3 +50,12 @@ scripts/config與已驗研究一致；article-meta.js及test_web.py保留最新�
 新整合worktree位於外接碟；預設主目錄83筆未提交工作與舊隔離原件保留。正式plist／manifest唯讀核對指向已驗858d actor，未改服務。只有本機整合與準備，尚未授權外部push、停服、部署、排程或canary。本機暫存fixture設定不作正式容量／控制權證明。
 
 本次準備證據根：/Users/mattkuo/Documents/Pantheon/.work/create-topic-pretest-20261207/research-worktrees/topic-cutover-evidence/mainline-prep-20261207。實測結果及最新候選SHA在該目錄收據；上版前須以原正式入口重新核對遠端main、現場容量及權威。
+
+
+## v0.3.1578 跨開機恢復候選（2026-12-08）
+
+Owner要求接續至發文可用。沿原控制器修正已結案d648跨後續開機的歷史消費，產品修正提交babb12cfcd3b487b573028d0ba16a788c685d7e0；原main／v0.3.1577不變。149個不同相關測試節點、真實舊結案唯讀驗讀及獨立窄審bounded GO。三個隔離案例驗原歷史退場、封存與替換中斷後同收據接續，再由真矩陣/outbox產生唯一Writer request；不新增模型呼叫。
+
+完整原件在本機`.work/topic-postboot-recovery-20261208`：`result.json`、`review-final.md`、`final-native-readback.json`、`affected-junit.xml`、`business-resume-junit.xml`與persistent-cases。首次缺前任資料的失敗保留。
+
+本機固定v0.3.1578發布候選，不推送、合併或正式復機。正式基線量測約4.00GB／233013檔；原preflight因loaded Publisher缺PID而RSS unknown回NO_GO。候選／退版重疊峰值、正式readiness與受控窗口仍須補齊；隔離actor準備不代替production准入。
