@@ -2089,9 +2089,10 @@ def _pg_capacity_stop_source_proof(request, receipt, remote):
                  if request.capacity_stop_handoff else
                  terminal or command.get("terminal_revalidation", {}).get("group_absent") is True)
     _pg_require(confirmed, "capacity stop atomic push outcome UNKNOWN")
-    if not request.capacity_stop_handoff and push["outcome"] == "INTENT":
+    if not request.capacity_stop_handoff and (push["outcome"] == "INTENT"
+            or (push["outcome"] == "READBACK" and push["remote"].get("status") == "UNKNOWN")):
         runtime_manifest.assert_runtime_shutdown_lease(Path(receipt["plan"]["state_root"]))
-        _pg_finish(request, receipt, push, remote=remote,
+        _pg_finish(request, receipt, push, remote=remote, remote_revalidation_before=push["remote"],
                    terminal_verified_at=push.get("terminal_verified_at") or _utc_now())
     _pg_require(push["outcome"] == "READBACK" and push["remote"] == remote,
                 "capacity stop atomic push intent UNKNOWN")
