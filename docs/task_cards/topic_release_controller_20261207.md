@@ -59,3 +59,8 @@ Owner要求接續至發文可用。沿原控制器修正已結案d648跨後續�
 完整原件在本機`.work/topic-postboot-recovery-20261208`：`result.json`、`review-final.md`、`final-native-readback.json`、`affected-junit.xml`、`business-resume-junit.xml`與persistent-cases。首次缺前任資料的失敗保留。
 
 本機固定v0.3.1578發布候選，不推送、合併或正式復機。正式基線量測約4.00GB／233013檔；原preflight因loaded Publisher缺PID而RSS unknown回NO_GO。候選／退版重疊峰值、正式readiness與受控窗口仍須補齊；隔離actor準備不代替production准入。
+
+
+## v0.3.1579 原Reviewer Repair 1
+
+CC指向的執行中helper綁定以原Git HEAD blob核對補齊，負測先RED；原歷史helper／plan封印不變。真實第二次開機原件新增native UUID/device、kern.boottime與stat／完整authority，不重啟host、不mock原生值。待補受影響GREEN及兩方原Reviewer同候選複審；v1578舊tag／原件保留，不移動。未完成新交易跨整機重啟仍按原控制器fail-closed，不另造adoption runtime。

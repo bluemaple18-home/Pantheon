@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1579] - 2026-12-08
+
+- Release tag：`v0.3.1579`
+- 公開文章總數：1129（保留已接受內容，不新增文章）
+- 發布範圍：補齊跨開機歷史scope中執行中helper的Git原件綁定與退出重驗，並核同步manifest摘要及收斂原生觀測錯誤；這是待複審候選，尚未推送或啟用。
+- 驗證：helper漂移反例已RED；補件的真實第二次開機原生值證明舊候選確實進入新分支，原state未變。修正後實測及兩方原Reviewer複審沿任務原件更新。
+- 證據：`docs/task_cards/topic_release_controller_20261207.md`；`.work/topic-postboot-recovery-20261208/finalization-20261208`。
+
 ## [0.3.1578] - 2026-12-08
 
 - Release tag：`v0.3.1578`

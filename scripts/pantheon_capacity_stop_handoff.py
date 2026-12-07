@@ -106,6 +106,22 @@ def _policy(incident_id):
                           "NATIVE_PROMOTION_FAILED_RESUME", "ATTENDED_FAILED_RESUME_HANDOFF")
 
 
+def _committed_reader_identity():
+    """執行中helper須等於自己的已提交Git原件，不用新hash常數取代舊封印。"""
+    helper = Path(__file__).resolve(strict=True)
+    try:
+        before = activation.capture_file_identity(helper, require_private=False)
+        committed = subprocess.run(["git", "-C", str(helper.parent.parent), "show",
+                                    "HEAD:scripts/pantheon_capacity_stop_handoff.py"],
+                                   capture_output=True, timeout=5)
+        require(committed.returncode == 0 and before["sha256"] == hashlib.sha256(committed.stdout).hexdigest()
+                and activation.capture_file_identity(helper, require_private=False) == before,
+                "執行中helper未綁定已提交原件")
+        return before
+    except (OSError, subprocess.SubprocessError, activation.RuntimeActivationError) as error:
+        raise Preserve("執行中helper原件無法核對") from error
+
+
 @contextmanager
 def _closed_history_read(manifest, *, enabled=True):
     """只在已結案歷史消費期間映射重開機的裝置號，原件與現役准入不改。"""
@@ -127,6 +143,7 @@ def _closed_history_read(manifest, *, enabled=True):
         yield
         return
     proof = incident.get("attended_recovery", {})
+    require(isinstance(proof, dict), "已結案歷史缺完整recovery證明")
     if proof.get("boot_epoch") != D648_POSTBOOT_BOOT_EPOCH:
         # 原窗口與其他事故不提升為新的跨開機授權，仍由原嚴格reader判斷。
         yield
@@ -137,8 +154,10 @@ def _closed_history_read(manifest, *, enabled=True):
             and native.get("volume_uuid") == D648_POSTBOOT_VOLUME_UUID):
         yield
         return
-    proof = incident.get("attended_recovery", {})
-    boot = _boot(lambda argv: subprocess.run(argv, capture_output=True, text=True, timeout=5), expected=None)
+    try:
+        boot = _boot(lambda argv: subprocess.run(argv, capture_output=True, text=True, timeout=5), expected=None)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise Preserve("當前開機觀測失敗") from error
     require(native.get("device") == identity["device"]
             and native.get("volume_uuid") == D648_POSTBOOT_VOLUME_UUID
             and isinstance(native.get("boot_uuid"), str)
@@ -148,10 +167,13 @@ def _closed_history_read(manifest, *, enabled=True):
             and proof.get("boot_epoch") == D648_POSTBOOT_BOOT_EPOCH < boot,
             "已結案歷史的當前開機或卷身分不符")
     require(activation.file_identity_matches(identity), "結案原件在開機查核時改變")
-    token = _CLOSED_HISTORY_EPOCH.set({"path": path, "device": identity["device"], "native": native})
+    reader = _committed_reader_identity()
+    token = _CLOSED_HISTORY_EPOCH.set({"path": path, "device": identity["device"], "native": native,
+                                       "reader": reader})
     try:
         yield
         require(activation.file_identity_matches(identity)
+                and activation.file_identity_matches(reader, require_private=False)
                 and activation.retired_postboot_volume_identity(path) == native,
                 "結案歷史查核期間原件或開機改變")
     finally:
@@ -513,9 +535,10 @@ def _handoff_matches(proof, manifest, binding=None):
             "結案目標程式漂移")
     plan = handoff["plan"]
     historical_helper = guard._file_sha256(roots["actor_root"] / "scripts/pantheon_capacity_stop_handoff.py")
+    epoch = _CLOSED_HISTORY_EPOCH.get()
+    current_reader = guard._file_sha256(Path(__file__))
     require(plan["helpers"].get(__name__) == historical_helper
-            and (_CLOSED_HISTORY_EPOCH.get() is not None
-                 or historical_helper == guard._file_sha256(Path(__file__))),
+            and current_reader == (epoch["reader"]["sha256"] if epoch is not None else historical_helper),
             "結案 helper 與原生計畫封印不符")
     require(digest(plan) == handoff["plan_digest"]
             and _history_equal(plan["guard_stop_authority"], _authority(path, incident))
@@ -1047,8 +1070,15 @@ def finalize(request, receipt, manifest, commands):
 
 
 def _sync_closed(path, snapshot, incident):
-    manifest_path = Path(incident["attended_recovery"]["handoff"]["plan"]["manifest"]["path"])
-    manifest = activation.load_action_receipt(manifest_path)
+    try:
+        plan = incident["attended_recovery"]["handoff"]["plan"]
+        manifest_path = Path(plan["manifest"]["path"])
+        manifest = activation.load_action_receipt(manifest_path)
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise Preserve("結案同步manifest不可讀") from error
+    require(manifest.get("manifest_digest") == plan["manifest_digest"] == runtime._manifest_digest(
+                {key: value for key, value in manifest.items() if key != "manifest_digest"}),
+            "結案同步manifest摘要不符")
     require(Path(manifest["queue_root"]) / "capacity-guard-state.json" == path, "結案同步queue不符")
     with _closed_history_read(manifest):
         return _sync_closed_current(path, snapshot, incident)

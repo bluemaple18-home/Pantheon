@@ -161,3 +161,24 @@ def test_original_retirement_reentry_and_next_natural_writer(second_boot, monkey
     writers = [path for path in requests if json.loads(path.read_text()).get('role') == 'writer']
     assert len(writers) == 1
     (next_tx / 'next-cycle.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2) + '\n')
+
+
+@pytest.mark.parametrize('changed', [False, True])
+def test_second_boot_reader_matches_its_committed_source(second_boot, monkeypatch, changed):
+    import subprocess
+    c, _ = second_boot
+    operator = c.path.parent.parent / 'operator-source'
+    (operator / 'scripts').mkdir(parents=True)
+    helper = operator / 'scripts/pantheon_capacity_stop_handoff.py'
+    helper.write_bytes(Path(cap.__file__).read_bytes())
+    subprocess.run(['git', 'init', '-q', str(operator)], check=True)
+    subprocess.run(['git', '-C', str(operator), 'add', 'scripts/pantheon_capacity_stop_handoff.py'], check=True)
+    subprocess.run(['git', '-C', str(operator), '-c', 'user.name=隔離測試', '-c',
+                    'user.email=fixture@example.invalid', 'commit', '-qm', '固定operator原件'], check=True)
+    monkeypatch.setattr(cap, '__file__', str(helper))
+    if changed:
+        helper.write_text(helper.read_text() + '\n# 未提交的operator漂移\n')
+        with pytest.raises(cap.Preserve, match='執行中helper'):
+            cap.inspect(c.args[2], allow_closed=True, require_capacity=False)
+    else:
+        assert cap.inspect(c.args[2], allow_closed=True, require_capacity=False)['closed'] is True
