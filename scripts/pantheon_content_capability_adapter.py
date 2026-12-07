@@ -88,7 +88,8 @@ def prepare_offline_actor(sandbox_root: Path, source_root: Path) -> tuple[Path, 
     )
     (static / "article-meta.js").write_text(
         "export const buildArticleContent = () => ("
-        + json.dumps({**article, "displayTags": article["tags"]}) + ");\n",
+        + json.dumps({**article, "displayTags": article["tags"]})
+        + ");\nexport const createArticleContentBatch = () => buildArticleContent;\n",
         encoding="utf-8",
     )
     for relative in ("pyproject.toml", "package.json"):

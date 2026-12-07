@@ -64,3 +64,8 @@ Owner要求接續至發文可用。沿原控制器修正已結案d648跨後續�
 ## v0.3.1579 原Reviewer Repair 1
 
 CC指向的執行中helper綁定以原Git HEAD blob核對補齊，負測先RED；原歷史helper／plan封印不變。真實第二次開機原件新增native UUID/device、kern.boottime與stat／完整authority，不重啟host、不mock原生值。待補受影響GREEN及兩方原Reviewer同候選複審；v1578舊tag／原件保留，不移動。未完成新交易跨整機重啟仍按原控制器fail-closed，不另造adoption runtime。
+
+
+## v0.3.1580 原 readiness fixture 接縫
+
+正式探針以 e05 候選在 create/run/select 通過、publish 因 article-meta fixture 缺 createArticleContentBatch 而拒絕，原失敗原件保留。僅補該公開 factory export，42 項直接相關測試通過；不降低正式 corpus 契約、不跳過 publish、不製造 readiness PASS。新候選需兩方原 Reviewer 按差異重綁；不重跑未失效原回歸。正式容量、停機lease、readiness、回退與同 boot 窗口仍須現場驗明。

@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1580] - 2026-12-08
+
+- Release tag：`v0.3.1580`
+- 公開文章總數：1129（保留已接受內容，不新增文章）
+- 發布範圍：同步原 readiness 離線 fixture 的批次文章 builder API；正式發文入口與正文產生器不變。
+- 驗證：原探針在 publish 因缺 export 被擋；最小修正後直接相關 42 項測試通過。此為待雙方覆核與正式容量/readiness/回退閘門的候選，尚未推送或復機。
+- 證據：`docs/task_cards/topic_release_controller_20261207.md`；`.work/topic-postboot-recovery-20261208/finalization-20261208`。
+
 ## [0.3.1579] - 2026-12-08
 
 - Release tag：`v0.3.1579`
