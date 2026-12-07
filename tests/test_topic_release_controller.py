@@ -750,3 +750,68 @@ def test_repair2_failed_missing_artifact_with_original_identity_envelope_is_reta
     assert plan['entries'] == [] and plan['runs'][0]['lifecycle'] == 'terminal_failed_tombstone'
     assert registry.read_bytes() == before
     assert not coordinator._active_states(root / 'queue')
+
+
+@pytest.mark.parametrize('operation', ['apply', 'recover'])
+def test_matching_target_without_this_receipt_push_cannot_preserve(controller_case, operation):
+    host, unit = controller_case
+    registry, artifact, _ = add_run(host.root, 'unowned-target')
+    before = registry.read_bytes()
+    request, _ = next_request(host, unit)
+    plan = promotion.plan_publisher_guard(request, runner=host.runner)
+    promotion.prepare_publisher_guard(request, expected_plan_digest=plan['plan_digest'], runner=host.runner)
+    host.runner.remote = unit.TARGET
+    actions = len(host.runner.mutations())
+    with pytest.raises(promotion.PromotionError, match='owned atomic push'):
+        getattr(promotion, operation + '_publisher_guard')(
+            request, expected_plan_digest=plan['plan_digest'], runner=host.runner)
+    receipt = promotion._pg_activation().load_action_receipt(promotion._pg_receipt_path(request))
+    assert not any(e['action'] in {'source-push', 'preserve-inflight', 'archive-closed-capacity',
+                                  'retire-closed-capacity', 'install-plist', 'bootstrap'}
+                   for e in receipt['events'])
+    assert registry.read_bytes() == before and artifact.exists()
+    assert len(host.runner.mutations()) == actions
+
+
+@pytest.mark.parametrize('entry', ['manual', 'automatic'])
+@pytest.mark.parametrize('state', ['valid', 'advanced', 'missing', 'replaced'])
+def test_preplan_closed_history_remains_bound_during_cancel(controller_case, monkeypatch, entry, state):
+    from scripts import pantheon_capacity_stop_handoff as cap
+    host, unit = controller_case
+    path = host.queue / 'capacity-guard-state.json'
+    write(path, {'status': 'PASS', 'recovery_incident': {
+        'incident_id': runtime.ATTENDED_CAPACITY_INCIDENT, 'status': 'RECOVERED'}})
+    original = path.read_bytes()
+    # 此處只代接已驗歷史封印；檔案有無、quiesce 權威與取消控制走原程式。
+    authority = {'incident_id': runtime.ATTENDED_CAPACITY_INCIDENT,
+                 'original_digest': 'a' * 64, 'queue_state': str(path)}
+    monkeypatch.setattr(promotion, '_pg_capacity_stop_observation',
+                        lambda *a, **kw: {'closed': True, 'authority': authority})
+    monkeypatch.setattr(cap, '_sync_closed', lambda *a: None)
+    _, request = next_request(host, unit)
+    receipt = promotion._pg_activation().load_action_receipt(promotion._pg_receipt_path(request))
+    assert 'plan' not in receipt
+    held = path.with_suffix('.held')
+    if state == 'advanced':
+        write(path, {**json.loads(original), 'sampled_epoch': 1234567890})
+    elif state != 'valid':
+        path.rename(held)
+        if state == 'replaced':
+            write(path, {'status': 'PASS'})
+    restores = lambda: [args for args in host.runner.commands
+                        if len(args) > 1 and args[1] in {'enable', 'bootstrap'}]
+    before = restores()
+    def cancel():
+        if entry == 'manual':
+            return promotion.cancel_quiesce_publisher_guard(request, runner=host.runner)
+        return promotion._pg_q_resume_error(request, receipt, host.runner,
+                                            promotion.PromotionError('expected plan digest mismatch'))
+    if state in {'valid', 'advanced'}:
+        cancel()
+        final = promotion._pg_activation().load_action_receipt(promotion._pg_receipt_path(request))
+        assert final['status'] == 'CANCELLED' and len(restores()) == len(before) + 14
+    else:
+        with pytest.raises(promotion.PromotionError, match='RESUME_REQUIRED'):
+            cancel()
+        assert restores() == before and held.read_bytes() == original
+        assert all(not host.runner.loaded[label] for label in runtime.SERVICE_LABELS)

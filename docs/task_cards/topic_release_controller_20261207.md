@@ -30,3 +30,9 @@
 6. 程式／測試／重放指紋固定後，CC claude-opus-5/high與Astra gpt-6.2-astra/high同輪獨立覆核。GREEN與程序結束不代替覆核／主線接受。
 
 證據根為/Users/mattkuo/Documents/Pantheon/.work/create-topic-pretest-20261207/research-worktrees/topic-cutover-evidence，本輪寫controller-integration/minimal與controller-review/minimal。前件裁決為controller-review/repair2/MAINLINE-DECISION.md。原生主機量測與fixture代接分開記，local成功不外推正式環境。Python沿既有.venv，Node用pnpm；不安裝新依賴、不擴充架構。
+
+## 同收據權威的最小補齊
+
+指定Astra獨立覆核發現兩個原時點缺口，已先用原控制器反例重現。普通受控交易也沿用原推送證明，只有同收據已完成的EX內原子推送才能進保全；同值TARGET無我方推送依據時，不自動復機。普通quiesce亦把原cap已驗事故權威放入既有guard_stop_authority，plan落盤前的缺件／替換不能取消復機；沿原事故權威比對，合法Guard取樣更新仍可取消，不另封歷史HEALTHY。
+
+兩份直接測試以既有project_sandbox_pytest_policy及ai_core_pytest_storage重跑，沒有改policy／監測器；反例舊程式6 failed／65 passed，修正後73 passed。完整上下版與同候選覆核仍須以後續固定提交和本輪實跑原件為準。先前9156及其NO_GO／成功旅程原件均保留，不冒用舊GO。
