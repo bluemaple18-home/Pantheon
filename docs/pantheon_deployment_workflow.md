@@ -82,6 +82,79 @@ runtime manifest；不會載入 launchd、不會建立 run、不會呼叫模型�
 `--exact-run-id <run-id>`、`--max-runs 1`、`--deployment-preflight`、fixed actor
 SHA 與 runtime digest；任一漂移都 fail closed。
 
+### 題庫換版與日常發文入口
+
+題庫或 actor 換版沿 `scripts/pantheon_content_runtime_promotion.py` 的
+Publisher／Guard 控制器執行。實作契約見[固定上下版任務卡](task_cards/topic_release_controller_20261207.md)。
+`gsc_daily_cycle.py` 只更新 GSC 快照；日常發文由既有 Coordinator 的
+`--new-matrix-sweep … cycle`、四個 lane runner 與 Publisher 接續，使用已安裝
+plist 的完整參數及 manifest。不要另開一個競爭 queue 的手動 runner。
+
+**啟動（Launch）**：從本輪指定 worktree 核對掛載、HEAD、dirty、其他 writer
+與 Python 路徑。乾淨 worktree 沒有 `.venv` 時，明確指定已驗專案 Python；
+不為找不到相對路徑重裝環境。下列 help 只檢查入口，不啟動服務：
+
+```bash
+PANTHEON_PYTHON=/absolute/path/to/verified/.venv/bin/python
+"$PANTHEON_PYTHON" -B -m scripts.pantheon_content_runtime_promotion --help
+"$PANTHEON_PYTHON" -B -m scripts.agy_gemini_coordinator --help
+"$PANTHEON_PYTHON" -B -m scripts.agy_content_publisher --help
+```
+
+**環境檢查（Doctor）**：從現役七份 plist 讀取 actor、manifest 路徑與 digest、
+queue、state、barrier 及 interpreter。使用原入口唯讀驗證 manifest：
+
+```bash
+"$PANTHEON_PYTHON" -B -m scripts.pantheon_content_runtime_manifest validate \
+  --manifest "$PANTHEON_MANIFEST" --expected-digest "$PANTHEON_MANIFEST_DIGEST"
+launchctl print "gui/$(id -u)/com.pantheon.agy-gemini-coordinator"
+launchctl print "gui/$(id -u)/com.pantheon.agy-content-publisher"
+launchctl print "gui/$(id -u)/com.pantheon.content-capacity-guard"
+```
+
+兩個 manifest 變數必須來自同一現役 plist；其餘四個 lane 也逐一查詢。
+`launchctl print` 要看頂層 state、PID、最近退出碼，不能把巢狀資源群組的
+`state = active` 當成服務正在執行。manifest validate 通過只證明該 manifest
+可驗，不證明七服務健康或已接候選。
+
+讀取既有 `queue/capacity-guard-state.json` 的取樣時間、事故與容量結果；
+歷史 PASS 不代替現在的量測。舊事故已結案時，沿既有
+`pantheon_capacity_stop_handoff.inspect(manifest, allow_closed=True, require_capacity=False)`
+唯讀核對結案權威；這個模式不驗當前容量，不是放行。開機 UUID、卷或封印
+不符即保留 NO_GO，先補原恢復入口的跨開機相容證據。禁止直接改封印常數、
+舊 receipt、隔離 marker 或刪鎖。`check`、quiesce 與 installer 不作唯讀探針。
+
+**主要旅程（Drive）**：以下是換版順序，正式執行仍須完成容量、監控／停損、
+Guard／lease、不可變 actor、退版相容前置及該輪明確授權。CLI 存在不等於
+已執行或正式 ready；不得將隔離案例 request 直接套到正式路徑。
+
+1. 以目前現場建立 quiesce request，走 `quiesce-publisher-guard --request-json …`。
+   固定候選及 release record／annotated tag 後，以同一 transaction root 建立
+   promotion request；普通受控換版明確設定 `push_source=true`、
+   `controlled_quiesce=true`，不使用 target-only 分岔。
+2. 同一 request 依序走 `plan-publisher-guard`、`prepare-publisher-guard`、
+   `apply-publisher-guard`。三者均用 `--request-json`；prepare／apply 加上
+   plan 回傳的 `--expected-plan-digest`。沿原 EX 內原子來源推進、歷史事故
+   退場／在途保全、七服務安裝／barrier、釋放 EX 與健康讀回。
+3. 中斷沿同一 request、plan digest、transaction receipt 走
+   `recover-publisher-guard`；已確認的來源推進不重送。不猜測新 run ID、
+   不手工重排已發布稿。取消停機使用原 `cancel-quiesce-publisher-guard`，
+   仍須先核封存 before，缺件不得復機。
+4. 新版發出不同文章後，再驗退版、在途保全、不重發、舊版另發，以及原
+   matrix sweep 自然接下輪的唯一 Writer request。Writer／Reviewer／publish
+   與公開 HTTP 200、正文可見全部成立，才算該業務鏈完成。
+
+**證據（Evidence）**：每輪本機案例用標準 pytest；業務原件在
+`.work/native-development-acceptance-20261207/persistent-cases` 下建立唯一新目錄，
+不把固定 `--basetemp` 作唯一原件。既有接續驗收結果在同層 `result.md`，
+長存封存為 `retained-evidence/accepted/collection.json`。這是首次漏件失敗後
+同現場接續通過的 fixture／既存模型回應演練；新舊文章僅在本機預渲染正文
+回讀通過，app shell 本身沒有正文，不代表正式站點健康。後續沿失效範圍重驗。
+
+**清理（Cleanup）**：只處理本輪擁有的程序與可重建 scratch；本機原件、
+collection 雜湊、首次失敗、Git bundle 與正文封存須留下。本輪若只有唯讀
+查核，沒有服務需要停止；不重啟歷史掃描器或清除隔離標記。
+
 ## 3. 改版前檢查
 
 ### 回歸除錯閘門
@@ -310,6 +383,13 @@ Forbidden tags: 愚者牌正位 / 愚者牌逆位 / 工作塔羅
 
 ## 10. 回退流程
 
+題庫／runtime 退版使用上節同一 Publisher／Guard 換版入口。先從目前已接受
+source 建立 descendant 提交，恢復固定已驗 SHA 的 scripts／config tree，
+保留已接受文章與 ledger，補齊版本、release record、annotated tag、相容設定
+與演練引用，再走 quiesce → plan／prepare → apply；中斷用同 receipt recover。
+單純 revert 原碼不能證明 actor、queue、在途工作與七服務已恢復。
+
+以下只適用公開頁原碼撤回；若同時涉及 runtime，先依上述受控退版契約處理。
 若已推送但公開頁錯誤：
 
 1. 先確認錯誤 URL、錯誤畫面、錯誤 commit。
