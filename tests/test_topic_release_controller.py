@@ -319,11 +319,13 @@ def next_request(host, unit):
 
 
 @pytest.mark.parametrize('interrupted', [False, True])
-def test_original_release_quiesce_prepare_apply_recover(controller_case, monkeypatch, interrupted):
+@pytest.mark.parametrize('push_behavior', ['accepted', 'error_accepted', 'timeout_accepted'])
+def test_original_release_quiesce_prepare_apply_recover(controller_case, monkeypatch, interrupted, push_behavior):
     host, unit = controller_case
     _, _, ns = add_run(host.root, 'inflight')
     job_path, job = add_job(host.root, ns)
     request, q = next_request(host, unit)
+    host.runner.push_behavior = push_behavior
     plan = promotion.plan_publisher_guard(request, runner=host.runner)
     receipt = promotion.prepare_publisher_guard(request, expected_plan_digest=plan['plan_digest'], runner=host.runner)
     assert receipt['status'] == 'PREPARED'
@@ -771,6 +773,41 @@ def test_matching_target_without_this_receipt_push_cannot_preserve(controller_ca
                    for e in receipt['events'])
     assert registry.read_bytes() == before and artifact.exists()
     assert len(host.runner.mutations()) == actions
+
+
+@pytest.mark.parametrize('terminal', [True, False])
+def test_owned_source_readback_gap_recovers_without_resending(controller_case, monkeypatch, terminal):
+    host, unit = controller_case
+    registry, artifact, _ = add_run(host.root, 'source-readback-gap')
+    before = registry.read_bytes()
+    request, _ = next_request(host, unit)
+    plan = promotion.plan_publisher_guard(request, runner=host.runner)
+    promotion.prepare_publisher_guard(request, expected_plan_digest=plan['plan_digest'], runner=host.runner)
+    finish = promotion._pg_finish
+    def stop_source(req, receipt, event, **details):
+        if event['action'] == 'source-push':
+            raise promotion.PromotionCrashStop('推送完成後讀回落盤前中斷')
+        return finish(req, receipt, event, **details)
+    monkeypatch.setattr(promotion, '_pg_finish', stop_source)
+    with pytest.raises(promotion.PromotionError, match='中斷'):
+        promotion.apply_publisher_guard(request, expected_plan_digest=plan['plan_digest'], runner=host.runner)
+    monkeypatch.setattr(promotion, '_pg_finish', finish)
+    receipt = promotion._pg_activation().load_action_receipt(promotion._pg_receipt_path(request))
+    push = next(e for e in receipt['events'] if e['action'] == 'source-push')
+    assert push['outcome'] == 'INTENT' and host.runner.remote == unit.TARGET
+    if not terminal:
+        command = next(e for e in receipt['events'] if e['action'] == 'command'
+                       and e.get('argv') == promotion._pg_release_push_arguments(request))
+        command.update(child_terminal=False, group_terminal=False, pgid=None)
+        promotion._pg_save(request, receipt)
+        with pytest.raises(promotion.PromotionError, match='UNKNOWN'):
+            promotion.recover_publisher_guard(request, expected_plan_digest=plan['plan_digest'], runner=host.runner)
+        assert registry.read_bytes() == before and artifact.exists()
+    else:
+        receipt = promotion.recover_publisher_guard(request, expected_plan_digest=plan['plan_digest'], runner=host.runner)
+        assert receipt['status'] == 'HEALTHY' and receipt['inflight_preserved']
+        assert next(e for e in receipt['events'] if e['action'] == 'source-push')['outcome'] == 'READBACK'
+    assert host.runner.push_under_ex == [True]
 
 
 @pytest.mark.parametrize('entry', ['manual', 'automatic'])

@@ -2063,7 +2063,7 @@ def _pg_push_source(request, receipt, commands):
 
 
 def _pg_capacity_stop_source_proof(request, receipt, remote):
-    """只接受同收據已完成的原子推送；不重新判定不明結果。"""
+    """只對帳本收據已送命令；容量事故仍保留原本的零退出要求。"""
     events = receipt["events"]
     pushes = [row for row in events if row["action"] == "source-push"]
     release = receipt["plan"]["release"]
@@ -2079,16 +2079,22 @@ def _pg_capacity_stop_source_proof(request, receipt, remote):
                 and push.get("source_repo") == str(request.source_repo) and push.get("ref") == request.remote_ref
                 and push.get("before_sha") == request.before_sha and push.get("lease") == receipt["lease"],
                 "capacity stop handoff push authority changed")
-    _pg_require(push["outcome"] == "READBACK" and push["remote"] == remote,
-                "capacity stop atomic push intent UNKNOWN")
     expected = _pg_release_push_arguments(request)
     commands = [row for row in events[events.index(push) + 1:]
                 if row["action"] == "command" and row.get("argv") == expected]
     _pg_require(len(commands) == 1, "capacity stop atomic push command UNKNOWN")
     command = commands[0]
-    confirmed = (command.get("outcome") == "READBACK" and command.get("returncode") == 0
-                 and command.get("child_terminal") is True and command.get("group_terminal") is True)
+    terminal = (command.get("child_terminal") is True and command.get("group_terminal") is True)
+    confirmed = ((command.get("outcome") == "READBACK" and command.get("returncode") == 0 and terminal)
+                 if request.capacity_stop_handoff else
+                 terminal or command.get("terminal_revalidation", {}).get("group_absent") is True)
     _pg_require(confirmed, "capacity stop atomic push outcome UNKNOWN")
+    if not request.capacity_stop_handoff and push["outcome"] == "INTENT":
+        runtime_manifest.assert_runtime_shutdown_lease(Path(receipt["plan"]["state_root"]))
+        _pg_finish(request, receipt, push, remote=remote,
+                   terminal_verified_at=push.get("terminal_verified_at") or _utc_now())
+    _pg_require(push["outcome"] == "READBACK" and push["remote"] == remote,
+                "capacity stop atomic push intent UNKNOWN")
 
 
 def _pg_remote(request, commands, *, expected_release=None) -> dict[str, Any]:
