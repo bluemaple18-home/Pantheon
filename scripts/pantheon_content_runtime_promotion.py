@@ -1787,6 +1787,8 @@ class PublisherGuardRequest:
     controlled_quiesce: bool = False
     capacity_stop_handoff: bool = False
     attended_capacity_window: str | None = None
+    preserve_inflight: bool = False
+    runtime_restore: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -2399,9 +2401,13 @@ def _pg_spec(request: PublisherGuardRequest, commands, *, receipt=None, restorin
     _pg_require(not request.capacity_stop_handoff or request.controlled_quiesce,
                 "capacity stop handoff requires controlled quiesce")
     if request.controlled_quiesce:
-        _pg_require(request.push_source is True and request.release_tag is not None
+        _pg_require(((request.push_source is True and request.release_tag is not None)
+                     or (request.push_source is False and request.release_tag is None))
                     and request.remote_ref == "refs/heads/main" and request.lock_budget_seconds <= 60,
-                    "controlled quiesce requires release push to main within 60s")
+                    "controlled quiesce requires explicit release push or target-only main within 60s")
+    if request.controlled_quiesce and request.push_source is False:
+        _pg_require(request.preserve_inflight is True,
+                    "controlled target-only requires explicit inflight preservation")
     _pg_require(type(request.push_source) is bool, "push_source must be an explicit boolean")
     _pg_require(request.release_tag is None or (request.push_source is True
                 and isinstance(request.release_tag, str)
@@ -2409,6 +2415,11 @@ def _pg_spec(request: PublisherGuardRequest, commands, *, receipt=None, restorin
     _pg_require(request.attended_capacity_window is None or (
         request.controlled_quiesce and not request.capacity_stop_handoff
     ), "attended capacity window requires its own controlled quiesce")
+    _pg_require(type(request.preserve_inflight) is bool and
+                (not request.preserve_inflight or request.controlled_quiesce),
+                "inflight preservation requires controlled quiesce")
+    _pg_require(request.runtime_restore is None or request.preserve_inflight,
+                "runtime restore requires same-transaction preservation")
     capacity_identity = _pg_capacity_receipt_identity(request)
     for sha in (request.before_sha, request.target_sha):
         _pg_require(bool(SHA1_PATTERN.fullmatch(sha)), "source SHA invalid")
@@ -2476,6 +2487,9 @@ def _pg_spec(request: PublisherGuardRequest, commands, *, receipt=None, restorin
     _pg_git(commands, actor, "fsck", "--full", "--no-reflogs")
     _pg_require(_pg_git(commands, request.source_repo, "config", "--get", "remote.origin.url")
                 == request.expected_remote, "source origin mismatch")
+    _pg_require(_pg_git(commands, request.source_repo, "rev-parse", request.target_sha + "^{commit}")
+                == request.target_sha, "source target commit unavailable")
+    _pg_git(commands, request.source_repo, "merge-base", "--is-ancestor", request.before_sha, request.target_sha)
     release = _pg_validate_push_source(request, commands) if request.push_source else None
     _pg_git(commands, actor, "merge-base", "--is-ancestor", request.before_sha, request.target_sha)
     _pg_require(request.old_manifest_path != request.new_manifest_path
@@ -2529,6 +2543,8 @@ def _pg_spec(request: PublisherGuardRequest, commands, *, receipt=None, restorin
                 and request.launch_agents_dir not in txn.parents and txn != request.launch_agents_dir
                 and txn not in ready_root.parents and ready_root not in txn.parents,
                 "transaction/readiness paths overlap")
+    closed_history = (_pg_preservation().closed_history_plan(request, old, receipt)
+                      if request.preserve_inflight else None)
     stop = None
     if request.capacity_stop_handoff:
         published = receipt is not None and _pg_handoff_published(receipt)
@@ -2540,7 +2556,7 @@ def _pg_spec(request: PublisherGuardRequest, commands, *, receipt=None, restorin
         if "attended_capacity_window" in old:
             _pg_require(request.new_manifest_path == request.transaction_root / runtime_manifest.D648_TARGET_NAME,
                         "terminal guard must resolve the same controller receipt after restart")
-    else:
+    elif closed_history is None:
         _pg_guard_clear(new, request.attended_capacity_window, restoring=restoring)
     quiesce = (_pg_q_proof(request, commands, paused=False, capacity_stop_target=stop, restoring=restoring)
                if request.controlled_quiesce else None)
@@ -2551,6 +2567,13 @@ def _pg_spec(request: PublisherGuardRequest, commands, *, receipt=None, restorin
         "request": _pg_request_payload(request),
         **({"quiesce": quiesce} if quiesce is not None else {}),
         **({"guard_stop_authority": stop["authority"]} if stop is not None else {}),
+        **({"closed_capacity_history": closed_history} if closed_history is not None else {}),
+        **({"runtime_restore": _pg_runtime_restore(request, commands,
+            sealed=receipt["plan"]["runtime_restore"] if receipt is not None else None)} if request.runtime_restore is not None else {}),
+        **({"preservation_helper": activation.capture_file_identity(Path(_pg_preservation().__file__), require_private=False)}
+           if request.preserve_inflight else {}),
+        **({"inflight_preservation": (receipt["plan"]["inflight_preservation"] if receipt is not None
+            else _pg_preservation().inventory(request, old))} if request.preserve_inflight else {}),
         "capacity_receipt": capacity_identity,
         "old_manifest": activation.capture_file_identity(request.old_manifest_path),
         "manifest": activation.capture_file_identity(request.new_manifest_path),
@@ -2563,6 +2586,153 @@ def _pg_spec(request: PublisherGuardRequest, commands, *, receipt=None, restorin
             "five_plists": {label: activation.capture_file_identity(request.launch_agents_dir / f"{label}.plist")
                             for label in runtime_manifest.SERVICE_LABELS if label not in PUBGUARD_LABELS}}),
     }
+
+
+def _pg_preservation():
+    from scripts import pantheon_content_release_preservation
+    return pantheon_content_release_preservation
+
+
+def _pg_restore_binding(binding):
+    _pg_require(isinstance(binding, dict) and set(binding) == {"verified_runtime_sha", "paths", "verified_manifest_path",
+                    "verified_manifest_digest", "healthy_receipt_path", "healthy_receipt_digest"}
+                and binding["paths"] == ["scripts", "config"]
+                and isinstance(binding["verified_runtime_sha"], str)
+                and bool(SHA1_PATTERN.fullmatch(binding["verified_runtime_sha"])), "runtime restore binding invalid")
+
+
+def _pg_historical_health_payloads(binding, *, frozen=None, transaction_root=None):
+    """驗原控制器完整健康事實；定版後只讀同交易的逐位元副本。"""
+    _pg_restore_binding(binding)
+    activation = _pg_activation()
+    manifest_path = Path(binding["verified_manifest_path"])
+    receipt_path = Path(binding["healthy_receipt_path"])
+    if frozen is None:
+        manifest_id = activation.capture_file_identity(manifest_path)
+        healthy_id = activation.capture_file_identity(receipt_path)
+    else:
+        _pg_require(transaction_root is not None, "frozen health transaction missing")
+        manifest_id, healthy_id = frozen["verified_manifest"], frozen["healthy_receipt"]
+        manifest_path = transaction_root / "verified-runtime.manifest.original.json"
+        receipt_path = transaction_root / "verified-runtime.healthy.original.json"
+    before_manifest = activation.capture_file_identity(manifest_path)
+    before_receipt = activation.capture_file_identity(receipt_path)
+    _pg_require(manifest_id["path"] == binding["verified_manifest_path"]
+                and healthy_id["path"] == binding["healthy_receipt_path"]
+                and before_manifest["sha256"] == manifest_id["sha256"]
+                and before_receipt["sha256"] == healthy_id["sha256"] == binding["healthy_receipt_digest"],
+                "verified original health evidence digest mismatch")
+    manifest = activation.load_action_receipt(manifest_path)
+    receipt = activation.load_action_receipt(receipt_path)
+    try:
+        plan, health = receipt["plan"], receipt["health"]
+        prior = plan["request"]
+        labels = runtime_manifest.SERVICE_LABELS
+        _pg_require(manifest.get("manifest_digest") == binding["verified_manifest_digest"]
+                    == runtime_manifest._manifest_digest({key: value for key, value in manifest.items()
+                                                          if key != "manifest_digest"})
+                    and manifest.get("schema_version") == runtime_manifest.SCHEMA_VERSION
+                    and runtime_manifest.activation_service_labels(manifest) == labels,
+                    "historical manifest digest/scope mismatch")
+        _pg_require(receipt.get("status") == "HEALTHY" and plan.get("kind") == "publisher_guard"
+                    and plan.get("schema_version") == 1 and _json_digest(plan) == receipt.get("plan_digest")
+                    and plan.get("manifest") == manifest_id
+                    and plan.get("manifest_digest") == manifest["manifest_digest"]
+                    and plan.get("actor_root") == manifest["actor_root"]
+                    and prior["target_sha"] == manifest.get("actor_head") == binding["verified_runtime_sha"]
+                    and prior["new_manifest_path"] == binding["verified_manifest_path"]
+                    and str(Path(prior["transaction_root"]) / "publisher-guard-receipt.json") == binding["healthy_receipt_path"]
+                    and tuple(plan.get("target_labels", ())) == labels
+                    and set(plan["staged_plists"]) == set(labels),
+                    "runtime restore lacks original full healthy authority")
+        _pg_require(receipt.get("permit_revoked") is True and health.get("after_ex_release") is True
+                    and health.get("pending_services") == {} and health.get("payload_completed") is True
+                    and health.get("normal_natural_tick_completed") is True
+                    and set(health["services"]) == set(labels) and health.get("five_services") == {},
+                    "historical health pending or cleanup incomplete")
+        lease = {key: plan["shutdown_lease"][key] for key in ("device", "inode")}
+        release = receipt["ex_releases"][-1]
+        _pg_require(receipt.get("lease") == lease and release.get("acquired") is True
+                    and release.get("released") is True and release.get("fd_closed") is True
+                    and datetime.fromisoformat(health["at"]) >= datetime.fromisoformat(release["at"]),
+                    "historical EX release unproven")
+        events = receipt["events"]
+        acquisitions = [row for row in events if row["action"] == "acquire-ex" and row.get("outcome") == "READBACK"]
+        revokes = [row for row in events if row["action"] == "revoke-permit"]
+        releases = [row for row in events if row["action"] == "release-ex"]
+        activation_event = next(row for row in reversed(events) if row["action"] == "activate-barrier")
+        _pg_require(acquisitions and acquisitions[-1].get("lease") == lease and releases
+                    and releases[-1].get("lease") == lease and revokes
+                    and revokes[-1].get("outcome") == "READBACK" and revokes[-1].get("absent") is True
+                    and revokes[-1].get("nonce") == receipt["permit"]["nonce"]
+                    and events.index(acquisitions[-1]) < events.index(activation_event)
+                    < events.index(revokes[-1]) < events.index(releases[-1]),
+                    "historical EX/permit event order unproven")
+        for label in labels:
+            row = health["services"][label]
+            identity = row["identity"]
+            runs = identity.get("runs")
+            _pg_require(row.get("label") == label and row.get("topology") == "LOADED"
+                        and row.get("returncode") == 0 and identity.get("pids") == []
+                        and identity.get("states") in ([state] for state in activation.TERMINAL_SERVICE_STATES)
+                        and identity.get("last_exit_codes") == [0] and isinstance(runs, list) and len(runs) == 1
+                        and type(runs[0]) is int and runs[0] >= 1
+                        and identity.get("paths") == [str(Path(prior["launch_agents_dir"]) / (label + ".plist"))],
+                        "historical natural service completion unproven: " + label)
+        remote = health["remote"]
+        _pg_require(remote.get("status") in {"TARGET", "PUBLISHED_DESCENDANT"}
+                    and bool(SHA1_PATTERN.fullmatch(str(remote.get("sha", ""))))
+                    and (remote["sha"] == prior["target_sha"] if remote["status"] == "TARGET"
+                         else bool(remote.get("proofs")) and isinstance(remote.get("ledger"), dict)),
+                    "historical publication health unproven")
+        _pg_capacity_stop_barrier(receipt, manifest)
+        for label in labels:
+            identity = activation_event["ack_files"][label]
+            _pg_require(activation.capture_file_identity(Path(identity["path"])) == identity
+                        and runtime_manifest._load_readiness_ack(Path(identity["path"]), manifest, label)
+                        == activation_event["acknowledgements"][list(labels).index(label)],
+                        "historical ACK original drift")
+    except (KeyError, TypeError, ValueError, IndexError, StopIteration) as error:
+        raise PromotionError("historical full health evidence incomplete") from error
+    _pg_require(activation.capture_file_identity(manifest_path) == before_manifest
+                and activation.capture_file_identity(receipt_path) == before_receipt,
+                "verified health evidence changed during read")
+    return manifest, receipt, manifest_id, healthy_id
+
+
+def validate_publisher_guard_health_evidence(binding):
+    """唯讀驗原交易完整健康原件；不建檔、不讀可變 actor HEAD。"""
+    manifest, _receipt, manifest_id, healthy_id = _pg_historical_health_payloads(binding)
+    return {"status": "VERIFIED", "generation": manifest["generation"],
+            "verified_runtime_sha": binding["verified_runtime_sha"],
+            "verified_manifest": manifest_id, "healthy_receipt": healthy_id}
+
+
+def _pg_runtime_restore(request, commands, *, sealed=None):
+    """具名恢復 scripts/config；歷史原件在 prepare 後以同交易副本定版。"""
+    binding = request.runtime_restore
+    _prior_manifest, _prior_receipt, manifest_id, healthy_id = _pg_historical_health_payloads(
+        binding, frozen=sealed, transaction_root=request.transaction_root if sealed is not None else None)
+    verified = binding["verified_runtime_sha"]
+    _pg_git(commands, request.source_repo, "merge-base", "--is-ancestor", request.before_sha, request.target_sha)
+    trees = {}
+    for path in binding["paths"]:
+        old = _pg_git(commands, request.source_repo, "rev-parse", verified + ":" + path)
+        target = _pg_git(commands, request.source_repo, "rev-parse", request.target_sha + ":" + path)
+        _pg_require(bool(SHA1_PATTERN.fullmatch(old)) and old == target, "verified runtime tree mismatch: " + path)
+        _pg_require(_pg_git(commands, request.source_repo, "cat-file", "-t", old) == "tree",
+                    "verified runtime path is not a tree")
+        trees[path] = old
+    # 用 Git 物件驗位元；允許新 release record，不允許覆寫或刪除已接受正文及靜態資產。
+    retained = {}
+    for path in ("app", "public", "src"):
+        rows = _pg_git(commands, request.source_repo, "ls-tree", "-r", request.before_sha, "--", path)
+        target_rows = set(_pg_git(commands, request.source_repo, "ls-tree", "-r", request.target_sha, "--", path).splitlines())
+        _pg_require(set(rows.splitlines()) <= target_rows, "published content changed during runtime restore: " + path)
+        retained[path] = hashlib.sha256(rows.encode()).hexdigest()
+    return {**binding, "verified_manifest": manifest_id, "healthy_receipt": healthy_id,
+            "runtime_trees": trees, "retained_content": retained,
+            "published_source_sha": request.before_sha, "descendant_sha": request.target_sha}
 
 
 def _pg_guard_clear(manifest, attended_capacity_window=None, *, restoring=False):
@@ -2590,7 +2760,8 @@ def _pg_request_payload(request):
     """normal receipt 的 request bytes 保持原契約；只封入明確的 true。"""
     return {key: [str(item) for item in value] if key == "staged_plists" else str(value)
             if isinstance(value, Path) else value for key, value in vars(request).items()
-            if (key not in {"controlled_quiesce", "capacity_stop_handoff"} or value is not False)
+            if (key not in {"controlled_quiesce", "capacity_stop_handoff", "preserve_inflight"} or value is not False)
+            and (key != "runtime_restore" or value is not None)
             and (key != "admission_mode" or value != "passive")
             and (key != "attended_capacity_window" or value is not None)}
 
@@ -3277,6 +3448,9 @@ def _pg_q_proof(request, commands, *, paused=True, capacity_stop_target=None, re
 
 
 def _pg_cancel_quiesce_locked(request, receipt, commands):
+    _pg_require(not any(e.get("action") in {"preserve-inflight", "archive-closed-capacity", "retire-closed-capacity"}
+                        for e in receipt.get("events", [])),
+                "RESUME_REQUIRED: inflight preservation started; same-receipt recover required")
     """只恢復本操作的 disable／bootout；UNKNOWN 不猜，原 actor／資料不寫。"""
     _pg_require("plan" not in receipt or not _pg_handoff_published(receipt),
                 "barrier published; only same-receipt forward recover")
@@ -3597,6 +3771,20 @@ def _pg_prepare(request: PublisherGuardRequest, *, expected_plan_digest: str, ru
                    "remote": {"status": "OLD"}, "touched_labels": [], "permit": None, "lease": None}
     _pg_save(request, receipt)
     event = _pg_event(request, receipt, "prepare-recovery-material")
+    if request.runtime_restore is not None:
+        # 原件的摘要與身分先由 plan 驗明，再逐位元保存；以後不依賴可再更新的舊 receipt inode。
+        proof = result["plan"]["runtime_restore"]
+        for key, name in (("verified_manifest", "verified-runtime.manifest.original.json"),
+                          ("healthy_receipt", "verified-runtime.healthy.original.json")):
+            identity = proof[key]
+            source = Path(identity["path"])
+            _pg_require(activation.capture_file_identity(source) == identity, "historical original drift before freeze")
+            raw = source.read_bytes()
+            _pg_require(activation.capture_file_identity(source) == identity
+                        and hashlib.sha256(raw).hexdigest() == identity["sha256"], "historical original read drift")
+            target = request.transaction_root / name
+            activation.maintenance_atomic(target, raw)
+            _pg_require(file_sha256(target) == identity["sha256"], "frozen historical original readback mismatch")
     # 恢復只向前；舊 bytes 仍留存作檢核，絕不自動還原舊 actor。
     for label, identity in result["plan"]["staged_plists"].items():
         destination = request.transaction_root / f"{label}.target.plist"
@@ -3914,6 +4102,10 @@ def _pg_forward(request, receipt, commands, *, allow_source_push=False):
                     _pg_save(request, receipt)
                     _pg_check_five(request, commands, plan)
                     _pg_check_previous(request, receipt, commands)
+                    if plan.get("closed_capacity_history") is not None:
+                        _pg_q_proof(request, commands, paused=False)
+                        old = _pg_activation().load_action_receipt(request.old_manifest_path)
+                        _pg_preservation().retire_closed_history(request, receipt, old)
                     observed = (_pg_capacity_stop_match(manifest, plan["guard_stop_authority"])
                                 if request.capacity_stop_handoff else _pg_guard_clear(manifest, request.attended_capacity_window))
                     receipt.setdefault("guard_observations", []).append(observed)
@@ -3925,6 +4117,9 @@ def _pg_forward(request, receipt, commands, *, allow_source_push=False):
                             _pg_d648_restore(request, receipt, commands, manifest)
                         _pg_require(not any(_pg_d648_pair(request, receipt, label) for label in labels),
                                     "d648 old installed authority changed")
+                    if request.preserve_inflight:
+                        _pg_q_proof(request, commands, paused=False)
+                        _pg_preservation().preserve(request, receipt, manifest)
                     if remote["status"] == "OLD" and allow_source_push:
                         remote = _pg_push_source(request, receipt, commands)
                     _pg_require(remote["status"] == "TARGET", "remote not TARGET; no control mutation")
@@ -4042,6 +4237,8 @@ def _pg_forward(request, receipt, commands, *, allow_source_push=False):
                             time.sleep(0.05)
                     activation._fsync_directory(ready)
                     activation._fsync_directory(ready.parent)
+                    if request.preserve_inflight:
+                        _pg_preservation().preserve(request, receipt, manifest)
                     event = _pg_event(request, receipt, "activate-barrier", acknowledgements=acks, ack_files=fresh)
                     if request.attended_capacity_window is not None:
                         _pg_guard_clear(manifest, request.attended_capacity_window)
@@ -4223,7 +4420,12 @@ def _pg_publication_ledger_snapshot(path: Path):
 
 def _pg_published_remote(request, receipt, commands):
     """交接後接受有 ledger/tag/同版 runtime 證據的有界正常前進；push fence 仍只准精確 TARGET。"""
+    state = Path(receipt["plan"]["state_root"])
+    _pg_require(not os.path.lexists(state / "push-outcome-unresolved.json"),
+                "PUBLICATION_RECOVERY_REQUIRED: publisher push unresolved")
     remote = _pg_remote(request, commands, expected_release=receipt["plan"].get("release"))
+    _pg_require(not os.path.lexists(state / "push-outcome-unresolved.json"),
+                "PUBLICATION_RECOVERY_REQUIRED: publisher push unresolved after remote readback")
     if remote["status"] in {"OLD", "TARGET"}:
         return remote
     try:
@@ -4411,6 +4613,8 @@ def _pg_health(request, receipt, commands):
         if (request.capacity_stop_handoff or request.attended_capacity_window is not None
                 ) and remote["status"] == "TARGET":
             pending.setdefault(PUBGUARD_LABELS[0], "READY_PENDING_NATURAL_PUBLICATION")
+        _pg_require(not os.path.lexists(state / "push-outcome-unresolved.json"),
+                    "PUBLICATION_RECOVERY_REQUIRED: publisher push unresolved before health commit")
         if "health" in receipt:
             receipt.setdefault("health_history", []).append(receipt["health"])
         receipt["health"] = {"services": observed, "five_services": five, "remote": remote,
@@ -4441,7 +4645,7 @@ def _pg_run_locked(request, *, expected_plan_digest, runner, recovering):
             # 已發布只讀回與撤 permit，逾期不能阻斷排空後的收尾。
             restoring = recovering and published and request.attended_capacity_window is not None
             static = _pg_spec(request, commands,
-                              receipt=receipt if request.capacity_stop_handoff else None,
+                              receipt=receipt if request.capacity_stop_handoff or request.preserve_inflight else None,
                               restoring=restoring)
             sealed = {key: value for key, value in receipt["plan"].items()
                       if key not in {"old_plists", "initial_services", "previous_authorities", "previous_disabled", "startup_semantics"}}
@@ -4466,6 +4670,8 @@ def _pg_run_locked(request, *, expected_plan_digest, runner, recovering):
         writer = nullcontext()
         if request.capacity_stop_handoff and stop.get("incident_id") == runtime_manifest.ATTENDED_CAPACITY_INCIDENT:
             writer = _pg_capacity_stop().terminal_writer(Path(stop["queue_state"]))
+        if request.preserve_inflight and published:
+            _pg_preservation().verify(request, receipt)
         health_due = False
         with writer:
             if not _pg_handoff_published(receipt):

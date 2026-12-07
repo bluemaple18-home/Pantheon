@@ -1,0 +1,599 @@
+"""原 promotion 控制器的在途保全資料操作；不提供獨立控制入口。"""
+from __future__ import annotations
+
+import ctypes
+import hashlib
+import os
+from pathlib import Path
+import stat
+
+
+def _controller():
+    from scripts import pantheon_content_runtime_promotion
+    return pantheon_content_runtime_promotion
+
+
+def require(value, reason):
+    _controller()._pg_require(value, reason)
+
+
+def stamp(path):
+    """封印原 inode 與位元；禁止 symlink、hardlink 與非本使用者檔案。"""
+    path = Path(path)
+    require(path.resolve(strict=True) == path, 'preservation noncanonical path')
+    before = path.lstat()
+    require(before.st_uid == os.getuid() and (stat.S_ISDIR(before.st_mode) or
+            stat.S_ISREG(before.st_mode)), 'preservation owner/type UNKNOWN')
+    value = {'device': before.st_dev, 'inode': before.st_ino, 'mode': stat.S_IMODE(before.st_mode)}
+    if stat.S_ISDIR(before.st_mode):
+        value.update(kind='directory', children={child.name: stamp(child) for child in sorted(path.iterdir())})
+    else:
+        require(before.st_nlink == 1, 'preservation hardlink refused')
+        value.update(kind='file', sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+    after = path.lstat()
+    require((before.st_dev, before.st_ino, before.st_mode, before.st_size, before.st_mtime_ns, before.st_ctime_ns) ==
+            (after.st_dev, after.st_ino, after.st_mode, after.st_size, after.st_mtime_ns, after.st_ctime_ns),
+            'preservation changed during read')
+    return value
+
+
+def _json(path):
+    return _controller()._read_json_file(path, 'preservation identity')
+
+
+
+def _publication_clear(state):
+    """未決發布仍由原 Publisher 收斂；不得先搬走它需要的稿件。"""
+    require(not os.path.lexists(Path(state) / 'push-outcome-unresolved.json'),
+            'PUBLICATION_RECOVERY_REQUIRED: unresolved publication; preserve original owner inputs')
+
+
+def _reserved_registry(path, row):
+    """只承認原 receipt 已讀回的 failed 身分，不建立另一份身分表。"""
+    c = _controller()
+    marker = row.get('runtime_preservation')
+    require(isinstance(marker, dict) and set(marker) == {'receipt', 'original_registry', 'original_registry_sha256'},
+            'preserved registry authority UNKNOWN')
+    prior = c._pg_activation().load_action_receipt(Path(marker['receipt']))
+    require(c._json_digest(prior['plan']) == prior.get('plan_digest'), 'preserved registry plan drift')
+    entries = prior['plan']['inflight_preservation']['entries']
+    matches = [entry for entry in entries if entry['source'] == str(path) and 'reservation' in entry]
+    require(len(matches) == 1, 'preserved registry owner UNKNOWN')
+    entry = matches[0]
+    require(row == entry['reservation'] and row.get('status') == 'failed'
+            and marker['original_registry'] == entry['destination']
+            and marker['original_registry_sha256'] == entry['identity']['sha256']
+            and Path(marker['receipt']) == Path(entry['destination']).parent.parent / 'publisher-guard-receipt.json',
+            'preserved registry identity drift')
+    events = [event for event in prior['events'] if event['action'] == 'preserve-inflight'
+              and event.get('source') == str(path)]
+    require(len(events) == 1 and events[0].get('outcome') == 'READBACK'
+            and events[0].get('registry_reserved') is True
+            and stamp(path) == events[0].get('reservation_identity')
+            and stamp(Path(entry['destination'])) == entry['identity'], 'preserved registry readback drift')
+    artifacts = [item for item in entries if item['destination'] == row.get('run_dir') and item['owner'] == row['run_id']]
+    require(len(artifacts) == 1 and stamp(Path(row['run_dir'])) == artifacts[0]['identity'],
+            'preserved run artifact drift')
+    return row['identity_envelope']
+
+def inventory(request, manifest):
+    """唯讀列舉原 Coordinator registry 與 Runner 可執行檔，不以 published 跳過 namespace。"""
+    from scripts import agy_gemini_coordinator as coordinator
+    from scripts import agy_gemini_outbox as outbox
+    c = _controller()
+    queue = Path(manifest['queue_root'])
+    state = Path(manifest['publisher_state_root'])
+    _publication_clear(state)
+    require(queue.resolve(strict=True) == queue and queue.is_dir(), 'queue authority UNKNOWN')
+    ledger_path = state / 'ledger.json'
+    ledger = _json(ledger_path) if os.path.lexists(ledger_path) else {'schema_version': 1}
+    require(ledger.get('schema_version') == 1, 'publisher ledger schema UNKNOWN')
+    namespaces, selected, owners, retained, ledger_evidence = {}, {}, [], [], {}
+
+    def add(path, owner):
+        path = Path(path)
+        require(not any(path == root or path in root.parents or root in path.parents for root in
+                (request.source_repo, Path(manifest['actor_root']), state, request.transaction_root)),
+                'preservation overlaps protected root')
+        if str(path) in selected:
+            require(selected[str(path)]['owner'] == owner, 'preservation duplicate owner')
+            return
+        selected[str(path)] = {'source': str(path), 'owner': owner, 'identity': stamp(path)}
+
+    # ledger 的 run_id 可擁有已發布但 registry 已不在的殘留 request。
+    for descriptor in c.LEDGER_COLLECTION_DESCRIPTORS:
+        entries = ledger.get(descriptor.key, [])
+        require(isinstance(entries, list), 'publisher ledger collection UNKNOWN')
+        for entry in entries:
+            require(isinstance(entry, dict) and isinstance(entry.get('run_id'), str), 'ledger run owner UNKNOWN')
+            run_id = entry['run_id']
+            evidence = c._publisher_ledger_evidence(type('LedgerRoot', (), {'publisher_state_root': state})(), run_id)
+            namespace = hashlib.sha256(run_id.encode()).hexdigest()[:24]
+            require(namespace not in namespaces, 'ledger duplicate run namespace')
+            namespaces[namespace] = (run_id, evidence['lane'])
+            ledger_evidence[namespace] = evidence
+    runs = queue / 'runs'
+    if os.path.lexists(runs):
+        require(runs.resolve(strict=True) == runs and runs.is_dir(), 'run registry UNKNOWN')
+        for path in sorted(runs.iterdir()):
+            require(path.suffix == '.json' and path.is_file() and not path.is_symlink(), 'run registry residue UNKNOWN')
+            row = _json(path)
+            run_id = row.get('run_id')
+            require(isinstance(run_id, str) and c.SAFE_ID_PATTERN.fullmatch(run_id) and
+                    row.get('status') in c.PRESERVABLE_RUN_STATUSES, 'run identity/status UNKNOWN')
+            namespace = hashlib.sha256(run_id.encode()).hexdigest()[:24]
+            require(path.name == namespace + '.json', 'run registry filename identity mismatch')
+            if row.get('runtime_preservation') is not None:
+                require(namespace not in namespaces, 'reserved run unexpectedly published')
+                identity = _reserved_registry(path, row)
+                owners.append({'run_id': run_id, 'status': 'failed', 'published': False,
+                               'namespace': namespace, 'lane': identity['lane'],
+                               'identity_source': 'same_receipt_preservation', 'identity': identity})
+                retained.extend({'source': str(item), 'identity': stamp(item)}
+                                for item in (path, Path(row['run_dir'])))
+                # 不授權已保全 namespace 的新 executable request；晚 inbox 不會被領取。
+                continue
+            run_dir = Path(row.get('run_dir', ''))
+            require(run_dir.is_absolute() and run_dir.resolve(strict=False) == run_dir and not run_dir.is_symlink(),
+                    'run artifact authority UNKNOWN')
+            if not run_dir.exists():
+                require(row['status'] == 'failed' and namespace not in ledger_evidence,
+                        'missing artifact is not terminal history')
+                if row.get('identity_envelope') is not None:
+                    identity = c._validated_run_identity_envelope_value(row['identity_envelope'])
+                    source = 'current_identity_envelope'
+                    lifecycle = 'terminal_failed_tombstone'
+                else:
+                    identity = c._terminalized_dangling_active_identity(
+                        type('QueueRoot', (), {'queue_root': queue})(), run_id, run_dir, row)
+                    source, lifecycle = 'terminalization_receipt', 'terminal_abandoned'
+                    proof = queue / row['dangling_active_terminalization']['receipt']
+                    retained.append({'source': str(proof), 'identity': stamp(proof)})
+                retained.append({'source': str(path), 'identity': stamp(path)})
+                owners.append({'run_id': run_id, 'status': 'failed', 'published': False,
+                               'namespace': namespace, 'lane': identity['lane'], 'identity_source': source,
+                               'lifecycle': lifecycle, 'identity': identity})
+                # 已結案 ID 仍保留，但不授權該 namespace 的可執行殘留。
+                continue
+            require(run_dir.is_dir(), 'run artifact authority UNKNOWN')
+            brief = _json(run_dir / 'brief.json')
+            require(brief.get('run_id') == run_id, 'run brief owner mismatch')
+            # 舊 reader 可由 brief＋既有 lane 還原身分；不把缺新欄位視為未知。
+            normalized = dict(brief)
+            if normalized.get('mode') == 'translate_existing' and normalized.get('lane') is None:
+                normalized['lane'] = row.get('lane')
+            identity = c._run_identity_from_brief(normalized)
+            if row.get('identity_envelope') is not None:
+                c._validated_run_identity_envelope(row['identity_envelope'], normalized, row.get('lane'))
+                require(row['identity_envelope'] == identity, 'run identity envelope mismatch')
+            require(row.get('lane', identity['lane']) == identity['lane'], 'run lane mismatch')
+            terminal_ledger = namespace in ledger_evidence
+            published = terminal_ledger and ledger_evidence[namespace]['lifecycle'] != 'superseded_create'
+            if terminal_ledger:
+                c._validated_ledger_history_identity(run_id, normalized, ledger_evidence[namespace])
+                require(namespaces[namespace][0] == run_id and row['status'] == 'complete' and
+                        namespaces[namespace][1] in (None, identity['lane']), 'ledger/run lifecycle mismatch')
+            namespaces[namespace] = (run_id, identity['lane'])
+            owners.append({'run_id': run_id, 'status': row['status'], 'published': published,
+                           'namespace': namespace, 'lane': identity['lane'],
+                           'identity_source': 'identity_envelope' if row.get('identity_envelope') else 'legacy_brief',
+                           'identity': identity,
+                           'lifecycle': ledger_evidence[namespace]['lifecycle'] if terminal_ledger else row['status']})
+            if terminal_ledger:
+                retained.extend({'source': str(item), 'identity': stamp(item)} for item in (path, run_dir))
+            if not terminal_ledger:
+                add(path, run_id)
+                add(run_dir, run_id)
+    roots = [queue]
+    lanes = queue / 'lanes'
+    if os.path.lexists(lanes):
+        require(lanes.resolve(strict=True) == lanes and lanes.is_dir(), 'lane roots UNKNOWN')
+        for lane in sorted(lanes.iterdir()):
+            require(lane.name in coordinator.CONTENT_LANES and lane.resolve(strict=True) == lane and lane.is_dir(),
+                    'unknown lane owner')
+            roots.append(lane)
+    for root in roots:
+        for name in ('outbox', 'processing'):
+            folder = root / name
+            if not os.path.lexists(folder):
+                continue
+            require(folder.resolve(strict=True) == folder and folder.is_dir(), 'executable queue UNKNOWN')
+            for path in sorted(folder.iterdir()):
+                require(path.suffix == '.json' and not path.is_symlink() and path.is_file(), 'executable residue UNKNOWN')
+                item = _json(path)
+                try:
+                    outbox.validate_external_request(item)
+                except (ValueError, KeyError, TypeError) as error:
+                    raise c.PromotionError('request identity UNKNOWN') from error
+                require(path.stem == item['job_id'] and item['namespace'] in namespaces, 'request owner UNKNOWN')
+                run_id, lane = namespaces[item['namespace']]
+                require(root == queue or lane in (None, root.name), 'request lane owner mismatch')
+                add(path, run_id)
+                for response_folder in ('inbox', 'failed'):
+                    response = root / response_folder / path.name
+                    if os.path.lexists(response):
+                        payload = _json(response)
+                        require(payload.get('job_id') == item['job_id'] and
+                                payload.get('request_sha256') == item['request_sha256'], 'response identity mismatch')
+                        add(response, run_id)
+    paths = sorted(selected)
+    require(not any(Path(a) in Path(b).parents for i, a in enumerate(paths) for b in paths[i + 1:]),
+            'preservation overlapping artifacts')
+    for index, path in enumerate(paths):
+        selected[path]['destination'] = str(request.transaction_root / 'preserved-inflight' / f'{index:06d}')
+        require(selected[path]['identity']['device'] == request.transaction_root.parent.stat().st_dev,
+                'preservation cross-device rename refused')
+    # 原 registry 以 failed 身分原位留存；原 bytes/inode 由原子交換保全。
+    for entry in selected.values():
+        path = Path(entry['source'])
+        if path.parent != runs:
+            continue
+        original = _json(path)
+        identity = next(owner['identity'] for owner in owners if owner['run_id'] == entry['owner'])
+        artifact = selected.get(original['run_dir'])
+        require(artifact is not None, 'registry artifact preservation authority missing')
+        reservation = dict(original)
+        reservation.pop('result', None)
+        reservation.pop('last_job_id', None)
+        reservation.update(schema_version=1, status='failed', run_dir=artifact['destination'],
+                           identity_envelope=identity, routing_schema_version=1,
+                           mode=identity['mode'], lane=identity['lane'], error_type='RuntimeCutoverPreserved',
+                           runtime_preservation={'receipt': str(c._pg_receipt_path(request)),
+                               'original_registry': entry['destination'],
+                               'original_registry_sha256': entry['identity']['sha256']})
+        entry['reservation'] = reservation
+    return {'scope': 'all-registered-runs-and-owned-executable-requests' , 'runs': owners,
+            'retained': retained, 'entries': list(selected.values()), 'ledger': stamp(ledger_path) if ledger_path.exists() else None,
+            'ledger_path': str(ledger_path), 'queue_root': str(queue)}
+
+
+def _rename_exclusive(source, destination):
+    """沿主機原生 no-replace rename，未知平台直接拒絕。"""
+    c = _controller()
+    lib = c._rp_libc()
+    if hasattr(lib, 'renamex_np'):
+        fn = lib.renamex_np
+        fn.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
+        result = fn(os.fsencode(source), os.fsencode(destination), 4)
+    else:
+        require(hasattr(lib, 'renameat2'), 'exclusive rename unavailable')
+        fn = lib.renameat2
+        fn.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+        result = fn(-100, os.fsencode(source), -100, os.fsencode(destination), 1)
+    if result != 0:
+        raise c.PromotionError(f'exclusive preservation rename refused: errno={ctypes.get_errno()}')
+
+
+
+def _exchange(source, destination):
+    """沿原控制器的 native 原子交換；registry 在任何時點都不缺席。"""
+    lib = _controller()._rp_libc()
+    if hasattr(lib, 'renamex_np'):
+        fn = lib.renamex_np
+        fn.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
+        result = fn(os.fsencode(source), os.fsencode(destination), 2)
+    else:
+        require(hasattr(lib, 'renameat2'), 'atomic registry exchange unavailable')
+        fn = lib.renameat2
+        fn.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+        result = fn(-100, os.fsencode(source), -100, os.fsencode(destination), 2)
+    require(result == 0, f'atomic registry exchange refused: errno={ctypes.get_errno()}')
+
+
+def _reserve_registry(request, receipt, entry, event):
+    """可重入的 original↔failed 交換；未知組合保留兩端並拒絕。"""
+    c = _controller()
+    source, destination = Path(entry['source']), Path(entry['destination'])
+    require(os.path.lexists(source), 'reserved registry missing; run identity must remain allocated')
+    actual = stamp(source)
+    target = stamp(destination) if os.path.lexists(destination) else None
+    if actual == entry['identity']:
+        require(event is None or event.get('outcome') == 'INTENT', 'reserved registry source regressed')
+        if event is None:
+            require(target is None, 'unowned registry exchange destination')
+            event = c._pg_event(request, receipt, 'preserve-inflight', **entry)
+        if target is None:
+            require('reservation_identity' not in event, 'reserved after-image disappeared')
+            # 原 atomic writer 先 fsync 完整 after-image，再以一次交換保留唯一原件。
+            c._pg_activation()._write_private_json(destination, entry['reservation'])
+            target = stamp(destination)
+        require(target['kind'] == 'file' and _json(destination) == entry['reservation'],
+                'registry exchange after-image UNKNOWN')
+        if 'reservation_identity' in event:
+            require(event['reservation_identity'] == target, 'registry after-image identity drift')
+        else:
+            event['reservation_identity'] = target
+            c._pg_save(request, receipt)
+        _exchange(source, destination)
+    else:
+        require(event is not None and event.get('reservation_identity') == actual
+                and target == entry['identity'], 'registry exchange state UNKNOWN; preserve originals')
+    c._pg_activation()._fsync_directory(source.parent)
+    c._pg_activation()._fsync_directory(destination.parent)
+    require(stamp(source) == event['reservation_identity'] and _json(source) == entry['reservation']
+            and stamp(destination) == entry['identity'], 'registry exchange readback mismatch')
+    if event.get('outcome') != 'READBACK':
+        c._pg_finish(request, receipt, event, identity=entry['identity'], registry_reserved=True)
+
+def _ledger_unchanged(plan):
+    path = Path(plan['ledger_path'])
+    require((stamp(path) if os.path.lexists(path) else None) == plan['ledger'], 'published ledger drift before admission')
+
+
+def preserve(request, receipt, manifest):
+    """由原 apply/recover 在同一 EX 內逐件執行；中斷只按同一 INTENT 對帳。"""
+    c = _controller()
+    c.runtime_manifest.assert_runtime_shutdown_lease(Path(manifest['publisher_state_root']))
+    _publication_clear(manifest['publisher_state_root'])
+    plan = receipt['plan']['inflight_preservation']
+    _ledger_unchanged(plan)
+    for item in plan['retained']:
+        require(stamp(Path(item['source'])) == item['identity'], 'published run artifact drift')
+    parent = request.transaction_root / 'preserved-inflight'
+    if not os.path.lexists(parent):
+        parent.mkdir(mode=0o700)
+        c._pg_activation()._fsync_directory(parent.parent)
+    require(parent.resolve(strict=True) == parent and parent.is_dir() and parent.stat().st_uid == os.getuid()
+            and stat.S_IMODE(parent.stat().st_mode) == 0o700, 'preservation destination UNKNOWN')
+    for entry in plan['entries']:
+        source, destination = Path(entry['source']), Path(entry['destination'])
+        events = [e for e in receipt['events'] if e['action'] == 'preserve-inflight' and e.get('source') == str(source)]
+        require(len(events) <= 1, 'duplicate preservation INTENT')
+        event = events[0] if events else None
+        if 'reservation' in entry:
+            _reserve_registry(request, receipt, entry, event)
+            continue
+        src, dst = os.path.lexists(source), os.path.lexists(destination)
+        require(src != dst, 'preservation both present or both missing; preserve originals')
+        if src:
+            require(event is None or event.get('outcome') == 'INTENT', 'preserved source reappeared')
+            require(stamp(source) == entry['identity'], 'preservation source drift')
+            if event is None:
+                event = c._pg_event(request, receipt, 'preserve-inflight', **entry)
+            _rename_exclusive(source, destination)
+        else:
+            require(event is not None, 'unowned preservation destination')
+        c._pg_activation()._fsync_directory(source.parent)
+        c._pg_activation()._fsync_directory(destination.parent)
+        require(not os.path.lexists(source) and stamp(destination) == entry['identity'], 'preservation readback mismatch')
+        if event.get('outcome') != 'READBACK':
+            c._pg_finish(request, receipt, event, identity=entry['identity'])
+    # 重建剩餘 inventory，不能讓新 request／重新出現的 run 混進准入。
+    remaining = inventory(request, manifest)
+    require(remaining['entries'] == [], 'late executable work appeared before admission')
+    _ledger_unchanged(plan)
+    _publication_clear(manifest['publisher_state_root'])
+    receipt['inflight_preserved'] = True
+    c._pg_save(request, receipt)
+
+
+def verify(request, receipt):
+    """已准入只驗封存位元；不搬走下一輪新工作或晚回件。"""
+    verify_closed_history(request, receipt)
+    _publication_clear(Path(receipt['plan']['inflight_preservation']['ledger_path']).parent)
+    for entry in receipt['plan']['inflight_preservation']['entries']:
+        if 'reservation' in entry:
+            _reserved_registry(Path(entry['source']), _json(Path(entry['source'])))
+        require(stamp(Path(entry['destination'])) == entry['identity'], 'retained inflight artifact drift')
+
+
+def _history_bytes(path, expected=None):
+    """讀取前後皆封印同一私密原件。"""
+    a = _controller()._pg_activation()
+    identity = a.capture_file_identity(path)
+    require(expected is None or identity == expected, 'closed history identity drift')
+    raw = path.read_bytes()
+    require(a.capture_file_identity(path) == identity, 'closed history changed during read')
+    return identity, raw
+
+
+def _history_environment(plan):
+    c = _controller()
+    a = c._pg_activation()
+    for identity in plan['readers'].values():
+        require(a.capture_file_identity(Path(identity['path']), require_private=False) == identity,
+                'closed history reader drift')
+    require(a.retired_postboot_volume_identity(Path(plan['before']['path'])) == plan['native'],
+            'closed history native volume/boot UNKNOWN')
+
+
+def closed_history_plan(request, old, receipt=None):
+    """只在原受控保全交易驗明舊安裝世代的完整結案，普通工作入口仍用原 reader。"""
+    c = _controller()
+    if receipt is not None and 'closed_capacity_history' in receipt['plan']:
+        plan = receipt['plan']['closed_capacity_history']
+        verify_closed_history(request, receipt)
+        return plan
+    if (not request.controlled_quiesce or not request.preserve_inflight
+            or request.capacity_stop_handoff or request.attended_capacity_window is not None):
+        return None
+    path = Path(old['queue_root']) / 'capacity-guard-state.json'
+    if not os.path.lexists(path):
+        return None
+    current = _json(path)
+    incident = current.get('recovery_incident')
+    if incident is None:
+        return None
+    cap = c._pg_capacity_stop()
+    a = c._pg_activation()
+    require(current.get('status') == 'PASS' and isinstance(incident, dict)
+            and incident.get('status') == 'RECOVERED'
+            and incident.get('incident_id') == c.runtime_manifest.ATTENDED_CAPACITY_INCIDENT
+            and current.get('reasons') == [] and current.get('telemetry_gaps') == [],
+            'closed history requires complete healthy recovered incident')
+    observed = cap.inspect(old, allow_closed=True)
+    require(observed['closed'] is True, 'closed history is not closed')
+    cap._sync_closed(path, current, incident)
+    before, raw = _history_bytes(path)
+    terminal = Path(incident['attended_recovery']['handoff']['plan']['request']['transaction_root']) / 'publisher-guard-receipt.json'
+    original = a.load_action_receipt(terminal)
+    require(any(row.get('action') == 'finalize-capacity-stop-handoff'
+                and row.get('outcome') == 'READBACK' and row.get('closed') is True
+                for row in original.get('events', [])), 'closed history outer terminal READBACK missing')
+    result = {'before': before, 'before_sha256': hashlib.sha256(raw).hexdigest(),
+              'old_manifest': a.capture_file_identity(request.old_manifest_path),
+              'terminal_receipt': a.capture_file_identity(terminal), 'authority': observed['authority'],
+              'native': a.retired_postboot_volume_identity(path),
+              'readers': {module.__name__: a.capture_file_identity(Path(module.__file__), require_private=False)
+                          for module in (cap, cap.guard)},
+              'archive': str(request.transaction_root / 'verified-closed-capacity.original.json'),
+              'after_image': str(request.transaction_root / 'verified-closed-capacity.ordinary.json')}
+    _history_bytes(path, before)
+    return result
+
+
+def _history_rows(receipt, action):
+    rows = [row for row in receipt.get('events', []) if row.get('action') == action]
+    require(len(rows) <= 1, 'closed history duplicate action')
+    return rows[0] if rows else None
+
+
+def _history_payload(data):
+    import json
+    return (json.dumps(data, sort_keys=True, separators=(',', ':')) + '\n').encode()
+
+
+def _history_sample_ok(data):
+    """沿原 Guard 的容量、檔案、reserve 與感測閾值核對可恢復狀態。"""
+    import math
+    guard = _controller()._pg_capacity_stop().guard
+    require(all(data.get(key) is True for key in ('capacity_available', 'rss_available', 'swap_available')),
+            'closed history capacity telemetry UNKNOWN')
+    for key in ('bytes', 'file_count', 'disk_total_bytes', 'admission_available_bytes'):
+        require(type(data.get(key)) is int and data[key] >= 0, 'closed history invalid capacity sample')
+    require(data['bytes'] <= guard.MAX_BYTES and data['file_count'] <= guard.MAX_FILE_COUNT
+            and data['admission_available_bytes'] >= max(guard.HOST_RESERVE_MIN_BYTES,
+                                                       (data['disk_total_bytes'] + 9) // 10),
+            'closed history capacity budget exceeded')
+    epoch = data.get('sampled_epoch')
+    require(type(epoch) in (int, float) and math.isfinite(epoch), 'closed history sample epoch UNKNOWN')
+
+
+def _history_create(path, raw):
+    """只建立新原件；中斷留下的異常內容不覆寫。"""
+    a = _controller()._pg_activation()
+    if os.path.lexists(path):
+        identity, actual = _history_bytes(path)
+        require(actual == raw, 'closed history existing archive/image UNKNOWN')
+        return identity
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(descriptor, 'wb', closefd=False) as stream:
+            stream.write(raw)
+            stream.flush()
+            os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+    a._fsync_directory(path.parent)
+    identity, actual = _history_bytes(path)
+    require(actual == raw, 'closed history retained bytes mismatch')
+    return identity
+
+
+def verify_closed_history(request, receipt):
+    """同收據只承認固定 before／after，准入後容許原 Guard 合法監測前進。"""
+    import json
+    import time
+    c = _controller()
+    plan = receipt['plan'].get('closed_capacity_history')
+    if plan is None:
+        return None
+    _history_environment(plan)
+    path = Path(plan['before']['path'])
+    current, raw = _history_bytes(path)
+    archive = _history_rows(receipt, 'archive-closed-capacity')
+    retired = _history_rows(receipt, 'retire-closed-capacity')
+    if archive is not None:
+        require(archive.get('before') == plan['before'] and archive.get('archive_path') == plan['archive'],
+                'closed history archive intent differs from plan')
+        if os.path.lexists(Path(plan['archive'])):
+            identity, original = _history_bytes(Path(plan['archive']), archive.get('archive'))
+            require(hashlib.sha256(original).hexdigest() == plan['before_sha256'],
+                    'closed history original digest mismatch')
+        else:
+            require(archive['outcome'] == 'INTENT' and retired is None, 'closed history original missing')
+    if current == plan['before']:
+        require(retired is None or retired.get('outcome') == 'INTENT', 'closed history committed before regressed')
+        require(hashlib.sha256(raw).hexdigest() == plan['before_sha256'], 'closed history before bytes changed')
+        return {'status': 'BEFORE', 'current': current}
+    require(archive is not None and archive.get('outcome') == 'READBACK' and retired is not None,
+            'closed history current UNKNOWN without retained intent')
+    require(retired.get('before') == plan['before'] and retired.get('archive') == archive.get('archive')
+            and retired.get('after_path') == plan['after_image'], 'closed history retire intent differs')
+    expected = _history_payload(retired['after_payload'])
+    require(hashlib.sha256(expected).hexdigest() == retired['after_sha256'], 'closed history fixed after digest mismatch')
+    _history_bytes(Path(plan['after_image']), retired.get('after_image'))
+    require(Path(plan['after_image']).read_bytes() == expected, 'closed history fixed after bytes mismatch')
+    if raw == expected:
+        require(retired.get('after') in (None, current), 'closed history committed identity drift')
+        return {'status': 'AFTER', 'current': current}
+    require(retired.get('outcome') == 'READBACK' and retired.get('committed') is True
+            and c._pg_handoff_published(receipt), 'closed history current is neither fixed before nor after')
+    manifest = c._pg_activation().load_action_receipt(request.new_manifest_path)
+    c._pg_capacity_stop_barrier(receipt, manifest)
+    data = json.loads(raw)
+    require(data.get('schema_version') == 2 and data.get('status') == 'PASS'
+            and data.get('recovery_incident') is None and data.get('reasons') == []
+            and data.get('telemetry_gaps') == [], 'closed history advanced guard is not healthy ordinary state')
+    _history_sample_ok(data)
+    require(retired['after_payload']['sampled_epoch'] <= data['sampled_epoch'] <= time.time(),
+            'closed history advanced guard time drift')
+    return {'status': 'ADVANCED', 'current': current}
+
+
+def retire_closed_history(request, receipt, old):
+    """原 controller 已持 EX、七服務排空後，封存結案並原子退場；可同收據續接。"""
+    import time
+    c = _controller()
+    plan = receipt['plan'].get('closed_capacity_history')
+    if plan is None:
+        return None
+    c.runtime_manifest.assert_runtime_shutdown_lease(Path(old['publisher_state_root']))
+    cap = c._pg_capacity_stop()
+    a = c._pg_activation()
+    path = Path(plan['before']['path'])
+    with cap.guard._state_writer_lock(path):
+        status = verify_closed_history(request, receipt)
+        archive = _history_rows(receipt, 'archive-closed-capacity')
+        retired = _history_rows(receipt, 'retire-closed-capacity')
+        if status['status'] == 'BEFORE':
+            require(a.file_identity_matches(plan['old_manifest'])
+                    and a.file_identity_matches(plan['terminal_receipt']), 'closed history original authority drift')
+            observed = cap.inspect(old, allow_closed=True)
+            require(observed == {'authority': plan['authority'], 'closed': True}, 'closed history authority changed')
+            current = _json(path)
+            cap._sync_closed(path, current, current['recovery_incident'])
+            _, raw = _history_bytes(path, plan['before'])
+            if archive is None:
+                require(not os.path.lexists(Path(plan['archive']))
+                        and not os.path.lexists(Path(plan['after_image'])), 'closed history unowned retained path')
+                archive = c._pg_event(request, receipt, 'archive-closed-capacity',
+                                      before=plan['before'], archive_path=plan['archive'])
+            identity = _history_create(Path(plan['archive']), raw)
+            if archive['outcome'] != 'READBACK':
+                c._pg_finish(request, receipt, archive, archive=identity)
+            if retired is None:
+                sample = cap.guard._snapshot(*(Path(old[key]) for key in ('queue_root', 'publisher_state_root', 'log_root')),
+                                              expected_idle_labels=frozenset(c.runtime_manifest.SERVICE_LABELS))
+                ordinary = {key: value for key, value in current.items() if key != 'recovery_incident'}
+                ordinary.update(sample, sampled_epoch=time.time(), sampled_at=c._utc_now())
+                _history_sample_ok(ordinary)
+                payload = _history_payload(ordinary)
+                retired = c._pg_event(request, receipt, 'retire-closed-capacity', before=plan['before'],
+                    archive=identity, after_path=plan['after_image'], after_payload=ordinary,
+                    after_sha256=hashlib.sha256(payload).hexdigest())
+            payload = _history_payload(retired['after_payload'])
+            image = _history_create(Path(plan['after_image']), payload)
+            if 'after_image' not in retired:
+                retired['after_image'] = image
+                c._pg_save(request, receipt)
+            else:
+                require(retired['after_image'] == image, 'closed history after image identity drift')
+            _history_bytes(path, plan['before'])
+            a.maintenance_atomic(path, payload)
+            a._fsync_directory(path.parent)
+            status = verify_closed_history(request, receipt)
+        require(status['status'] == 'AFTER', 'closed history cannot retire advanced/unknown state')
+        if retired.get('outcome') != 'READBACK':
+            c._pg_finish(request, receipt, retired, after=status['current'], committed=True)
+        return verify_closed_history(request, receipt)
