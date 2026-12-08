@@ -1709,7 +1709,7 @@ def main() -> int:
         if (
             not command
             or not args.barrier.is_absolute()
-            or not 1 <= args.timeout <= 300
+            or not 1 <= args.timeout <= 1800
         ):
             return 64
         if args.manifest is None or args.service_label is None or args.ready_root is None:

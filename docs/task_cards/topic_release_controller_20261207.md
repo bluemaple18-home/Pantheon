@@ -94,3 +94,10 @@ Owner要求先上線，長期容量整理延後。真原入口inventory先因Fin
 ### Owner先正常發文的900秒窗口
 
 240秒全量案例已載入七服務，第二次保全重驗仍被時計截斷；barrier未發布，失敗與原件保留。依同一Owner「秒數都先過」授權，直接沿原交易放寬EX至900秒、建構與整輪1500秒，command120／程序邊界60，staged wrapper1200；quiesce EX仍60。900正例與901拒絕例通過。容量程式與歷史封印維持原碼，現況原額度可准入；不新增runner或解封marker。停止相同秒數重試，接下來以授權正式窗口驗證900秒與公開發文，不把舊240秒或未採用目錄摘要件稱為正式GO。
+
+
+## 2026-12-08 發文優先：v1584啟動等待對齊
+
+Owner明示容量與秒數先放寬、先發文。v1583 E已真正push及保全5346件、退役D648，但七wrapper因barrier-exec上限300而exit64，E保留RECOVERY_REQUIRED。舊858程式七角色准入成功，真實publisher仍因與origin/main runtime digest不一致而拒絕，非發文成功。
+
+有界修正只將原生wrapper參數上限300→1800，覆蓋900秒EX窗口所需1200等待；保留全部既存資料及原barrier/lease驗證，不加runner。真實CLI1200先RED(exit64)，後驗1/1200及超額1801；依原入口更新同版actor後驗Writer→Reviewer→publish→公開HTTP200正文→下一輪接單。不得改寫E或舊失敗為HEALTHY。

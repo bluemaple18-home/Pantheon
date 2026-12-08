@@ -1275,8 +1275,9 @@ def test_barrier_exec_activation_only_acknowledges_without_preexisting_token(
     assert not marker.exists()
 
 
+@pytest.mark.parametrize("timeout_seconds", [1, 1200, 1801])
 def test_barrier_exec_normal_propagates_activation_token_to_child(
-    tmp_path: Path,
+    tmp_path: Path, timeout_seconds: int,
 ) -> None:
     actor = tmp_path / "actor"
     queue = tmp_path / "queue"
@@ -1317,7 +1318,7 @@ def test_barrier_exec_normal_propagates_activation_token_to_child(
             "--ready-root",
             str(exec_ready),
             "--timeout",
-            "1",
+            str(timeout_seconds),
             "--",
             sys.executable,
             "-c",
@@ -1338,6 +1339,11 @@ def test_barrier_exec_normal_propagates_activation_token_to_child(
         ),
     )
 
+    if timeout_seconds > 1800:
+        assert completed.returncode == 64
+        assert not (exec_ready / f"{label}.json").exists()
+        assert not child_token.exists()
+        return
     assert completed.returncode == 0
     assert (exec_ready / f"{label}.json").exists()
     assert child_token.read_text(encoding="utf-8") == str(barrier)
