@@ -2,12 +2,13 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
-## [0.3.1585] - 2026-12-08
+## [0.3.1586] - 2026-12-08
 
-- Release tag：`v0.3.1585`
+- Release tag：`v0.3.1586`
 - 公開文章總數：1129（本次保留既有內容）
 - 發布範圍：自然重新創作選題略過已有第三方登記的同題，繼續下一不同題；不解除原啟用准入、不改舊run或campaign。
 - 驗證：failed／complete舊登記阻斷下一題兩例先RED；修後原接單／發布109項通過，包含啟用競態拒絕與原件保全。現場唯讀已選出下一不同題且registry原bytes全不變，正式寫審／發文待原入口實測。
+- 證據：`docs/task_cards/topic_release_controller_20261207.md`；原任務v1585-intake-red-green.json、v1585-real-next-brief-readonly.json與同版增量覆核原件。v1585未推送，plan因本紀錄漏欄位拒絕；本版只修版本紀錄，不變動已審產品碼。
 - 先前現場：v1584真七ACK及barrier已成立，POSTCHECK_PENDING非業務完成；原Git origin/main參照缺口已以真fetch補齊。歷次失敗與E保全原件全部保留。
 
 ## [0.3.1584] - 2026-12-08
