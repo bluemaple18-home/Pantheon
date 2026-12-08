@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1588] - 2026-12-08
+
+- Release tag：`v0.3.1588`
+- 公開文章總數：1129（保留已接受內容，本次程式修正不新增文章）
+- 發布範圍：修正 Publisher 查歷史終態時誤用 Coordinator 身分的接線；Publisher 接同世代既有不可變模型路由身分，新版目標缺少或漂移時拒絕，舊版回退讀取保持相容。模型、prompt、字數、禁詞、配額、排程與容量設定未改。
+- 驗證：原角色錯接與新目標路由缺口先 RED；修後25項聚焦、189項回歸、58項安裝／發布分派／終態測試通過。五份保全原稿的原始證據在修正接線下只讀驗證通過，壞證據仍拒絕；不代表五稿已恢復發布或正式新文已成功。
+- 證據：`.ai/codex_task_approved_publish_proof_20261208.md`；`.work/approved-publish-proof-20261208/writer-bounded-20261208T1145`及同輪持續原件。正式套用須同版 CC＋Gemini 覆核與原控制器驗收；回退程式基準為v0.3.1587／22c36e1，保留文章、ledger與在途原件。
+
 ## [0.3.1587] - 2026-12-08
 
 - Release tag：`v0.3.1587`

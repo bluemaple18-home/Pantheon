@@ -16,6 +16,7 @@ import pytest
 
 from scripts import agy_content_publisher as publisher
 from scripts import agy_gemini_coordinator as coordinator
+from scripts import agy_seo_copy_pipeline as pipeline
 from scripts import pantheon_content_runtime_manifest as runtime_manifest
 from scripts.agy_seo_copy_pipeline import article_sha256, body_sha256
 from tests.test_agy_multilingual_pipeline import approved_stage_fixture, replacement_approved_stage_fixture
@@ -4731,6 +4732,8 @@ def _run_content_publisher_installer_authority_case(
     dirty: bool = False,
     manifest_valid: bool = True,
     formal_preflight: bool = False,
+    action: str = "--preflight",
+    route_pin_case: str = "",
 ) -> subprocess.CompletedProcess[str]:
     repo_root = Path(__file__).resolve().parents[1]
     queue = tmp_path / "queue"
@@ -4789,6 +4792,7 @@ def _run_content_publisher_installer_authority_case(
                     "  fi",
                     "fi",
                     "if [ \"$1\" = \"-c\" ]; then",
+                    f"  case \"$2\" in *model_route*) exec {sys.executable} \"$@\" ;; esac",
                     f"  echo \"{actual_runtime_digest}\"",
                     "  exit 0",
                     "fi",
@@ -4858,11 +4862,25 @@ def _run_content_publisher_installer_authority_case(
         "PANTHEON_EXPECTED_RUNTIME_MANIFEST_DIGEST": fields["manifest_digest"],
         "TMPDIR": str(tmp_path),
     }
+    if route_pin_case:
+        route = pipeline.MODEL_ROUTE_CONFIG
+        pin = tmp_path / "home/Library/LaunchAgents/.pantheon-model-routes" / f"model-route-config-{route.digest}.json"
+        env.update(AGY_GEMINI_MODEL_ROUTE_CONFIG=str(pin),
+                   AGY_GEMINI_MODEL_ROUTE_CONFIG_DIGEST=route.digest)
+        if route_pin_case == "missing_digest":
+            del env["AGY_GEMINI_MODEL_ROUTE_CONFIG_DIGEST"]
+        elif route_pin_case == "wrong_digest":
+            env["AGY_GEMINI_MODEL_ROUTE_CONFIG_DIGEST"] = "0" * 64
+        elif route_pin_case == "wrong_path":
+            env["AGY_GEMINI_MODEL_ROUTE_CONFIG"] = str(tmp_path / "wrong.json")
+        elif route_pin_case == "staged_tamper":
+            pin.parent.mkdir(parents=True)
+            pin.write_text("{}")
     return subprocess.run(
         [
             "/bin/bash",
             str(repo_root / "scripts/install_agy_content_publisher_launchd.sh"),
-            "--preflight",
+            action,
         ],
         cwd=repo_root,
         env=env,
@@ -6559,6 +6577,8 @@ def test_run_release_tests_runs_fast_preflight_before_full_gate(
         publisher.PREFLIGHT_TEST_COMMAND,
         publisher.TEST_COMMAND,
     ]
+    assert publisher.TEST_COMMAND.count("tests/test_create_redraft_publication.py") == 1
+    assert "tests/test_create_redraft_publication.py" not in publisher.PREFLIGHT_TEST_COMMAND
     assert calls[0][1] == calls[1][1]
     for key in formal_environment:
         assert os.environ.get(key) == formal_environment[key]
@@ -9134,3 +9154,31 @@ exec(compile(ast.Module(body=[entry],type_ignores=[]),str(source),'exec'),
         assert expected_error in result.stderr
     with (tmp_path / "state/runtime-work.lock").open("rb") as lease:
         fcntl.flock(lease.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def test_publisher_installer_stages_coordinator_route_identity(tmp_path, monkeypatch):
+    completed = _run_content_publisher_installer_authority_case(
+        tmp_path, actor_head="c" * 40, local_head="c" * 40, origin_main="c" * 40,
+        manifest_runtime_digest="d" * 64, actual_runtime_digest="d" * 64, action="--install")
+    assert completed.returncode == 0, completed.stderr
+    root = tmp_path / "home/Library/LaunchAgents"
+    payload = plistlib.loads((root / ".pantheon-four-lane-stage/com.pantheon.agy-content-publisher.plist").read_bytes())
+    env = payload["EnvironmentVariables"]
+    route = pipeline.MODEL_ROUTE_CONFIG
+    assert env["AGY_GEMINI_MODEL_ROUTE_CONFIG_DIGEST"] == route.digest
+    assert env["AGY_GEMINI_MODEL_ROUTE_CONFIG"] == str(root / ".pantheon-model-routes" / f"model-route-config-{route.digest}.json")
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    assert pipeline.model_route_config_from_environment() == pipeline.load_model_route_config(Path(env["AGY_GEMINI_MODEL_ROUTE_CONFIG"]))
+    assert pipeline.model_route_config_from_environment().routes == route.routes
+
+
+@pytest.mark.parametrize("defect", ["missing_digest", "wrong_digest", "wrong_path", "staged_tamper"])
+def test_publisher_installer_route_pin_fails_before_staging(tmp_path, defect):
+    completed = _run_content_publisher_installer_authority_case(
+        tmp_path, actor_head="c" * 40, local_head="c" * 40, origin_main="c" * 40,
+        manifest_runtime_digest="d" * 64, actual_runtime_digest="d" * 64,
+        action="--install", route_pin_case=defect)
+    assert completed.returncode != 0
+    assert "model route" in completed.stderr
+    assert not (tmp_path / "home/Library/LaunchAgents/.pantheon-four-lane-stage").exists()

@@ -56,6 +56,10 @@
 
   <key>EnvironmentVariables</key>
   <dict>
+    <key>AGY_GEMINI_MODEL_ROUTE_CONFIG</key>
+    <string>__MODEL_ROUTE_CONFIG__</string>
+    <key>AGY_GEMINI_MODEL_ROUTE_CONFIG_DIGEST</key>
+    <string>__MODEL_ROUTE_CONFIG_DIGEST__</string>
     <key>PATH</key>
     <string>__PATH__</string>
     <key>PANTHEON_PUBLISHER_STDOUT_LOG</key>

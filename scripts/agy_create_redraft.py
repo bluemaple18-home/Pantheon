@@ -87,11 +87,11 @@ def _registry(queue_root: Path) -> list[dict]:
                         or state.get("error_type") != "DanglingActiveRunTerminalized"
                         or type(terminal) is not dict):
                     raise ValueError("重新創作遇未封定的歷史身份")
-                proof = coordinator.terminalize_dangling_active_run(
+                proof = coordinator.read_dangling_active_terminalization(
                     queue_root, expected_run_id=state["run_id"],
                     expected_run_dir=Path(state["run_dir"]),
                     expected_registry_digest=str(terminal.get("before_digest") or ""),
-                    reason=str(terminal.get("reason") or ""), execute=False,
+                    reason=str(terminal.get("reason") or ""),
                 )
                 if proof["status"] != "already_terminalized":
                     raise ValueError("重新創作歷史終態證據未閉合")
@@ -132,10 +132,10 @@ def _previous(queue_root: Path, item: dict) -> tuple[dict, str]:
         terminal = state.get("dangling_active_terminalization")
         if type(terminal) is not dict:
             raise ValueError("重新創作缺舊 brief 且無原終態收據")
-        result = coordinator.terminalize_dangling_active_run(
+        result = coordinator.read_dangling_active_terminalization(
             queue_root, expected_run_id=previous, expected_run_dir=old_dir,
             expected_registry_digest=str(terminal.get("before_digest") or ""),
-            reason=str(terminal.get("reason") or ""), execute=False,
+            reason=str(terminal.get("reason") or ""),
         )
         if result["status"] != "already_terminalized":
             raise ValueError("重新創作缺舊 brief 的原終態證據不完整")

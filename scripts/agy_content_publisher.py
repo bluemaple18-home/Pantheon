@@ -89,6 +89,7 @@ TEST_COMMAND = [
     "tests/test_agy_multilingual_pipeline.py",
     "tests/test_release_record.py",
     "tests/test_article_hub_load.py",
+    "tests/test_create_redraft_publication.py",
     "-q",
 ]
 PREFLIGHT_TEST_COMMAND = [

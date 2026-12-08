@@ -326,3 +326,135 @@ def test_deterministic_content_repair_preserves_writer_then_reviewer_chain(case,
     assert value["evidence"]["content_repairs_used"] == 1
     assert value["evidence"]["schema_repairs_used"] == int(schema_failure is not None)
     assert not (value["run"] / "attempts/01/reviewer-operation.json").exists()
+
+
+def _formal_publisher(case, monkeypatch, label="com.pantheon.agy-content-publisher"):
+    """沿真 manifest 與隔離 activation token 驗 Publisher 原角色。"""
+    import sys
+    from scripts import pantheon_content_runtime_manifest as runtime
+    root = case["repo"].parent
+    state, logs = root / "publisher-state", root / "logs"
+    state.mkdir()
+    logs.mkdir()
+    manifest = runtime.build_manifest(
+        actor_root=case["repo"], queue_root=case["queue"],
+        publisher_state_root=state, log_root=logs, identity="publisher-proof-fixture",
+        uv_executable=Path(sys.executable).resolve(),
+    )
+    manifest_path = root / "manifest.json"
+    runtime.write_manifest(manifest_path, manifest)
+    ready, token = root / "ready", root / "activation.barrier"
+    ready.mkdir()
+    for service in runtime.SERVICE_LABELS:
+        runtime.write_readiness_ack(ready, manifest, service)
+    runtime.activate_barrier(token, ready, manifest)
+    environment = {
+        "PANTHEON_FORMAL_RUNTIME": "1", "PANTHEON_RUNTIME_MANIFEST": str(manifest_path),
+        "PANTHEON_RUNTIME_SERVICE_LABEL": label,
+        "PANTHEON_RUNTIME_ACTIVATION_TOKEN": str(token),
+    }
+    for key, field in (
+        ("MANIFEST_DIGEST", "manifest_digest"), ("IDENTITY", "identity"),
+        ("IDENTITY_DIGEST", "runtime_identity_digest"), ("CODE_DIGEST", "runtime_digest"),
+        ("CONFIG_VERSION", "config_version"), ("GENERATION", "generation"),
+        ("ACTOR_ROOT", "actor_root"), ("QUEUE_ROOT", "queue_root"),
+        ("PUBLISHER_STATE_ROOT", "publisher_state_root"), ("LOG_ROOT", "log_root"),
+        ("UV_EXECUTABLE", "uv_executable"),
+    ):
+        environment["PANTHEON_RUNTIME_" + key] = manifest[field]
+    import shutil
+    route = pipeline.MODEL_ROUTE_CONFIG
+    pin = root / f"model-route-config-{route.digest}.json"
+    shutil.copyfile(route.path, pin)
+    environment.update(AGY_GEMINI_MODEL_ROUTE_CONFIG=str(pin),
+                       AGY_GEMINI_MODEL_ROUTE_CONFIG_DIGEST=route.digest)
+    for key, value in environment.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.chdir(case["repo"])
+    assert runtime.validate_runtime_tick(
+        environment["PANTHEON_RUNTIME_SERVICE_LABEL"], queue_root=case["queue"],
+        state_root=state, actor_root=case["repo"], log_root=logs,
+    )["status"] == "PASS"
+    return runtime
+
+
+def _terminalized_history(case, *, previous=False, execute=True):
+    """由原 mutation 建立終態，不手工拼接成功收據。"""
+    import shutil
+    if previous:
+        run_id, run_dir = case["old"].name, case["old"]
+        state = read(coordinator._state_path(run_id, case["queue"]))
+        shutil.rmtree(run_dir)
+    else:
+        run_id = "historical-missing-run"
+        run_dir = case["runs"] / run_id
+        state = {"schema_version": 1, "run_id": run_id, "run_dir": str(run_dir)}
+    state["status"] = "active"
+    write(coordinator._state_path(run_id, case["queue"]), state)
+    args = dict(expected_run_id=run_id, expected_run_dir=run_dir,
+                expected_registry_digest=coordinator._canonical_json_file_sha256(state),
+                reason="UNRECOVERABLE_RUN_DIR_MISSING")
+    if execute:
+        assert coordinator.terminalize_dangling_active_run(case["queue"], **args, execute=True)["status"] == "terminalized"
+    return args
+
+
+@pytest.mark.parametrize("previous", [False, True])
+def test_formal_publisher_accepts_terminalized_history_without_mutation(case, monkeypatch, previous):
+    args = _terminalized_history(case, previous=previous)
+    value = produce(case)
+    runtime = _formal_publisher(case, monkeypatch)
+    before = hashes(case["repo"].parent)
+    validate(value)
+    assert hashes(case["repo"].parent) == before
+    for execute in (False, True):
+        with pytest.raises(runtime.RuntimeManifestError, match="formal runtime environment is incomplete"):
+            coordinator.terminalize_dangling_active_run(case["queue"], **args, execute=execute)
+    assert hashes(case["repo"].parent) == before
+
+
+@pytest.mark.parametrize("defect", ["receipt_missing", "receipt_digest", "receipt_after", "receipt_path", "state", "run_dir"])
+def test_formal_publisher_rejects_broken_terminalization_without_mutation(case, monkeypatch, defect):
+    args = _terminalized_history(case)
+    value = produce(case)
+    receipt_path = coordinator._dangling_active_terminalization_path(case["queue"], args["expected_run_id"])
+    receipt = read(receipt_path)
+    if defect == "receipt_missing":
+        receipt_path.unlink()
+    elif defect in {"receipt_digest", "receipt_after"}:
+        receipt["after_digest" if defect == "receipt_digest" else "after"] = "0" * 64
+        write(receipt_path, receipt)
+    elif defect in {"receipt_path", "state"}:
+        path = coordinator._state_path(args["expected_run_id"], case["queue"])
+        state = read(path)
+        if defect == "receipt_path":
+            state["dangling_active_terminalization"]["receipt"] = "other.json"
+        else:
+            state["unexpected_drift"] = True
+        write(path, state)
+    else:
+        args["expected_run_dir"].mkdir()
+    _formal_publisher(case, monkeypatch)
+    before = hashes(case["repo"].parent)
+    with pytest.raises((publisher.PublishBlocked, ValueError)):
+        validate(value)
+    assert hashes(case["repo"].parent) == before
+
+
+def test_formal_coordinator_retains_terminalization_mutation(case, monkeypatch):
+    args = _terminalized_history(case, execute=False)
+    _formal_publisher(case, monkeypatch, label="com.pantheon.agy-gemini-coordinator")
+    assert coordinator.terminalize_dangling_active_run(case["queue"], **args, execute=True)["status"] == "terminalized"
+    before = hashes(case["repo"].parent)
+    assert coordinator.terminalize_dangling_active_run(case["queue"], **args, execute=True)["status"] == "already_terminalized"
+    assert hashes(case["repo"].parent) == before
+
+
+def test_formal_publisher_cannot_plan_or_mutate_active_terminalization(case, monkeypatch):
+    args = _terminalized_history(case, execute=False)
+    runtime = _formal_publisher(case, monkeypatch)
+    before = hashes(case["repo"].parent)
+    for execute in (False, True):
+        with pytest.raises(runtime.RuntimeManifestError, match="formal runtime environment is incomplete"):
+            coordinator.terminalize_dangling_active_run(case["queue"], **args, execute=execute)
+    assert hashes(case["repo"].parent) == before

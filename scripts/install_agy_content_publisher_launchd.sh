@@ -160,6 +160,41 @@ if [[ "${RUNTIME_DIGEST}" != "${RUNTIME_CODE_DIGEST}" ]]; then
   exit 1
 fi
 
+# 與 Coordinator 共用 digest 命名的不可變路由；preflight 不建立正式配置。
+MODEL_ROUTE_CONFIG_PATH="${REPO_ROOT}/config/agy_gemini_model_routes.v1.json"
+MODEL_ROUTE_CONFIG_DIGEST="$(
+  cd "${REPO_ROOT}"
+  "${PYTHON_BIN}" -c 'from pathlib import Path; import sys; from scripts.agy_seo_copy_pipeline import load_model_route_config; print(load_model_route_config(Path(sys.argv[1])).digest)' "${MODEL_ROUTE_CONFIG_PATH}"
+)"
+if [[ ! "${MODEL_ROUTE_CONFIG_DIGEST}" =~ ^[0-9a-f]{64}$ ]]; then
+  echo "Publisher model route source identity 無效。" >&2
+  exit 1
+fi
+MODEL_ROUTE_STORE_DIR="${LAUNCH_AGENTS_DIR}/.pantheon-model-routes"
+STAGED_MODEL_ROUTE_CONFIG="${MODEL_ROUTE_STORE_DIR}/model-route-config-${MODEL_ROUTE_CONFIG_DIGEST}.json"
+if [[ -n "${AGY_GEMINI_MODEL_ROUTE_CONFIG:-}${AGY_GEMINI_MODEL_ROUTE_CONFIG_DIGEST:-}" \
+  && ( "${AGY_GEMINI_MODEL_ROUTE_CONFIG:-}" != "${STAGED_MODEL_ROUTE_CONFIG}" \
+    || "${AGY_GEMINI_MODEL_ROUTE_CONFIG_DIGEST:-}" != "${MODEL_ROUTE_CONFIG_DIGEST}" ) ]]; then
+  echo "Publisher model route pin 不符合鎖定契約。" >&2
+  exit 1
+fi
+validate_model_route() {
+  (
+    cd "${REPO_ROOT}"
+    AGY_GEMINI_MODEL_ROUTE_CONFIG="$1" \
+    AGY_GEMINI_MODEL_ROUTE_CONFIG_DIGEST="${MODEL_ROUTE_CONFIG_DIGEST}" \
+      "${PYTHON_BIN}" -c 'from scripts.agy_seo_copy_pipeline import model_route_config_from_environment; model_route_config_from_environment()'
+  )
+}
+validate_model_route "${MODEL_ROUTE_CONFIG_PATH}"
+if [[ -e "${STAGED_MODEL_ROUTE_CONFIG}" || -L "${STAGED_MODEL_ROUTE_CONFIG}" ]]; then
+  if [[ -L "${STAGED_MODEL_ROUTE_CONFIG}" || ! -f "${STAGED_MODEL_ROUTE_CONFIG}" ]]; then
+    echo "Publisher model route pin 不是普通檔案。" >&2
+    exit 1
+  fi
+  validate_model_route "${STAGED_MODEL_ROUTE_CONFIG}"
+fi
+
 cp "${TEMPLATE_PLIST}" "${TEMP_PLIST}"
 /usr/libexec/PlistBuddy -c "Set :ProgramArguments:0 ${PYTHON_BIN}" "${TEMP_PLIST}"
 /usr/libexec/PlistBuddy -c "Set :ProgramArguments:5 ${ACTIVATION_BARRIER}" "${TEMP_PLIST}"
@@ -178,6 +213,8 @@ cp "${TEMPLATE_PLIST}" "${TEMP_PLIST}"
 /usr/libexec/PlistBuddy -c "Set :ProgramArguments:39 ${RUNTIME_DIGEST}" "${TEMP_PLIST}"
 /usr/libexec/PlistBuddy -c "Set :WorkingDirectory ${REPO_ROOT}" "${TEMP_PLIST}"
 /usr/libexec/PlistBuddy -c "Set :EnvironmentVariables:PATH ${LAUNCHD_PATH}" "${TEMP_PLIST}"
+/usr/libexec/PlistBuddy -c "Set :EnvironmentVariables:AGY_GEMINI_MODEL_ROUTE_CONFIG ${STAGED_MODEL_ROUTE_CONFIG}" "${TEMP_PLIST}"
+/usr/libexec/PlistBuddy -c "Set :EnvironmentVariables:AGY_GEMINI_MODEL_ROUTE_CONFIG_DIGEST ${MODEL_ROUTE_CONFIG_DIGEST}" "${TEMP_PLIST}"
 /usr/libexec/PlistBuddy -c "Set :EnvironmentVariables:PANTHEON_PUBLISHER_STDOUT_LOG ${STDOUT_LOG}" "${TEMP_PLIST}"
 /usr/libexec/PlistBuddy -c "Set :EnvironmentVariables:PANTHEON_PUBLISHER_STDERR_LOG ${STDERR_LOG}" "${TEMP_PLIST}"
 /usr/libexec/PlistBuddy -c "Set :EnvironmentVariables:PANTHEON_RUNTIME_MANIFEST_DIGEST ${RUNTIME_MANIFEST_DIGEST}" "${TEMP_PLIST}"
@@ -215,6 +252,8 @@ run_preflight() {
   fi
   (
     cd "${REPO_ROOT}"
+    AGY_GEMINI_MODEL_ROUTE_CONFIG="${MODEL_ROUTE_CONFIG_PATH}" \
+    AGY_GEMINI_MODEL_ROUTE_CONFIG_DIGEST="${MODEL_ROUTE_CONFIG_DIGEST}" \
     "${PYTHON_BIN}" -m scripts.agy_content_publisher \
       --repo-root "${REPO_ROOT}" \
       --queue-root "${QUEUE_ROOT}" \
@@ -242,6 +281,12 @@ if [[ "${ACTION}" == "--preflight" ]]; then
 fi
 
 run_preflight >/dev/null
+mkdir -p "${MODEL_ROUTE_STORE_DIR}"
+chmod 700 "${MODEL_ROUTE_STORE_DIR}"
+if [[ ! -e "${STAGED_MODEL_ROUTE_CONFIG}" ]]; then
+  install -m 600 "${MODEL_ROUTE_CONFIG_PATH}" "${STAGED_MODEL_ROUTE_CONFIG}"
+fi
+validate_model_route "${STAGED_MODEL_ROUTE_CONFIG}"
 mkdir -p "${STAGE_DIR}"
 install -m 600 "${TEMP_PLIST}" "${STAGE_DIR}/com.pantheon.agy-content-publisher.plist"
 printf '%s\n' "${RUNTIME_MANIFEST_DIGEST}" > "${STAGE_DIR}/manifest-digest"

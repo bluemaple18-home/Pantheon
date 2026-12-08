@@ -1898,6 +1898,83 @@ def _canonical_missing_run_dir(path: Path) -> Path:
     return canonical
 
 
+def read_dangling_active_terminalization(
+    queue_root: Path,
+    *,
+    expected_run_id: str,
+    expected_registry_digest: str,
+    expected_run_dir: Path,
+    reason: str,
+) -> dict[str, Any]:
+    """只讀既有終態 fact；不授予 mutation 權限，也不建立鎖或收據。"""
+    if EXACT_RUN_ID_PATTERN.fullmatch(expected_run_id) is None:
+        raise ValueError("dangling active terminalization run id is invalid")
+    if SHA256_PATTERN.fullmatch(expected_registry_digest) is None:
+        raise ValueError("dangling active terminalization registry digest is invalid")
+    if reason not in DANGLING_ACTIVE_TERMINALIZATION_REASONS:
+        raise ValueError("dangling active terminalization reason is invalid")
+
+    root = queue_root.resolve()
+    run_dir = _canonical_missing_run_dir(expected_run_dir)
+    state_path = _state_path(expected_run_id, root)
+    receipt_path = _dangling_active_terminalization_path(root, expected_run_id)
+    receipt_relative = str(receipt_path.relative_to(root))
+    result = {
+        "status": "dry_run",
+        "action": "terminalize_dangling_active",
+        "run_id": expected_run_id,
+        "run_dir": str(run_dir),
+        "reason": reason,
+        "receipt": receipt_relative,
+    }
+
+    if receipt_path.is_symlink() or not receipt_path.is_file():
+        raise ValueError("dangling active terminalization receipt is missing")
+    if state_path.is_symlink() or not state_path.is_file():
+        raise ValueError("dangling active terminalization registry is missing")
+    receipt_raw = receipt_path.read_bytes()
+    receipt = json.loads(receipt_raw)
+    if (
+        type(receipt) is not dict
+        or receipt.get("schema_version") != 1
+        or receipt.get("status") != "terminalized"
+        or receipt.get("action") != "terminalize_dangling_active"
+        or receipt.get("run_id") != expected_run_id
+        or receipt.get("run_dir") != str(run_dir)
+        or receipt.get("reason") != reason
+        or receipt.get("before_digest") != expected_registry_digest
+        or SHA256_PATTERN.fullmatch(str(receipt.get("after_digest") or "")) is None
+    ):
+        raise ValueError("dangling active terminalization receipt identity mismatch")
+    state_raw = state_path.read_bytes()
+    state = json.loads(state_raw)
+    if type(state) is not dict or state.get("run_id") != expected_run_id:
+        raise ValueError("registered run identity mismatch")
+    if (
+        state.get("status") == "failed"
+        and state.get("run_id") == expected_run_id
+        and state.get("run_dir") == str(run_dir)
+        and state.get("error_type") == "DanglingActiveRunTerminalized"
+        and state.get("dangling_active_terminalization") == {
+            "receipt": receipt_relative,
+            "reason": reason,
+            "before_digest": expected_registry_digest,
+        }
+        and _canonical_json_file_sha256(state) == receipt["after_digest"]
+        and receipt.get("after") == state
+    ):
+        if state_path.read_bytes() != state_raw or receipt_path.read_bytes() != receipt_raw:
+            raise ValueError("dangling active terminalization evidence changed during read")
+        _canonical_missing_run_dir(expected_run_dir)
+        return {
+            **result,
+            "status": "already_terminalized",
+            "before_digest": expected_registry_digest,
+            "after_digest": receipt["after_digest"],
+        }
+    raise ValueError("dangling active terminalization evidence is incomplete")
+
+
 def terminalize_dangling_active_run(
     queue_root: Path,
     *,
@@ -1929,42 +2006,14 @@ def terminalize_dangling_active_run(
         "receipt": receipt_relative,
     }
 
+    _validate_formal_runtime(root)
     with _dangling_active_terminalization_lock(root):
         if receipt_path.exists():
-            receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
-            if (
-                type(receipt) is not dict
-                or receipt.get("schema_version") != 1
-                or receipt.get("status") != "terminalized"
-                or receipt.get("action") != "terminalize_dangling_active"
-                or receipt.get("run_id") != expected_run_id
-                or receipt.get("run_dir") != str(run_dir)
-                or receipt.get("reason") != reason
-                or receipt.get("before_digest") != expected_registry_digest
-                or SHA256_PATTERN.fullmatch(str(receipt.get("after_digest") or "")) is None
-            ):
-                raise ValueError("dangling active terminalization receipt identity mismatch")
-            state = _read_run_state_by_id(expected_run_id, root)
-            if (
-                state.get("status") == "failed"
-                and state.get("run_id") == expected_run_id
-                and state.get("run_dir") == str(run_dir)
-                and state.get("error_type") == "DanglingActiveRunTerminalized"
-                and state.get("dangling_active_terminalization") == {
-                    "receipt": receipt_relative,
-                    "reason": reason,
-                    "before_digest": expected_registry_digest,
-                }
-                and _canonical_json_file_sha256(state) == receipt["after_digest"]
-                and receipt.get("after") == state
-            ):
-                return {
-                    **result,
-                    "status": "already_terminalized",
-                    "before_digest": expected_registry_digest,
-                    "after_digest": receipt["after_digest"],
-                }
-            raise ValueError("dangling active terminalization evidence is incomplete")
+            return read_dangling_active_terminalization(
+                root, expected_run_id=expected_run_id,
+                expected_registry_digest=expected_registry_digest,
+                expected_run_dir=expected_run_dir, reason=reason,
+            )
 
         if state_path.is_symlink() or not state_path.is_file():
             raise ValueError("dangling active terminalization registry is missing")

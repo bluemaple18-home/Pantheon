@@ -1151,6 +1151,28 @@ def publisher_plist_preflight(
     if any(receipt.get(field) != value for field, value in expected.items()):
         raise RuntimeManifestError("publisher plist identity mismatch")
 
+    # 只約束待啟用的 Publisher；舊 live receipt 仍可沿原回退入口讀取。
+    from scripts.agy_seo_copy_pipeline import load_model_route_config
+
+    environment = _plist_payload(plist_path)["EnvironmentVariables"]
+    route_path = Path(str(environment.get("AGY_GEMINI_MODEL_ROUTE_CONFIG") or ""))
+    route_digest = str(environment.get("AGY_GEMINI_MODEL_ROUTE_CONFIG_DIGEST") or "")
+    if not route_path.is_absolute() or SHA256_PATTERN.fullmatch(route_digest) is None:
+        raise RuntimeManifestError("publisher model route identity is incomplete")
+    try:
+        source = load_model_route_config(
+            Path(manifest["actor_root"]) / "config/agy_gemini_model_routes.v1.json"
+        )
+        pinned = load_model_route_config(route_path)
+    except ValueError as error:
+        raise RuntimeManifestError("publisher model route config is unavailable") from error
+    if (
+        route_path != pinned.path or route_path.is_symlink()
+        or route_path.name != f"model-route-config-{route_digest}.json"
+        or pinned.digest != route_digest or source.digest != route_digest
+    ):
+        raise RuntimeManifestError("publisher model route identity mismatch")
+
     exact_run_id = str(receipt["exact_run_id"])
     if expected_exact_run_id is not None and exact_run_id != expected_exact_run_id:
         raise RuntimeManifestError("publisher plist exact-run-id receipt mismatch")

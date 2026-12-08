@@ -1681,3 +1681,94 @@ def test_git_identity_readiness_under_exclusive_preserves_payload_lease(
         if process is not None and process.poll() is None:
             process.terminate()
             process.communicate(timeout=3)
+
+
+def _publisher_route_plist(tmp_path):
+    """沿原 Publisher 範本，固定與 Coordinator 相同的路由配置。"""
+    import shutil
+    from scripts import agy_seo_copy_pipeline as pipeline
+    repo = Path(__file__).resolve().parents[1]
+    route = pipeline.load_model_route_config(repo / "config/agy_gemini_model_routes.v1.json")
+    actor = tmp_path / "actor"
+    (actor / "config").mkdir(parents=True)
+    shutil.copyfile(route.path, actor / "config/agy_gemini_model_routes.v1.json")
+    queue, state, logs = (tmp_path / name for name in ("queue", "state", "logs"))
+    for path in (queue, state, logs):
+        path.mkdir()
+    manifest = runtime.build_manifest(actor_root=actor, queue_root=queue,
+        publisher_state_root=state, log_root=logs, identity="publisher-route-fixture")
+    pin = tmp_path / f"model-route-config-{route.digest}.json"
+    shutil.copyfile(route.path, pin)
+    payload = plistlib.loads((repo / "ops/launchd/com.pantheon.agy-content-publisher.plist.example").read_bytes())
+    fields = {"REPO_ROOT": str(actor), "QUEUE_ROOT": str(queue), "PUBLISHER_STATE_ROOT": str(state),
+        "LOG_ROOT": str(logs), "RUNTIME_MANIFEST_DIGEST": manifest["manifest_digest"],
+        "RUNTIME_IDENTITY_DIGEST": manifest["runtime_identity_digest"], "RUNTIME_IDENTITY": manifest["identity"],
+        "RUNTIME_CODE_DIGEST": manifest["runtime_digest"], "RUNTIME_CONFIG_VERSION": manifest["config_version"],
+        "RUNTIME_GENERATION": manifest["generation"], "MAX_RUNS": "1"}
+    raw = plistlib.dumps(payload).decode()
+    for key, value in fields.items():
+        raw = raw.replace("__" + key + "__", value)
+    payload = plistlib.loads(raw.encode())
+    payload["EnvironmentVariables"].update(AGY_GEMINI_MODEL_ROUTE_CONFIG=str(pin),
+        AGY_GEMINI_MODEL_ROUTE_CONFIG_DIGEST=route.digest)
+    path = tmp_path / "publisher.plist"
+    path.write_bytes(plistlib.dumps(payload))
+    path.chmod(0o600)
+    return manifest, path, route
+
+
+def test_publisher_route_pin_matches_coordinator_identity(tmp_path, monkeypatch):
+    from scripts import agy_seo_copy_pipeline as pipeline
+    manifest, path, route = _publisher_route_plist(tmp_path)
+    assert route.digest == "1ed24743202ff953bf32d07d570602e61c77194df45889cabc93b13495945e0e"
+    assert route.routes["writer"][0] == "gemini-3.5-flash-lite"
+    assert route.routes["reviewer"][0] == "gemini-3.1-flash-lite"
+    assert runtime.publisher_plist_preflight(manifest, path)["status"] == "PASS"
+    for key, value in plistlib.loads(path.read_bytes())["EnvironmentVariables"].items():
+        monkeypatch.setenv(key, value)
+    assert pipeline.model_route_config_from_environment().digest == route.digest
+
+
+@pytest.mark.parametrize("defect", ["missing_path", "missing_digest", "wrong_digest", "wrong_config", "noncanonical", "missing_file"])
+def test_publisher_route_pin_fails_closed(tmp_path, defect):
+    manifest, path, route = _publisher_route_plist(tmp_path)
+    payload = plistlib.loads(path.read_bytes())
+    env = payload["EnvironmentVariables"]
+    if defect == "missing_path":
+        del env["AGY_GEMINI_MODEL_ROUTE_CONFIG"]
+    elif defect == "missing_digest":
+        del env["AGY_GEMINI_MODEL_ROUTE_CONFIG_DIGEST"]
+    elif defect == "wrong_digest":
+        env["AGY_GEMINI_MODEL_ROUTE_CONFIG_DIGEST"] = "0" * 64
+    elif defect == "noncanonical":
+        env["AGY_GEMINI_MODEL_ROUTE_CONFIG"] = str(tmp_path / "absent" / ".." / Path(env["AGY_GEMINI_MODEL_ROUTE_CONFIG"]).name)
+    elif defect == "missing_file":
+        Path(env["AGY_GEMINI_MODEL_ROUTE_CONFIG"]).unlink()
+    else:
+        from scripts import agy_seo_copy_pipeline as pipeline
+        pin = Path(env["AGY_GEMINI_MODEL_ROUTE_CONFIG"])
+        data = json.loads(pin.read_bytes())
+        data["routes"]["writer"] = ["gemini-3.5-flash"]
+        pin.write_text(json.dumps(data))
+        changed = pipeline.load_model_route_config(pin)
+        other = pin.with_name(f"model-route-config-{changed.digest}.json")
+        pin.rename(other)
+        env.update(AGY_GEMINI_MODEL_ROUTE_CONFIG=str(other), AGY_GEMINI_MODEL_ROUTE_CONFIG_DIGEST=changed.digest)
+    path.write_bytes(plistlib.dumps(payload))
+    with pytest.raises(runtime.RuntimeManifestError, match="model route"):
+        runtime.publisher_plist_preflight(manifest, path)
+
+
+def test_old_publisher_receipt_without_route_pin_remains_readable(tmp_path):
+    manifest, path, _route = _publisher_route_plist(tmp_path)
+    payload = plistlib.loads(path.read_bytes())
+    for key in ("AGY_GEMINI_MODEL_ROUTE_CONFIG", "AGY_GEMINI_MODEL_ROUTE_CONFIG_DIGEST"):
+        del payload["EnvironmentVariables"][key]
+    path.write_bytes(plistlib.dumps(payload))
+    before = path.read_bytes()
+    receipt = runtime.publisher_plist_receipt(path, expected_activation_mode="normal")
+    assert receipt["label"] == "com.pantheon.agy-content-publisher"
+    assert receipt["manifest_digest"] == manifest["manifest_digest"]
+    with pytest.raises(runtime.RuntimeManifestError, match="model route identity is incomplete"):
+        runtime.publisher_plist_preflight(manifest, path)
+    assert path.read_bytes() == before
