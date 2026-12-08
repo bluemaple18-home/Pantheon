@@ -1012,3 +1012,27 @@ def test_verify_rejects_replaced_cached_preservation_receipt(data_case, monkeypa
     monkeypatch.setattr(preservation, '_reserved_registry', replacing)
     with pytest.raises(promotion.PromotionError, match='receipt drift'):
         preservation.verify(request, receipt)
+
+
+@pytest.mark.parametrize('budget', [240, 241])
+def test_owner_recovery_window_uses_existing_controller_and_keeps_a_deadline(controller_case, budget):
+    """沿原交易放寬復機窗口；上限外仍拒絕，不新增另一套入口。"""
+    from dataclasses import replace
+    host, unit = controller_case
+    request, _ = next_request(host, unit)
+    request = replace(request, lock_budget_seconds=budget, command_timeout_seconds=120)
+    host.request = request
+    for path in request.staged_plists:
+        payload = plistlib.loads(path.read_bytes())
+        args = payload['ProgramArguments']
+        args[args.index('--timeout') + 1] = '400'
+        host.write_private(path, plistlib.dumps(payload))
+    if budget > 240:
+        with pytest.raises(promotion.PromotionError, match='240s'):
+            promotion.plan_publisher_guard(request, runner=host.runner)
+        return
+    plan = promotion.plan_publisher_guard(request, runner=host.runner)
+    promotion.prepare_publisher_guard(request, expected_plan_digest=plan['plan_digest'], runner=host.runner)
+    result = promotion.apply_publisher_guard(request, expected_plan_digest=plan['plan_digest'], runner=host.runner)
+    assert result['status'] == 'HEALTHY'
+    assert all(host.runner.loaded.values())

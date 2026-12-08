@@ -2411,8 +2411,8 @@ def _pg_spec(request: PublisherGuardRequest, commands, *, receipt=None, restorin
                 "capacity stop handoff requires controlled quiesce")
     if request.controlled_quiesce:
         _pg_require(request.push_source is True and request.release_tag is not None
-                    and request.remote_ref == "refs/heads/main" and request.lock_budget_seconds <= 60,
-                    "controlled quiesce requires explicit release push within 60s")
+                    and request.remote_ref == "refs/heads/main" and request.lock_budget_seconds <= 240,
+                    "controlled quiesce requires explicit release push within 240s")
     _pg_require(type(request.push_source) is bool, "push_source must be an explicit boolean")
     _pg_require(request.release_tag is None or (request.push_source is True
                 and isinstance(request.release_tag, str)
@@ -2428,7 +2428,7 @@ def _pg_spec(request: PublisherGuardRequest, commands, *, receipt=None, restorin
                 and ".." not in request.remote_ref, "remote branch invalid")
     _pg_require(bool(request.expected_remote) and not request.expected_remote.startswith("-"), "remote invalid")
     _pg_require(5 <= request.lock_budget_seconds <= 240
-                and 0 < request.command_timeout_seconds <= 10
+                and 0 < request.command_timeout_seconds <= 120
                 and 0 < request.health_timeout_seconds <= 120, "time budget invalid")
     for path in (request.source_repo, request.launch_agents_dir):
         _pg_require(path.is_absolute() and path.resolve(strict=True) == path and path.is_dir(),
@@ -2697,7 +2697,7 @@ def _pg_q_roots(request):
         not request.capacity_stop_handoff and request.admission_mode == "passive"
     ), "attended capacity window requires passive quiesce")
     _pg_require(0 < request.wait_timeout_seconds <= 3600 and request.lock_budget_seconds == 60
-                and 0 < request.command_timeout_seconds <= 10, "quiesce time budget invalid")
+                and 0 < request.command_timeout_seconds <= 120, "quiesce time budget invalid")
     _pg_require(bool(request.expected_remote) and not request.expected_remote.startswith("-"), "remote invalid")
     for path in (request.source_repo, request.launch_agents_dir):
         _pg_require(path.is_absolute() and path.resolve(strict=True) == path and path.is_dir(),
@@ -2865,7 +2865,7 @@ def _pg_q_no_processes(request, receipt, commands, old):
     journal = request.transaction_root / f"quiesce.{len(receipt['events'])}.processes.json"
     event = _pg_event(request, receipt, "quiesce-process-boundary", journal=str(journal))
     result = _pg_activation().run_process_boundary(journal_path=journal,
-        timeout_seconds=min(10, max(0.01, commands.deadline - time.monotonic())),
+        timeout_seconds=min(60, max(0.01, commands.deadline - time.monotonic())),
         domain=f"gui/{os.getuid()}", owned_roots={field: old[field] for field in runtime_manifest.PATH_FIELDS},
         mode="observe", arguments=runtime_manifest.SERVICE_LABELS, runner=commands)
     _pg_require(result.get("status") == "OBSERVED" and result.get("active") == []
@@ -3075,7 +3075,7 @@ def _pg_q_publisher_boundary(request, receipt, commands, old, *, capture=False, 
     event = (_pg_event(request, receipt, "publisher-cohort-capture" if capture else "publisher-cohort-terminal",
                        journal=str(journal)) if record_event else None)
     result = activation.run_process_boundary(journal_path=journal,
-        timeout_seconds=min(10, max(0.01, commands.deadline - time.monotonic())),
+        timeout_seconds=min(60, max(0.01, commands.deadline - time.monotonic())),
         domain=f"gui/{os.getuid()}", owned_roots={field: old[field] for field in runtime_manifest.PATH_FIELDS},
         mode="observe", arguments=runtime_manifest.SERVICE_LABELS, runner=commands)
     _pg_require(result.get("status") == "OBSERVED" and result.get("resample_required") is False,
@@ -3755,7 +3755,7 @@ def _pg_drain(request, receipt, commands, manifest, suffix, *, mode="drain"):
     lineage[suffix] = str(journal)
     _pg_save(request, receipt)
     result = _pg_activation().run_process_boundary(journal_path=journal,
-        timeout_seconds=min(10, max(0.01, commands.deadline - time.monotonic())),
+        timeout_seconds=min(60, max(0.01, commands.deadline - time.monotonic())),
         domain=f"gui/{os.getuid()}", owned_roots={field: manifest[field] for field in runtime_manifest.PATH_FIELDS},
         mode=mode, arguments=_pg_target_labels(receipt["plan"]), runner=commands)
     _pg_require(result.get("status") == ("DRAINED" if mode == "drain" else "OBSERVED")

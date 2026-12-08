@@ -78,3 +78,14 @@ Owner要求先上線，長期容量整理延後。真原入口inventory先因Fin
 66項主契約含六個中斷點磁碟reload、外來after-image與receipt替換負例通過，169項受影響測試／104子測試通過。2673個真selected run/artifact的5346項隔離副本：首輪preserve在240秒內提交，後續verify逐筆重讀同收據另中止保留；補同源verify view後，同場reentry+verify+inventory共79秒PASS，不能宣稱單次全綠。原正式資料除Finder metadata保全外未動，正式換版／模型寫審／HTTP正文仍未完成。
 
 同版actor須獨立self-contained Git（native canary worktree僅預備，不符合正式controller），沿原固定runtime sparse pattern與原七plist stage。新候選需原CC＋Gemini僅差異重綁；原未變runtime的隔離上下版／不重發證據沿用，限時一篇＋自然下一輪在原容量／EX／recover及回退條件內執行，長期整理不先擴範圍。
+
+
+## Owner優先恢復發文的有界窗口（2026-12-08）
+
+👉 [假設與目標確認] Owner明示「先發文。然後有什麼容量限制。秒數限制都先過。先可以正常跑再來修」。允許暫時放寬阻擋復機的既有門檻，目標先交一篇正式公開正文及下一輪自然接單。不是全面套新框架，沒有清理原件／marker或偽造receipt的需要。
+
+沿7c05已雙審的原保全格式，未採用的目錄摘要小修已留unadopted-directory-seal.patch。直接將原受控換版窗口上限60調240、子命令10調120、程序邊界10調60，所有命令仍受同一原交易剩餘期限約束；quiesce仍維持原60秒EX。staged barrier須覆蓋新窗口與健康時間，沿原staging修值，不改現役plist。
+
+容量實際值仍在原4GiB／24萬檔內；變更Guard常數會破壞舊事故operator封印，該未採用差異另存，不擴修封印。放寬只碰已量得阻塞的秒數；若容量再實際阻擋，依本輪Owner授權處理，不將假PASS寫進歷史原件。
+
+新240秒案例保存在外接Managed-Tmp的persistent-cases，原模擬Git／launchd邊界、真Controller／EX／資料操作，並非正式站健康。candidate固定後只做同候選增量CC＋Gemini覆核，既有有效件沿用。正式容量/readiness資料與回退原件沿原交易核讀，通過後直接正式復機與正文／下一輪驗收。
