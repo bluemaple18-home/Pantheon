@@ -1140,6 +1140,7 @@ def publisher_plist_preflight(
     *,
     expected_exact_run_id: str | None = None,
     require_no_exact_run_id: bool = False,
+    require_model_route_pin: bool = True,
 ) -> dict[str, Any]:
     """驗證 staged Publisher normal plist 的單筆 bounded contract。"""
     label = "com.pantheon.agy-content-publisher"
@@ -1151,27 +1152,30 @@ def publisher_plist_preflight(
     if any(receipt.get(field) != value for field, value in expected.items()):
         raise RuntimeManifestError("publisher plist identity mismatch")
 
-    # 只約束待啟用的 Publisher；舊 live receipt 仍可沿原回退入口讀取。
+    # 新 target 預設嚴格；舊 cohort 僅允許兩個欄位皆缺席，半套／漂移仍驗。
     from scripts.agy_seo_copy_pipeline import load_model_route_config
 
     environment = _plist_payload(plist_path)["EnvironmentVariables"]
-    route_path = Path(str(environment.get("AGY_GEMINI_MODEL_ROUTE_CONFIG") or ""))
-    route_digest = str(environment.get("AGY_GEMINI_MODEL_ROUTE_CONFIG_DIGEST") or "")
-    if not route_path.is_absolute() or SHA256_PATTERN.fullmatch(route_digest) is None:
-        raise RuntimeManifestError("publisher model route identity is incomplete")
-    try:
-        source = load_model_route_config(
-            Path(manifest["actor_root"]) / "config/agy_gemini_model_routes.v1.json"
-        )
-        pinned = load_model_route_config(route_path)
-    except ValueError as error:
-        raise RuntimeManifestError("publisher model route config is unavailable") from error
-    if (
-        route_path != pinned.path or route_path.is_symlink()
-        or route_path.name != f"model-route-config-{route_digest}.json"
-        or pinned.digest != route_digest or source.digest != route_digest
-    ):
-        raise RuntimeManifestError("publisher model route identity mismatch")
+    if require_model_route_pin or any(key in environment for key in (
+        "AGY_GEMINI_MODEL_ROUTE_CONFIG", "AGY_GEMINI_MODEL_ROUTE_CONFIG_DIGEST",
+    )):
+        route_path = Path(str(environment.get("AGY_GEMINI_MODEL_ROUTE_CONFIG") or ""))
+        route_digest = str(environment.get("AGY_GEMINI_MODEL_ROUTE_CONFIG_DIGEST") or "")
+        if not route_path.is_absolute() or SHA256_PATTERN.fullmatch(route_digest) is None:
+            raise RuntimeManifestError("publisher model route identity is incomplete")
+        try:
+            source = load_model_route_config(
+                Path(manifest["actor_root"]) / "config/agy_gemini_model_routes.v1.json"
+            )
+            pinned = load_model_route_config(route_path)
+        except ValueError as error:
+            raise RuntimeManifestError("publisher model route config is unavailable") from error
+        if (
+            route_path != pinned.path or route_path.is_symlink()
+            or route_path.name != f"model-route-config-{route_digest}.json"
+            or pinned.digest != route_digest or source.digest != route_digest
+        ):
+            raise RuntimeManifestError("publisher model route identity mismatch")
 
     exact_run_id = str(receipt["exact_run_id"])
     if expected_exact_run_id is not None and exact_run_id != expected_exact_run_id:

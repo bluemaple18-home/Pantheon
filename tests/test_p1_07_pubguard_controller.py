@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import plistlib
 import signal
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -99,7 +100,7 @@ class LaunchdUnitRunner:
                 raise AssertionError(operation)
         elif argv[:2] in (["/bin/launchctl", "enable"], ["/bin/launchctl", "disable"]):
             label = argv[2].split("/", 2)[2]
-            assert label in self.target_labels and label not in PAIR
+            assert label in self.target_labels and (label not in PAIR or getattr(self.case, "current_full", False))
             if argv[1] == "enable":
                 self.disabled.discard(label)
             else:
@@ -167,6 +168,15 @@ class PublisherGuardControllerUnit(unittest.TestCase):
         self.stage = self.root / "stage"
         for path in (self.actor, self.old_actor, self.source, self.queue, self.state, self.log, self.launch, self.stage):
             path.mkdir()
+        # 原配置原樣複製；target fixture 必須遵守正式 route pin 契約。
+        from scripts.agy_seo_copy_pipeline import load_model_route_config
+        route = load_model_route_config(RUNTIME_ROOT / "config/agy_gemini_model_routes.v1.json")
+        self.route_digest = route.digest
+        self.route_path = self.root / f"model-route-config-{route.digest}.json"
+        shutil.copyfile(route.path, self.route_path)
+        for actor in (self.actor, self.old_actor):
+            (actor / "config").mkdir()
+            shutil.copyfile(route.path, actor / "config/agy_gemini_model_routes.v1.json")
         (self.actor / ".git").mkdir()
         (self.actor / "scripts").mkdir()
         for module in (manifest, activation):
@@ -201,6 +211,8 @@ class PublisherGuardControllerUnit(unittest.TestCase):
             }
             environment = {"PANTHEON_RUNTIME_" + value: fields[key] for key, value in mapping.items()}
             environment.update(PANTHEON_FORMAL_RUNTIME="1", PANTHEON_RUNTIME_MANIFEST=str(self.new_path))
+            environment.update(AGY_GEMINI_MODEL_ROUTE_CONFIG=str(self.route_path),
+                               AGY_GEMINI_MODEL_ROUTE_CONFIG_DIGEST=self.route_digest)
             args = [self.new["python_executable"], "-m", "scripts.pantheon_content_runtime_manifest", "barrier-exec",
                     "--barrier", str(self.barrier), "--expected-digest", self.new["manifest_digest"],
                     "--manifest", str(self.new_path), "--service-label", label, "--ready-root", str(self.ready),
@@ -1081,7 +1093,7 @@ class PublisherGuardControllerUnit(unittest.TestCase):
         self.assertEqual(result["status"], "HEALTHY")
         self.assert_preserved()
 
-    def _mixed_previous_full_target_fixture(self):
+    def _mixed_previous_full_target_fixture(self, *, current_full=False):
         """合成 current pair 與 dormant five 的不同 authority；不讀寫 live。"""
         common = dict(queue_root=self.queue, publisher_state_root=self.state, log_root=self.log,
                       python_executable=Path(sys.executable).resolve())
@@ -1093,7 +1105,7 @@ class PublisherGuardControllerUnit(unittest.TestCase):
         manifest.write_manifest(dormant_path, dormant)
         self.old = manifest.build_manifest(actor_root=self.old_actor, actor_head=OLD,
                                            identity="unit-current", generation="current-pair",
-                                           activation_scope="publisher_guard", **common)
+                                           **({} if current_full else {"activation_scope": "publisher_guard"}), **common)
         self.new = manifest.build_manifest(actor_root=self.actor, actor_head=TARGET,
                                            identity="unit-target", generation="new", **common)
         manifest.write_manifest(self.old_path, self.old)
@@ -1122,6 +1134,7 @@ class PublisherGuardControllerUnit(unittest.TestCase):
                 "RUNTIME_IDENTITY": runtime["identity"], "RUNTIME_SHA": runtime["actor_head"],
                 "ACTIVATION_BARRIER": str(barrier), "READY_ROOT": str(ready),
                 "LABEL": label, "LANE": lane, "MAX_RUNS": "1",
+                "MODEL_ROUTE_CONFIG": str(self.route_path), "MODEL_ROUTE_CONFIG_DIGEST": self.route_digest,
                 "STATE_FILE": str(self.queue / "capacity-guard-state.json"),
                 "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "AGY_GEMINI_CLI": "/usr/bin/false",
                 "STDOUT": str(self.log / (label + ".stdout.log")),
@@ -1152,7 +1165,7 @@ class PublisherGuardControllerUnit(unittest.TestCase):
                 for flag in ("--state-root", "--expected-state-root"):
                     args[args.index(flag) + 1] = runtime["publisher_state_root"]
                 args.extend(["--continuous-tick", "--prefer-new-batch-size", "2"])
-                if runtime is self.old:
+                if runtime is self.old and not current_full:
                     payload["RunAtLoad"] = False
             elif lane == "coordinator":
                 args[args.index("--queue-root") + 1] = runtime["queue_root"]
@@ -1173,40 +1186,158 @@ class PublisherGuardControllerUnit(unittest.TestCase):
 
         self.plists = []
         for label in manifest.SERVICE_LABELS:
-            runtime, path = (self.old, self.old_path) if label in PAIR else (dormant, dormant_path)
+            runtime, path = (self.old, self.old_path) if current_full or label in PAIR else (dormant, dormant_path)
             write_plist(runtime, path, label, self.launch / (label + ".plist"),
-                        activation_only=label not in PAIR)
+                        activation_only=label not in PAIR and not current_full)
             self.plists.append(write_plist(self.new, self.new_path, label, self.stage / (label + ".plist")))
         # 模擬實測舊 pathname 已被另一代 manifest 覆寫；舊五份 metadata 保留原宣告。
         overwritten = manifest.build_manifest(actor_root=dormant_actor, actor_head="3" * 40,
             identity="unit-overwritten-reference", generation="overwritten-dormant-path", **common)
         manifest.write_manifest(dormant_path, overwritten)
-        self.runner.disabled = set(manifest.SERVICE_LABELS) - set(PAIR)
+        self.current_full = current_full
+        current_labels = manifest.SERVICE_LABELS if current_full else PAIR
+        self.runner.disabled = set(manifest.SERVICE_LABELS) - set(current_labels)
+        if current_full:
+            self.runner.loaded = dict.fromkeys(manifest.SERVICE_LABELS, True)
         self.request = replace(self.request, staged_plists=tuple(self.plists), lock_budget_seconds=30)
         self.runner.target_labels = manifest.activation_service_labels(self.new)
         self.preserved = {path: path.read_bytes() for path in self.launch.iterdir() if path.stem not in PAIR}
         for path in (self.old_path, dormant_path, self.new_path):
             manifest.load_manifest(path)
-        self.assertEqual(manifest.activation_service_labels(self.old), PAIR)
+        self.assertEqual(manifest.activation_service_labels(self.old), current_labels)
         self.assertNotIn("activation_scope", self.new)
         self.assertEqual(manifest.activation_service_labels(self.new), manifest.SERVICE_LABELS)
         self.assertNotEqual(self.old["manifest_digest"], dormant["manifest_digest"])
         current = manifest.aggregate_plist_preflight(
-            self.old, [self.launch / (label + ".plist") for label in PAIR], expected_activation_mode="normal")
+            self.old, [self.launch / (label + ".plist") for label in current_labels], expected_activation_mode="normal")
         self.assertEqual(current["status"], "PASS")
         target = manifest.aggregate_plist_preflight(self.new, self.plists, expected_activation_mode="normal")
         self.assertEqual(target["status"], "PASS")
         self.assertEqual({item["label"] for item in target["receipts"]}, set(manifest.SERVICE_LABELS))
         self.assertEqual(len(target["receipts"]), 7)
         self.assertTrue(all(item["activation_mode"] == "normal" for item in target["receipts"]))
-        self.assertEqual({label for label, loaded in self.runner.loaded.items() if loaded}, set(PAIR))
-        # 只有 current pair 的既有 barrier 已 OPEN；target 沒有預造 ack 或 admission。
+        self.assertEqual({label for label, loaded in self.runner.loaded.items() if loaded}, set(current_labels))
+        # 只有 current 的既有 barrier 已 OPEN；target 沒有預造 ack 或 admission。
         current_ready = self.root / (self.old["generation"] + "-readiness")
-        for label in PAIR:
+        for label in current_labels:
             manifest.write_readiness_ack(current_ready, self.old, label)
         manifest.activate_barrier(
             self.state / ("four-lane-activation-" + self.old["generation"] + ".barrier"), current_ready, self.old)
         return target
+
+
+    def _old_current_route_fixture(self):
+        """沿既有七服務 fixture；只去除舊 Publisher 兩個新欄位。"""
+        retained = os.environ.get("PANTHEON_TEST_EVIDENCE_ROOT")
+        if retained:
+            self.addCleanup(shutil.copytree, self.root, Path(retained) / self._testMethodName)
+        self._mixed_previous_full_target_fixture(current_full=True)
+        path = self.launch / f"{PAIR[0]}.plist"
+        payload = plistlib.loads(path.read_bytes())
+        for key in ("AGY_GEMINI_MODEL_ROUTE_CONFIG", "AGY_GEMINI_MODEL_ROUTE_CONFIG_DIGEST"):
+            payload["EnvironmentVariables"].pop(key)
+        self.write_private(path, plistlib.dumps(payload))
+        return path
+
+    def test_old_current_missing_route_pin_plans_new_target(self):
+        self._old_current_route_fixture()
+        before = {str(p): p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+        result = controller.plan_publisher_guard(self.request, runner=self.runner)
+        self.assertEqual(result["status"], "PLANNED")
+        self.assertEqual(set(result["plan"]["previous_authorities"]), set(manifest.SERVICE_LABELS))
+        self.assertEqual(before, {str(p): p.read_bytes() for p in self.root.rglob("*") if p.is_file()})
+        self.assertFalse(self.runner.mutations())
+
+    def test_old_current_missing_pin_quiesce_plan_cancel_uses_original_authorities(self):
+        self._old_current_route_fixture()
+        originals = {p: p.read_bytes() for p in self.launch.iterdir()}
+        old_bytes = self.old_path.read_bytes()
+        target_bytes = {p: p.read_bytes() for p in self.plists}
+        for module in (controller._pg_capacity_stop(), controller._pg_capacity_stop().guard):
+            (self.actor / "scripts" / Path(module.__file__).name).write_bytes(Path(module.__file__).read_bytes())
+        # 取消恢復舊 wrapper 不得替新 target 代造 ack。
+        self.runner.skip_ack = True
+        q = controller.PublisherGuardQuiesceRequest(
+            source_repo=self.source, expected_remote=self.request.expected_remote,
+            old_manifest_path=self.old_path, launch_agents_dir=self.launch,
+            transaction_root=self.request.transaction_root, capacity_receipt_path=self.capacity_path,
+            capacity_receipt_digest=controller.file_sha256(self.capacity_path),
+            wait_timeout_seconds=5, command_timeout_seconds=1)
+        stopped = controller.quiesce_publisher_guard(q, runner=self.runner)
+        self.assertEqual(stopped["status"], "QUIESCED")
+        self.assertTrue(all(not value for value in self.runner.loaded.values()))
+        self.assertEqual(self.runner.disabled, set(manifest.SERVICE_LABELS))
+        request = replace(self.request, controlled_quiesce=True, push_source=True, release_tag="v0.0.9")
+        # 沿 plan 原 release 契約；本測試只用既有 injected Git 邊界提供固定 tag identity。
+        native = self.runner
+        def release_runner(argv, *, timeout):
+            operation = argv[argv.index("-C") + 2:] if argv[0] == "/usr/bin/git" else []
+            if operation == ["show", TARGET + ":package.json"]:
+                return subprocess.CompletedProcess(argv, 0, json.dumps({"version": "0.0.9"}), "")
+            if operation == ["rev-parse", "refs/heads/main^{commit}"]:
+                return subprocess.CompletedProcess(argv, 0, TARGET, "")
+            if operation == ["cat-file", "-t", "refs/tags/v0.0.9"]:
+                return subprocess.CompletedProcess(argv, 0, "tag", "")
+            if operation in (["rev-parse", "refs/tags/v0.0.9^{commit}"], ["rev-parse", "refs/tags/v0.0.9"]):
+                return subprocess.CompletedProcess(argv, 0, TARGET if operation[1].endswith("^{commit}") else "a" * 40, "")
+            if operation[:1] == ["ls-remote"] and "refs/tags/v0.0.9" in operation:
+                return subprocess.CompletedProcess(argv, 0, "", "")
+            if len(argv) > 2 and Path(argv[2]).name == "check_release_record.py":
+                return subprocess.CompletedProcess(argv, 0, json.dumps({"status": "PASS", "version": "0.0.9"}), "")
+            return native(argv, timeout=timeout)
+        planned = controller.plan_publisher_guard(request, runner=release_runner)
+        self.assertEqual(planned["status"], "PLANNED")
+        self.assertEqual(set(planned["plan"]["previous_authorities"]), set(manifest.SERVICE_LABELS))
+        cancelled = controller.cancel_quiesce_publisher_guard(q, runner=self.runner)
+        self.assertEqual(cancelled["status"], "CANCELLED")
+        self.assertTrue(all(self.runner.loaded.values()))
+        self.assertFalse(self.runner.disabled)
+        self.assertEqual(old_bytes, self.old_path.read_bytes())
+        self.assertEqual(originals, {p: p.read_bytes() for p in originals})
+        self.assertEqual(target_bytes, {p: p.read_bytes() for p in target_bytes})
+        self.assertFalse(self.barrier.exists())
+        self.assertFalse(self.ready.exists())
+        self.assertFalse(any("push" in argv for argv in self.runner.commands))
+
+    def test_old_current_partial_or_wrong_route_pin_still_rejects_plan(self):
+        path = self._old_current_route_fixture()
+        original = plistlib.loads(path.read_bytes())
+        for defect in ("path_only", "digest_only", "empty_both", "wrong_digest"):
+            with self.subTest(defect=defect):
+                payload = json.loads(json.dumps(original))
+                env = payload["EnvironmentVariables"]
+                if defect != "digest_only":
+                    env["AGY_GEMINI_MODEL_ROUTE_CONFIG"] = "" if defect == "empty_both" else str(self.route_path)
+                if defect != "path_only":
+                    env["AGY_GEMINI_MODEL_ROUTE_CONFIG_DIGEST"] = (
+                        "" if defect == "empty_both" else "0" * 64 if defect == "wrong_digest" else self.route_digest)
+                self.write_private(path, plistlib.dumps(payload))
+                before = path.read_bytes()
+                with self.assertRaisesRegex(manifest.RuntimeManifestError, "model route"):
+                    controller.plan_publisher_guard(self.request, runner=self.runner)
+                self.assertEqual(before, path.read_bytes())
+                self.assertFalse(self.runner.mutations())
+
+    def test_new_target_missing_or_wrong_route_pin_still_rejects_spec(self):
+        self._old_current_route_fixture()
+        path = self.stage / f"{PAIR[0]}.plist"
+        original = plistlib.loads(path.read_bytes())
+        for defect in ("missing_both", "path_only", "digest_only", "wrong_digest"):
+            with self.subTest(defect=defect):
+                payload = json.loads(json.dumps(original))
+                env = payload["EnvironmentVariables"]
+                if defect in {"missing_both", "digest_only"}:
+                    del env["AGY_GEMINI_MODEL_ROUTE_CONFIG"]
+                if defect in {"missing_both", "path_only"}:
+                    del env["AGY_GEMINI_MODEL_ROUTE_CONFIG_DIGEST"]
+                if defect == "wrong_digest":
+                    env["AGY_GEMINI_MODEL_ROUTE_CONFIG_DIGEST"] = "0" * 64
+                self.write_private(path, plistlib.dumps(payload))
+                before = path.read_bytes()
+                with self.assertRaisesRegex(manifest.RuntimeManifestError, "model route"):
+                    controller.plan_publisher_guard(self.request, runner=self.runner)
+                self.assertEqual(before, path.read_bytes())
+                self.assertFalse(self.runner.mutations())
 
     def test_mixed_previous_full_target_aggregate_fixture_is_valid(self):
         self._mixed_previous_full_target_fixture()

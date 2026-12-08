@@ -2180,7 +2180,8 @@ def _pg_previous_authorities(request, commands, current):
                             and "KeepAlive" not in payload and payload.get("RunAtLoad") is True,
                             "current full normal schedule mismatch")
                 if label == PUBGUARD_LABELS[0]:
-                    runtime_manifest.publisher_plist_preflight(current, path, require_no_exact_run_id=True)
+                    runtime_manifest.publisher_plist_preflight(
+                        current, path, require_no_exact_run_id=True, require_model_route_pin=False)
                     _pg_publisher_normal_contract(current, args)
                 elif label == PUBGUARD_LABELS[1]:
                     _pg_guard_normal_contract(current, args)

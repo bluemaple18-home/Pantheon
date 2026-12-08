@@ -133,3 +133,79 @@ Owner 補充的發布回歸接線：agy_content_publisher.py 僅在原 TEST_COMM
 2026-12-08：產品由單一 Worker 交付後停止寫入。Mainline 逐檔 SHA 對上交付原件，核讀 caller／target preflight／舊 cohort 相容與拒絕反例。五份保全稿用原 queue 的唯讀 lineage authority、真 Publisher 環境及同 Coordinator 原 route pin 完整驗 _validate_redraft_publication，五份 PASS 且原稿 bytes 不變；此為只讀接線驗證，不是恢復或發文 receipt。結果保全在本輪 retained-evidence/mainline/five-proof-after-wiring.json。
 
 遠端 main 與 v1587 peeled tag 在定版前仍是22c36e1；v1588 tag 尚不存在。本輪新候選 v0.3.1588：只修兩個實測接線、追加原發布測試一行及必要版本記錄。position：Publisher 證據讀取→create_redraft→歷史終態查證與 installer→target preflight；impact：既有事實可讀，正式 mutation 仍 Coordinator 專屬，新 target 仍鎖原 route，舊 cohort receipt 可讀；failure_recovery：測壞正式不動，正式失敗沿固定v1587程式基準的 descendant rollback，保留資料，尚待原入口正式驗收。depth=Expanded，正式部署與公開新文未驗。
+
+
+## 同輪 bounded Repair1：old-current caller 相容系統根因（修改前）
+
+Owner 接續授權唯一 writer 修此一缺口；固定送審 commit 5449a2b58ace690e992a5a452a1e00c7bf4a9de8／v1588 不改、不 commit／push／呼叫模型／正式 mutation。
+
+四項事實：最後可讀 current full cohort 是 v1587／22c36e1e160f3db9ee002a96d201bb0630af4402；5449 在 publisher_plist_preflight 加入新 target route gate，但 _pg_previous_authorities 的 current-full 分支沿用同 API，使 gate 洩漏到 old-current。持久 invariant 是 current 讀查沿舊資料契約，新 target 必須有完整且正確 pin。Mainline 原現場唯讀 RED 在 .work/approved-publish-proof-20261208/old-cohort-readonly-check.json：原 v1587 plist bytes 不變，但 current caller 收到 publisher model route identity is incomplete。
+
+系統根因是同一 preflight 的 caller 語意邊界未明示，非缺 manifest、壞五稿或底層 receipt 格式。先以既有 pubguard full fixture 補原 caller／plan RED；僅在 manifest preflight 加明示 old-cohort 兩 pin 全缺相容參數，且只由 previous-authorities current-full 一處傳入。新 target 預設必須 pin；old partial／wrong pin 仍拒絕，schedule／manifest／wrapper／exact-run 等其餘 preflight 不跳過。不以版本號猜 cohort，不擴修五稿恢復或其他控制器。
+
+
+## 同輪 Repair1 交付：Gemini P1 old-current caller（未 commit）
+
+固定基線 5449a2b58ace690e992a5a452a1e00c7bf4a9de8／v1588 未更動；正式回退基準仍 v1587／22c36。原 Gemini finding `.work/approved-publish-proof-20261208/review/gemini/result.json` 已採納；本機修復與驗收閉合，並非已獲重新 GO。原 CC 450 秒 INCOMPLETE_TIMEOUT 非 GO。待 Mainline 固定新候選再做同版完整 CC＋Gemini 覆核。本輪未升版、commit、push、呼叫模型或做正式 mutation。
+
+修改：publisher_plist_preflight 新增 require_model_route_pin=True。只在 _pg_previous_authorities 的 current-full 呼叫傳 False；False 也僅放行「兩個 route 環境欄位皆不存在」，任一存在（含空白）仍完整驗 pin。其他 manifest／schedule／wrapper／exact-run 等檢查保持；new target _pg_spec 與 CLI 預設仍 True。不用版本號裁決、不跳過整份 preflight。AST 比對確認除明示薄分支與參數外，manifest 原邏輯逐節相同；promotion 除單一 callsite 外逐字相同。
+
+測試沿既有七服務 full fixture，補 target 真 route config/path/digest 及明示 current-full 形態；原 pair fixture 行為保留。原 controller plan 真呼叫 previous-authorities，另沿 quiesce→plan→cancel-quiesce 驗七服務停止／恢復、原 authority 仍綁定；舊 manifest/plist 與新 staged bytes 不變，沒有新 target ACK/barrier、沒有 push。Git/launchd 是既有 injected unit 邊界，不冒充正式系統。old partial／空值／wrong digest 與 new target missing／partial／wrong digest 均拒絕。
+
+### 實跑命令與失敗分類
+
+cwd `/Volumes/VibeCode/Development/Codex-Worktrees/approved-publish-proof-20261208/Pantheon`；TMPDIR=`/Volumes/VibeCode/Development/Managed-Tmp/pantheon-old-current-repair1-kuwnnpd6/tmp`，XDG_CACHE_HOME=`/Volumes/VibeCode/Development/Managed-Tmp/pantheon-old-current-repair1-kuwnnpd6/cache`，PYTHONDONTWRITEBYTECODE=1。controller 業務原件以 PANTHEON_TEST_EVIDENCE_ROOT 指定 unique persistent-cases/<run>-business，test cleanup 前複製保存；不把 unittest TemporaryDirectory 或 pytest basetemp 當唯一原件。各 .log/.xml/.exit 保留原輸出。red 的保全目錄實名 red-business，red-caller 為 red-caller-business；其餘 controller 名稱與 run 相同。以下 RED 對應修復前版本，不應在最終候選仍 RED。
+
+- `red`：exit **1**；fixture 前置失敗：原 pair fixture RunAtLoad=False，不算產品 RED。
+
+```bash
+/Users/mattkuo/Documents/Pantheon/.venv/bin/python -B -m pytest tests/test_p1_07_pubguard_controller.py -k test_old_current_missing_route_pin_plans_new_target --basetemp=/Volumes/VibeCode/Development/Managed-Tmp/pantheon-old-current-repair1-kuwnnpd6/tmp/red -p no:cacheprovider -q --junitxml=/Volumes/VibeCode/Development/Managed-Tmp/pantheon-old-current-repair1-kuwnnpd6/persistent-cases/red.xml
+```
+
+- `red-caller`：exit **1**；產品 RED：plan→_pg_previous_authorities→publisher_plist_preflight 的真 old-current 路徑報 model route identity is incomplete。
+
+```bash
+/Users/mattkuo/Documents/Pantheon/.venv/bin/python -B -m pytest tests/test_p1_07_pubguard_controller.py -k test_old_current_missing_route_pin_plans_new_target --basetemp=/Volumes/VibeCode/Development/Managed-Tmp/pantheon-old-current-repair1-kuwnnpd6/tmp/red-caller -p no:cacheprovider -q --junitxml=/Volumes/VibeCode/Development/Managed-Tmp/pantheon-old-current-repair1-kuwnnpd6/persistent-cases/red-caller.xml
+```
+
+- `green-caller`：exit **1**；3 通過／1 fixture 失敗：quiesce 已過，controlled plan target fixture 缺 capacity helper 實體；8 個 pin 子測試已過，不算最終 GREEN。
+
+```bash
+/Users/mattkuo/Documents/Pantheon/.venv/bin/python -B -m pytest tests/test_p1_07_pubguard_controller.py -k 'old_current or new_target_missing_or_wrong_route_pin' --basetemp=/Volumes/VibeCode/Development/Managed-Tmp/pantheon-old-current-repair1-kuwnnpd6/tmp/green-caller -p no:cacheprovider -q --junitxml=/Volumes/VibeCode/Development/Managed-Tmp/pantheon-old-current-repair1-kuwnnpd6/persistent-cases/green-caller.xml
+```
+
+- `green-caller-final`：exit **0**；GREEN：4 通過／8 子測試通過，含完整 quiesce→plan→cancel-quiesce，舊/current 與 target bytes 不變，無 target ACK/barrier 或 push。
+
+```bash
+/Users/mattkuo/Documents/Pantheon/.venv/bin/python -B -m pytest tests/test_p1_07_pubguard_controller.py -k 'old_current or new_target_missing_or_wrong_route_pin' --basetemp=/Volumes/VibeCode/Development/Managed-Tmp/pantheon-old-current-repair1-kuwnnpd6/tmp/green-caller-final -p no:cacheprovider -q --junitxml=/Volumes/VibeCode/Development/Managed-Tmp/pantheon-old-current-repair1-kuwnnpd6/persistent-cases/green-caller-final.xml
+```
+
+- `green-promotion`：exit **0**；GREEN：316 通過／112 子測試通過，僅受影響 controller 與 promotion 兩檔。
+
+```bash
+/Users/mattkuo/Documents/Pantheon/.venv/bin/python -B -m pytest tests/test_p1_07_pubguard_controller.py tests/test_pantheon_content_runtime_promotion.py --basetemp=/Volumes/VibeCode/Development/Managed-Tmp/pantheon-old-current-repair1-kuwnnpd6/tmp/green-promotion -p no:cacheprovider -q --junitxml=/Volumes/VibeCode/Development/Managed-Tmp/pantheon-old-current-repair1-kuwnnpd6/persistent-cases/green-promotion.xml
+```
+
+- `green-default-pin`：exit **0**；GREEN：8 通過，新 target 預設嚴格及舊底層 receipt 相容未弱化。
+
+```bash
+/Users/mattkuo/Documents/Pantheon/.venv/bin/python -B -m pytest tests/test_pantheon_content_runtime_manifest.py -k 'publisher_route_pin or old_publisher_receipt_without_route' --basetemp=/Volumes/VibeCode/Development/Managed-Tmp/pantheon-old-current-repair1-kuwnnpd6/tmp/green-default-pin -p no:cacheprovider -q --junitxml=/Volumes/VibeCode/Development/Managed-Tmp/pantheon-old-current-repair1-kuwnnpd6/persistent-cases/green-default-pin.xml
+```
+
+### 原件、SHA、範圍與未驗
+
+persistent-cases：`/Volumes/VibeCode/Development/Managed-Tmp/pantheon-old-current-repair1-kuwnnpd6/persistent-cases`。產品／直接測試 changed paths：
+
+- `scripts/pantheon_content_runtime_manifest.py` SHA256 `0440a4aab884909c8915ab1efbacb6371ad31cb290d37cff6e6dad41c4908e06`
+- `scripts/pantheon_content_runtime_promotion.py` SHA256 `c821ceeba18d6e05eac9b7114b6b9a79f2ba1e3aab820db6a70f318e6cf37bae`
+- `tests/test_p1_07_pubguard_controller.py` SHA256 `b2bdd37668f872dda8fb406061a2306c0cd43196bd7df772d34818ee96d2b63f`
+
+另只追加本卡尾；`.work` 用唯一 repair1-old-current-20261208T1215 子目錄收件，不覆寫 Mainline 原件。保護 diff 為空：模型、prompt、字數、policy、配額、config、排程、guard、前輪 Publisher/Coordinator 修正、版本與 release metadata 未動。git diff --check exit 0。HEAD／v1588 peeled tag 仍固定 5449。
+
+外接 device16777240、預算268435456 bytes；本輪取樣：12:08:11Z 428 KiB、12:10:18Z 2640 KiB、12:11:17Z 4680 KiB、12:12:54Z 5732 KiB、12:13:40Z 30132 KiB、12:14:06Z 92336 KiB；間隔小於300秒。後續實測在 storage-final.json 與 archive-verified.json，未清理未知或既有資料。
+
+仍未驗：正式七服務 quiesce/plan/cancel、正式部署／回退、五份舊稿恢復、Writer→Reviewer→publish→公開HTTP200與下一自然單；不以離線 injected runner 結果放行正式服務。不改 Mainline 新備的 approved-proof-formal actor；正式環境及同版覆核由 Mainline 接續。
+
+## Mainline Repair1 收件與定版
+
+Worker已停止寫入；三份產品／測試SHA逐一對上，10,944份封存原件驗證PASS，採納Gemini原P1的實測caller修正。Mainline另以真v1587現役plist唯讀對照：default新target拒絕、明示old-current PASS且原bytes不變，原件 old-cohort-readonly-after.json。原v1588固定commit/tag保留且未推送；新候選v1589包含既有修復、唯一oldcaller相容與版本紀錄，等待同版CC完整審查及Gemini對原finding覆核，不把未完成CC或單一GO當部署准入。
