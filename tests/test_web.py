@@ -2019,10 +2019,10 @@ def test_article_breadcrumb_uses_product_and_slug_from_url() -> None:
     assert "content.displayTagLinks" in article_js
     assert "getTopicForLabel" in article_meta_js
     assert "buildTopicContent(route, topic" in article_meta_js
-    assert "pickLatestArticles(listArticleRecords())" in articles_js
+    assert "projectArticleHubCards(articles, { getArticlePath, getProductThemeRecord })" in articles_js
     assert "pickBalancedArticles(articles, ARTICLE_HUB_DISPLAY_LIMIT)" in articles_js
     assert "getArticlePath(article)" in articles_js
-    assert "card.dataset.productTheme = article.product" in articles_js
+    assert "product: article.product" in articles_js
     assert "initPantheonMotionVisuals()" in articles_js
     assert "pantheon-motion-visual.js?v=articles-hub-20260711-mobile-motion-1" in articles_js
     assert "mask-image: none;" in styles_css

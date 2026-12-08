@@ -46,16 +46,21 @@ PRODUCT_HUBS = {
 
 def registry_articles() -> list[dict[str, Any]]:
     script = """
-import { listArticleRecords, getArticlePath, getArticleSectionRecord } from './app/web/static/article-registry.js';
+import { listArticleRecords, getArticlePath, getArticleSectionRecord, getProductThemeRecord } from './app/web/static/article-registry.js';
 import { createArticleContentBatch } from './app/web/static/article-meta.js';
+import { projectArticleHubCards } from './app/web/static/articles.js';
 const buildArticleContent = createArticleContentBatch();
-const records = listArticleRecords().map((article) => {
+const articles = listArticleRecords();
+const hubCards = new Map(projectArticleHubCards(articles, { getArticlePath, getProductThemeRecord })
+  .map((card) => [card.path, card]));
+const records = articles.map((article) => {
   const path = getArticlePath(article);
   const content = buildArticleContent(path, 'https://www.mysticpantheon.com', {
     author: 'Pantheon 編輯部',
     updated: article.updated || '',
   });
   return {
+    ...(hubCards.has(path) ? { hubCard: hubCards.get(path) } : {}),
     id: article.id || '',
     path,
     legacyPaths: [...new Set([
@@ -226,6 +231,7 @@ def build_prerender_articles() -> list[dict[str, Any]]:
         description = citability_description(record["description"])
         articles.append(
             {
+                **({"hubCard": record["hubCard"]} if "hubCard" in record else {}),
                 "route": route,
                 "legacy_routes": [legacy for legacy in record["legacyPaths"] if legacy != route],
                 "target": target_for_route(route),
@@ -853,7 +859,41 @@ def prerender(
         )
     update_redirects()
     update_sitemap()
+    written.append(update_articles_hub_cards())
     return written
+
+
+ARTICLE_HUB_CARDS_START = "<!-- BEGIN GENERATED ARTICLE HUB CARDS -->"
+ARTICLE_HUB_CARDS_END = "<!-- END GENERATED ARTICLE HUB CARDS -->"
+
+
+def update_articles_hub_cards() -> Path:
+    cards = sorted(
+        (article["hubCard"] for article in PRERENDER_ARTICLES if "hubCard" in article),
+        key=lambda card: card["position"],
+    )
+    rendered = []
+    for card in cards:
+        escaped = {key: html.escape(str(value), quote=True) for key, value in card.items()}
+        rendered.append(
+            f'<a class="home-article-card" href="{escaped["path"]}" '
+            f'data-product-theme="{escaped["product"]}" data-theme-glyph="{escaped["themeGlyph"]}">'
+            '<div class="home-article-meta">'
+            f'<span class="home-article-serial">{escaped["serial"]}</span>'
+            f'<span class="home-article-product">{escaped["productLabel"]}</span>'
+            f'<span class="home-article-keyword">{escaped["primaryKeyword"]}</span>'
+            f'</div><strong>{escaped["title"]}</strong><p>{escaped["description"]}</p></a>'
+        )
+    path = WEB_DIR / "articles.html"
+    original = path.read_text(encoding="utf-8")
+    pattern = re.escape(ARTICLE_HUB_CARDS_START) + r".*?" + re.escape(ARTICLE_HUB_CARDS_END)
+    replacement = ARTICLE_HUB_CARDS_START + "\n" + "\n".join(rendered) + "\n" + ARTICLE_HUB_CARDS_END
+    updated, count = re.subn(pattern, lambda _: replacement, original, flags=re.S)
+    if count != 1:
+        raise ValueError("article hub cards marker missing or duplicated")
+    if updated != original:
+        path.write_text(updated, encoding="utf-8")
+    return path
 
 
 def parse_args() -> argparse.Namespace:

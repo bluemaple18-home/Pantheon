@@ -1,10 +1,8 @@
-import { getArticlePath, getProductThemeRecord, listArticleRecords } from "./article-registry.js?v=agy-i18n-0-3-1576";
 import { initPantheonAnimatedLogos } from "./pantheon-logo.js?v=articles-hub-20260711-balanced-1";
 import { initPantheonMotionVisuals } from "./pantheon-motion-visual.js?v=articles-hub-20260711-mobile-motion-1";
 
 export const ARTICLE_HUB_DISPLAY_LIMIT = 12;
 
-const articleGrid = typeof document === "undefined" ? null : document.querySelector("[data-home-articles]");
 const SEARCH_SNIPPETS = {
   "mbti-meaning": "MBTI 用四組偏好組成 16 型人格，常用來理解自我、溝通和工作模式，但不能當心理診斷。",
   "16-personalities": "16 型人格整理每一型常見特質、感情、人際和工作傾向，適合先建立快速對照。",
@@ -21,46 +19,26 @@ const SEARCH_SNIPPETS = {
 };
 
 if (typeof document !== "undefined") {
-  renderLatestArticles();
   initPantheonAnimatedLogos();
   initPantheonMotionVisuals();
 }
 
-function renderLatestArticles() {
-  if (!articleGrid) return;
-  articleGrid.replaceChildren(...pickLatestArticles(listArticleRecords()).map((article) => {
+// 沿既有 producer 注入查詢函式，瀏覽器不再載入全站 registry。
+export function projectArticleHubCards(articles, { getArticlePath, getProductThemeRecord }) {
+  return pickLatestArticles(articles).map((article, position) => {
     const productTheme = getProductThemeRecord(article.product);
-    const card = document.createElement("a");
-    card.className = "home-article-card";
-    card.href = getArticlePath(article);
-    card.dataset.productTheme = article.product;
-    card.dataset.themeGlyph = productTheme.glyph;
-
-    const meta = document.createElement("div");
-    meta.className = "home-article-meta";
-
-    const serial = document.createElement("span");
-    serial.className = "home-article-serial";
-    serial.textContent = article.serial;
-
-    const product = document.createElement("span");
-    product.className = "home-article-product";
-    product.textContent = productTheme.label;
-
-    const keyword = document.createElement("span");
-    keyword.className = "home-article-keyword";
-    keyword.textContent = article.primaryKeyword;
-
-    const title = document.createElement("strong");
-    title.textContent = article.title;
-
-    const description = document.createElement("p");
-    description.textContent = SEARCH_SNIPPETS[article.slug] || article.description;
-
-    meta.append(serial, product, keyword);
-    card.append(meta, title, description);
-    return card;
-  }));
+    return {
+      position,
+      path: getArticlePath(article),
+      product: article.product,
+      themeGlyph: productTheme.glyph,
+      serial: article.serial,
+      productLabel: productTheme.label,
+      primaryKeyword: article.primaryKeyword,
+      title: article.title,
+      description: SEARCH_SNIPPETS[article.slug] || article.description,
+    };
+  });
 }
 
 export function pickLatestArticles(articles) {
