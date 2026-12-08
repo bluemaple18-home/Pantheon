@@ -1,1 +1,1 @@
-import "./article.js?v=agy-redraft-new-v1-7c9ccae76de0865076a6064a";
+import "./article.js?v=agy-i18n-0-3-1602";
