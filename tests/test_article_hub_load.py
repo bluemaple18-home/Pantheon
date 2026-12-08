@@ -86,7 +86,7 @@ def test_articles_static_graph_excludes_registry_and_bodies():
             continue
         seen.add(path)
         source = path.read_text()
-        for relative in re.findall(r'from\s+["\']([^"\']+)["\']', source):
+        for relative in re.findall(r'(?:\bfrom\s+|\bimport\s*)["\']([^"\']+)["\']', source):
             if relative.startswith("."):
                 pending.append(path.parent / relative.split("?")[0])
     forbidden = [str(p.relative_to(ROOT)) for p in seen
@@ -262,20 +262,26 @@ def test_publisher_capture_attributes_article_hub(generator, isolated_hub, monke
     assert journal.image_metadata()[relative]["attributed"] is True
 
 
-def test_hub_script_cache_buster_and_original_pipeline_bumps(tmp_path):
+@pytest.mark.parametrize("initial_bump", [None, "prior-release-one", "prior-release-two"])
+def test_hub_script_cache_buster_and_original_pipeline_bumps(tmp_path, initial_bump):
     from urllib.parse import parse_qs, urlsplit
     from scripts import agy_seo_copy_pipeline as pipeline
     source = (ROOT / "app/web/articles.html").read_text()
     pattern = r'(<script type="module" src=")(/static/articles\.js[^\"]+)(")'
     def query(markup):
         return parse_qs(urlsplit(html.unescape(re.search(pattern, markup).group(2))).query)
-    assert query(source).get("hub") == ["ssr-20261208-1"]
     web = tmp_path / "app/web"
     (web / "static").mkdir(parents=True)
     target = web / "articles.html"
     target.write_text(source)
     entry = web / "static/articles.js"
     entry.write_bytes((ROOT / "app/web/static/articles.js").read_bytes())
+    if initial_bump:
+        pipeline._bump_article_cache_queries(tmp_path, initial_bump)
+        source = target.read_text()
+    # 首次局部破快取與原 pipeline 後續換 v 都有效，拒絕舊入口原封未換版。
+    assert query(source).get("v")
+    assert query(source) != {"v": ["agy-i18n-0-3-1576"]}
     for token in ("hub-release-one", "hub-release-two"):
         changed = pipeline._bump_article_cache_queries(tmp_path, token)
         updated = target.read_text()
@@ -287,3 +293,12 @@ def test_hub_script_cache_buster_and_original_pipeline_bumps(tmp_path):
         assert Cards(updated).cards == Cards(source).cards
         assert len(Cards(updated).cards) == 12
         assert "article-registry.js" not in entry.read_text()
+
+
+def test_release_gate_carries_article_hub_checks(monkeypatch):
+    from scripts import agy_content_publisher as publisher
+    dispatched = []
+    monkeypatch.setattr(publisher, "_run_checked", lambda root, args, **kwargs: dispatched.append(args))
+    publisher._run_release_tests(ROOT)
+    assert len(dispatched) == 2
+    assert "tests/test_article_hub_load.py" in dispatched[-1]

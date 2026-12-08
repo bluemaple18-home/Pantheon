@@ -69,3 +69,16 @@ git diff --check
 原件已另保全至 `.work/article-load-reduction-20261208/retained-evidence/{baseline,worker,candidate}`，索引為同層 `sha256-index.json`；均 device 16777240，在 pytest basetemp 之外，不再只靠 Managed-Tmp。browser 原生截圖已留本 chat，未偽造本機圖片。完整 Node 計數以 all-node-process-counts.json 為準，早期 subprocess.run 子集合僅觀察到 2 個，已註明限制。曾以 system Python 執行觀察而缺 fastapi，改用原 .venv 後成功，環境失敗紀錄亦保留。
 
 未驗／正式套用邊界：未部署、未跑全庫、未量 FCP／LCP 或正式 GSC／排名。舊 frozen actor 對候選 runtime 的原生配對檢查確實拒絕，同候選配對通過（candidate/runtime-pairing-boundary.json）；後續上線必須沿原部署流程同步不可變 actor，禁止僅推來源或繞過 guard。正式回退、容量監控與全鏈路 receipt 尚未用本候選驗證；本輪本機通過不等於正式發文鏈恢復。
+
+
+## Owner 雙審與 Repair 1：2026-12-08
+
+Owner 明示 CC＋Gemini 同候選獨立審查，通過再上線，已校正寫文設定禁止變動。首輪兩方審 eebe62c86：Gemini GO 無 finding；CC GO 但有 2 個 P2 與 3 個非阻塞 P3，Mainline 不把 GO 文案當 P2 已結案。完整原件在 `.work/article-load-reduction-20261208/review/{cc,gemini}`。
+
+原上線控制器要求 SemVer 與 annotated tag；c4499a5ac 只將 pyproject.toml／package.json／CHANGELOG 對齊 0.3.1587，產品 bytes 完全等同 eebe62c86。Repair 1 僅改 publisher.TEST_COMMAND 追加新測試檔，以及測試本身：原快取初值與後續正常換 v 都可驗、舊未換版入口仍拒絕；新增原 _run_release_tests 分派測試。PREFLIGHT 快速入口、所有寫文校正／模型／字數／禁詞／policy／配額／排程／guard 均未改。
+
+紅例為快取初始值已被原 pipeline 換版兩例，加發文分派漏件一例，共3 failed／1 passed；修正後局部新檔15＋原發布門檢3＝18 passed。非 Git 外接 fixture 經原入口連續兩輪換 v 後，整份局部檔仍通過；空卡負例會失敗。首次裸 import 負例發現 source scanner 只識別 from-import 而漏掉 bare import，原漏檢保留；同一 Repair 補正 regex 後，裸 import／具名 import 兩種負例皆確實失敗，正常15案例維持通過。不宣稱單次全綠。
+
+P3 保留、不擴修：現場 registry 路徑唯一，重複路徑屬異常資料未有現場案例；視覺模組目前可在 Node 求值，已接入 release gate 的同批次實跑測試可抓 DOM 耦合回歸，無須本輪新增模組；現有 snippets 無半角分號，排序另由原 balanced／tie-break 測試保護，oracle 字串解析改善列後續項。此三項並非聲稱已修。
+
+修正原件另保全於 `.work/article-load-reduction-20261208/repair1/retained-evidence`，索引 sha256-index.json；外接非 Git fixture 在 pointer.json 指定 Managed-Tmp，唯一原件在 basetemp 外。最終修正候選須交原 CC＋Gemini 同版獨立增量覆核，P2 未結案前不推送／啟用新版服務。

@@ -88,6 +88,7 @@ TEST_COMMAND = [
     "tests/test_agy_seo_copy_pipeline.py",
     "tests/test_agy_multilingual_pipeline.py",
     "tests/test_release_record.py",
+    "tests/test_article_hub_load.py",
     "-q",
 ]
 PREFLIGHT_TEST_COMMAND = [
