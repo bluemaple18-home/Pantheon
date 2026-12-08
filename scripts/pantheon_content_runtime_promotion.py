@@ -1865,7 +1865,7 @@ class _PublisherGuardCommands:
     """每個控制子程序均獨立 process group；注入 runner 僅供離線 unit。"""
     def __init__(self, request, receipt=None, runner=None):
         self.request, self.receipt, self.runner = request, receipt, runner
-        self.deadline = time.monotonic() + 300
+        self.deadline = time.monotonic() + 1500
 
     def __call__(self, argv):
         argv = list(map(str, argv))
@@ -2411,8 +2411,8 @@ def _pg_spec(request: PublisherGuardRequest, commands, *, receipt=None, restorin
                 "capacity stop handoff requires controlled quiesce")
     if request.controlled_quiesce:
         _pg_require(request.push_source is True and request.release_tag is not None
-                    and request.remote_ref == "refs/heads/main" and request.lock_budget_seconds <= 240,
-                    "controlled quiesce requires explicit release push within 240s")
+                    and request.remote_ref == "refs/heads/main" and request.lock_budget_seconds <= 900,
+                    "controlled quiesce requires explicit release push within 900s")
     _pg_require(type(request.push_source) is bool, "push_source must be an explicit boolean")
     _pg_require(request.release_tag is None or (request.push_source is True
                 and isinstance(request.release_tag, str)
@@ -2427,7 +2427,7 @@ def _pg_spec(request: PublisherGuardRequest, commands, *, receipt=None, restorin
     _pg_require(bool(re.fullmatch(r"refs/heads/[A-Za-z0-9][A-Za-z0-9/._-]*", request.remote_ref))
                 and ".." not in request.remote_ref, "remote branch invalid")
     _pg_require(bool(request.expected_remote) and not request.expected_remote.startswith("-"), "remote invalid")
-    _pg_require(5 <= request.lock_budget_seconds <= 240
+    _pg_require(5 <= request.lock_budget_seconds <= 900
                 and 0 < request.command_timeout_seconds <= 120
                 and 0 < request.health_timeout_seconds <= 120, "time budget invalid")
     for path in (request.source_repo, request.launch_agents_dir):
@@ -4507,7 +4507,7 @@ def _pg_run_locked(request, *, expected_plan_digest, runner, recovering):
     receipt["attempts"].append(attempt)
     _pg_save(request, receipt)
     try:
-        with _pg_watchdog(300):
+        with _pg_watchdog(1500):
             # 靜態 authority 重驗；不以一次 plan 或舊 status 取代實測。
             published = _pg_handoff_published(receipt)
             # 已發布只讀回與撤 permit，逾期不能阻斷排空後的收尾。

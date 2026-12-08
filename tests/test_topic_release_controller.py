@@ -1014,7 +1014,7 @@ def test_verify_rejects_replaced_cached_preservation_receipt(data_case, monkeypa
         preservation.verify(request, receipt)
 
 
-@pytest.mark.parametrize('budget', [240, 241])
+@pytest.mark.parametrize('budget', [900, 901])
 def test_owner_recovery_window_uses_existing_controller_and_keeps_a_deadline(controller_case, budget):
     """沿原交易放寬復機窗口；上限外仍拒絕，不新增另一套入口。"""
     from dataclasses import replace
@@ -1025,10 +1025,10 @@ def test_owner_recovery_window_uses_existing_controller_and_keeps_a_deadline(con
     for path in request.staged_plists:
         payload = plistlib.loads(path.read_bytes())
         args = payload['ProgramArguments']
-        args[args.index('--timeout') + 1] = '400'
+        args[args.index('--timeout') + 1] = '1200'
         host.write_private(path, plistlib.dumps(payload))
-    if budget > 240:
-        with pytest.raises(promotion.PromotionError, match='240s'):
+    if budget > 900:
+        with pytest.raises(promotion.PromotionError, match='900s'):
             promotion.plan_publisher_guard(request, runner=host.runner)
         return
     plan = promotion.plan_publisher_guard(request, runner=host.runner)
