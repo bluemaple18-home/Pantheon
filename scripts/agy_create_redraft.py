@@ -271,6 +271,14 @@ def _next_brief(repo_root: Path, queue_root: Path, run_root: Path, campaign: dic
             continue
         if (run_root / run_id).exists():
             raise ValueError("重新創作固定目錄存在但缺 registry")
+        # 已登記題維持封定；選下一不同題，啟用時仍由原准入重驗競態。
+        if any(
+            other["run_id"] not in {run_id, item["previous_run_id"]}
+            and other.get("identity_envelope", {}).get("mode") == "create"
+            and article_id in other["identity_envelope"]["article_ids"]
+            for other in states.values()
+        ):
+            continue
         if article_id not in rows:
             continue
         _, previous_hash = _previous(queue_root, item)

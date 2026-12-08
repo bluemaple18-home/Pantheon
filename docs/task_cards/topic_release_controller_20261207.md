@@ -101,3 +101,12 @@ Owner要求先上線，長期容量整理延後。真原入口inventory先因Fin
 Owner明示容量與秒數先放寬、先發文。v1583 E已真正push及保全5346件、退役D648，但七wrapper因barrier-exec上限300而exit64，E保留RECOVERY_REQUIRED。舊858程式七角色准入成功，真實publisher仍因與origin/main runtime digest不一致而拒絕，非發文成功。
 
 有界修正只將原生wrapper參數上限300→1800，覆蓋900秒EX窗口所需1200等待；保留全部既存資料及原barrier/lease驗證，不加runner。真實CLI1200先RED(exit64)，後驗1/1200及超額1801；依原入口更新同版actor後驗Writer→Reviewer→publish→公開HTTP200正文→下一輪接單。不得改寫E或舊失敗為HEALTHY。
+
+
+## 2026-12-08 v1585：自然接單遇已登記題停整輪
+
+v1584正式apply退出0，真七ACK及barrier已發布，EX釋放／permit撤回；控制器POSTCHECK_PENDING不是業務完成。Git actor原生fetch main參照補齊，publisher能正常idle。實際coordinator在_next_brief→_admission→_validate_reserved_lineage報「重新創作同題已有其他登記run」。
+
+系統根因四項：最後公開新文ledger為8744ed666980e8e3f7d0fbc6454b3d0dec864ead/v1560（Dec6），前已接受858程式；紅例機制來自f55fa1d9560d6834aa9046a85a99a7cb20500e82新增campaign准入，遇非指定前任的其他已登記同題會正確拒絕，但_next_brief直接讓此拒絕中斷整輪，不能接後面的不同題。durable invariant是舊run/在途保全/同題reservation不得被第二次發文；權威是現有queue/runs與E原件，不能靠清marker或覆寫registry處理。RED為原seed_new_matrix_runs自然入口，failed/complete同題阻斷後面不同題兩例，實際相同ValueError。
+
+現場968ready中有2題已有其他登記，966題尚可選；第一題ASTRO-SCENARIO-MOON-RISING-DIFFERENCE，第三方owner-redraft-20261206-recovery-01已failed且帶runtime_preservation。唯一bounded修正：選題snapshot先略過已有其他登記的同題，仍保留登記／啟用時原_validate_reserved_lineage與競態重驗；不新建state、不解除同題准入、不改campaign或已登記run。後續以下一不同題的Writer→Reviewer→publish及自然下一輪驗。

@@ -192,7 +192,7 @@ def test_held_and_public_are_excluded(case, reason):
 
 
 @pytest.mark.parametrize("status", ["active", "failed", "complete"])
-def test_other_registered_same_topic_blocks(case, status):
+def test_other_registered_same_topic_is_not_selected(case, status):
     other = case["runs"] / "other-same-topic"
     brief = read(case["old"] / "brief.json")
     brief["run_id"] = other.name
@@ -200,8 +200,9 @@ def test_other_registered_same_topic_blocks(case, status):
     state = coordinator.register_run(other, case["queue"])
     state["status"] = status
     write(coordinator._state_path(other.name, case["queue"]), state)
-    with pytest.raises(ValueError, match="同題"):
-        seed(case)
+    before = hashes(case["queue"])
+    assert seed(case)["created"] == 0
+    assert hashes(case["queue"]) == before
     assert not list(case["runs"].glob("redraft*"))
 
 
@@ -486,3 +487,37 @@ def test_missing_identity_never_falls_through_exact_generic_seed(case):
     with pytest.raises(ValueError):
         seed(case, exact_run_id="not-authorized-redraft")
     assert not (case["runs"] / "not-authorized-redraft").exists()
+
+
+@pytest.mark.parametrize("status", ["failed", "complete"])
+def test_reserved_topic_does_not_block_next_campaign_topic(case, status):
+    """已登記題保持封定；原自然sweep須接下一個不同題。"""
+    other = case["runs"] / "other-same-topic"
+    brief = read(case["old"] / "brief.json")
+    brief["run_id"] = other.name
+    write(other / "brief.json", brief)
+    state = coordinator.register_run(other, case["queue"])
+    state["status"] = status
+    write(coordinator._state_path(other.name, case["queue"]), state)
+    next_old = case["runs"] / "next-previous"
+    brief["run_id"] = next_old.name
+    brief["articles"][0]["target"]["id"] = "ASTRO-NEXT"
+    write(next_old / "brief.json", brief)
+    next_state = coordinator.register_run(next_old, case["queue"])
+    next_state["status"] = "failed"
+    write(coordinator._state_path(next_old.name, case["queue"]), next_state)
+    matrix = case["repo"] / pipeline.MATRIX_PLAN
+    matrix.write_text(matrix.read_text() + "| 2 | ASTRO-NEXT | 下一個不同觀察題 | 下一題專屬標題 | 下一題具體情境 |\n")
+    case["campaign"]["ready"].append({"article_id": "ASTRO-NEXT", "previous_run_id": next_old.name})
+    write(case["config"], case["campaign"])
+    original = hashes(case["queue"])
+    original_other = hashes(other)
+    original_old = hashes(case["old"])
+    result = seed(case)
+    assert result["created"] == 1
+    fresh = case["runs"] / result["created_run_ids"][0]
+    assert read(fresh / "brief.json")["articles"][0]["target"]["id"] == "ASTRO-NEXT"
+    after = hashes(case["queue"])
+    assert all(after[name] == digest for name, digest in original.items())
+    assert hashes(other) == original_other
+    assert hashes(case["old"]) == original_old
