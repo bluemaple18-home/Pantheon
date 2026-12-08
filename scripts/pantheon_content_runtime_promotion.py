@@ -1844,19 +1844,21 @@ def _pg_save(request: PublisherGuardRequest, receipt: dict[str, Any]) -> None:
         _pg_activation()._write_private_json(_pg_receipt_path(request), receipt, checkpoint=checkpoint)
 
 
-def _pg_event(request, receipt, action, **details):
+def _pg_event(request, receipt, action, *, _defer_write=False, **details):
     event = {"action": action, "intent_at": _utc_now(), "outcome": "INTENT", **details}
     if getattr(request, 'retired_checkpoint', None) is not None and action == 'retired-remove':
         receipt['remove_event'] = event
     else:
         receipt.setdefault("events", []).append(event)
-    _pg_save(request, receipt)
+    if not _defer_write:
+        _pg_save(request, receipt)
     return event
 
 
-def _pg_finish(request, receipt, event, **details):
+def _pg_finish(request, receipt, event, *, _defer_write=False, **details):
     event.update(outcome="READBACK", finished_at=_utc_now(), **details)
-    _pg_save(request, receipt)
+    if not _defer_write:
+        _pg_save(request, receipt)
 
 
 class _PublisherGuardCommands:

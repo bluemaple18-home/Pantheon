@@ -48,16 +48,34 @@ def _publication_clear(state):
             'PUBLICATION_RECOVERY_REQUIRED: unresolved publication; preserve original owner inputs')
 
 
-def _reserved_registry(path, row):
+def _reserved_registry(path, row, receipt_views=None):
     """只承認原 receipt 已讀回的 failed 身分，不建立另一份身分表。"""
     c = _controller()
     marker = row.get('runtime_preservation')
     require(isinstance(marker, dict) and set(marker) == {'receipt', 'original_registry', 'original_registry_sha256'},
             'preserved registry authority UNKNOWN')
-    prior = c._pg_activation().load_action_receipt(Path(marker['receipt']))
-    require(c._json_digest(prior['plan']) == prior.get('plan_digest'), 'preserved registry plan drift')
-    entries = prior['plan']['inflight_preservation']['entries']
-    matches = [entry for entry in entries if entry['source'] == str(path) and 'reservation' in entry]
+    # 只限這次 inventory 共用已驗原件；退出前仍核完整 file identity。
+    views = receipt_views if receipt_views is not None else {}
+    receipt_path = Path(marker['receipt'])
+    if receipt_path not in views:
+        activation = c._pg_activation()
+        identity = activation.capture_file_identity(receipt_path)
+        prior = activation.load_action_receipt(receipt_path)
+        require(activation.file_identity_matches(identity), 'preserved registry receipt changed during read')
+        require(c._json_digest(prior['plan']) == prior.get('plan_digest'), 'preserved registry plan drift')
+        entries = prior['plan']['inflight_preservation']['entries']
+        sources, destinations, events = {}, {}, {}
+        for entry in entries:
+            if 'reservation' in entry:
+                sources.setdefault(entry['source'], []).append(entry)
+            destinations.setdefault((entry['destination'], entry['owner']), []).append(entry)
+        for event in prior['events']:
+            if event['action'] == 'preserve-inflight':
+                events.setdefault(event.get('source'), []).append(event)
+        views[receipt_path] = {'identity': identity, 'sources': sources,
+                               'destinations': destinations, 'events': events}
+    view = views[receipt_path]
+    matches = view['sources'].get(str(path), [])
     require(len(matches) == 1, 'preserved registry owner UNKNOWN')
     entry = matches[0]
     require(row == entry['reservation'] and row.get('status') == 'failed'
@@ -65,15 +83,16 @@ def _reserved_registry(path, row):
             and marker['original_registry_sha256'] == entry['identity']['sha256']
             and Path(marker['receipt']) == Path(entry['destination']).parent.parent / 'publisher-guard-receipt.json',
             'preserved registry identity drift')
-    events = [event for event in prior['events'] if event['action'] == 'preserve-inflight'
-              and event.get('source') == str(path)]
+    events = view['events'].get(str(path), [])
     require(len(events) == 1 and events[0].get('outcome') == 'READBACK'
             and events[0].get('registry_reserved') is True
             and stamp(path) == events[0].get('reservation_identity')
             and stamp(Path(entry['destination'])) == entry['identity'], 'preserved registry readback drift')
-    artifacts = [item for item in entries if item['destination'] == row.get('run_dir') and item['owner'] == row['run_id']]
+    artifacts = view['destinations'].get((row.get('run_dir'), row['run_id']), [])
     require(len(artifacts) == 1 and stamp(Path(row['run_dir'])) == artifacts[0]['identity'],
             'preserved run artifact drift')
+    if receipt_views is None:
+        require(c._pg_activation().file_identity_matches(view['identity']), 'preserved registry receipt drift')
     return row['identity_envelope']
 
 def inventory(request, manifest):
@@ -89,6 +108,7 @@ def inventory(request, manifest):
     ledger = _json(ledger_path) if os.path.lexists(ledger_path) else {'schema_version': 1}
     require(ledger.get('schema_version') == 1, 'publisher ledger schema UNKNOWN')
     namespaces, selected, owners, retained, ledger_evidence = {}, {}, [], [], {}
+    receipt_views = {}
 
     def add(path, owner):
         path = Path(path)
@@ -125,7 +145,7 @@ def inventory(request, manifest):
             require(path.name == namespace + '.json', 'run registry filename identity mismatch')
             if row.get('runtime_preservation') is not None:
                 require(namespace not in namespaces, 'reserved run unexpectedly published')
-                identity = _reserved_registry(path, row)
+                identity = _reserved_registry(path, row, receipt_views)
                 owners.append({'run_id': run_id, 'status': 'failed', 'published': False,
                                'namespace': namespace, 'lane': identity['lane'],
                                'identity_source': 'same_receipt_preservation', 'identity': identity})
@@ -217,7 +237,8 @@ def inventory(request, manifest):
                                 payload.get('request_sha256') == item['request_sha256'], 'response identity mismatch')
                         add(response, run_id)
     paths = sorted(selected)
-    require(not any(Path(a) in Path(b).parents for i, a in enumerate(paths) for b in paths[i + 1:]),
+    source_paths = set(paths)
+    require(not any(str(parent) in source_paths for path in paths for parent in Path(path).parents),
             'preservation overlapping artifacts')
     for index, path in enumerate(paths):
         selected[path]['destination'] = str(request.transaction_root / 'preserved-inflight' / f'{index:06d}')
@@ -242,6 +263,8 @@ def inventory(request, manifest):
                                'original_registry': entry['destination'],
                                'original_registry_sha256': entry['identity']['sha256']})
         entry['reservation'] = reservation
+    for view in receipt_views.values():
+        require(c._pg_activation().file_identity_matches(view['identity']), 'preserved registry receipt drift')
     return {'scope': 'all-registered-runs-and-owned-executable-requests' , 'runs': owners,
             'retained': retained, 'entries': list(selected.values()), 'ledger': stamp(ledger_path) if ledger_path.exists() else None,
             'ledger_path': str(ledger_path), 'queue_root': str(queue)}
@@ -280,7 +303,7 @@ def _exchange(source, destination):
     require(result == 0, f'atomic registry exchange refused: errno={ctypes.get_errno()}')
 
 
-def _reserve_registry(request, receipt, entry, event):
+def _reserve_registry(request, receipt, entry, event, *, defer_readback=False):
     """可重入的 original↔failed 交換；未知組合保留兩端並拒絕。"""
     c = _controller()
     source, destination = Path(entry['source']), Path(entry['destination'])
@@ -313,11 +336,61 @@ def _reserve_registry(request, receipt, entry, event):
     require(stamp(source) == event['reservation_identity'] and _json(source) == entry['reservation']
             and stamp(destination) == entry['identity'], 'registry exchange readback mismatch')
     if event.get('outcome') != 'READBACK':
-        c._pg_finish(request, receipt, event, identity=entry['identity'], registry_reserved=True)
+        c._pg_finish(request, receipt, event, identity=entry['identity'], registry_reserved=True,
+                     _defer_write=defer_readback)
 
 def _ledger_unchanged(plan):
     path = Path(plan['ledger_path'])
     require((stamp(path) if os.path.lexists(path) else None) == plan['ledger'], 'published ledger drift before admission')
+
+
+def _prepare_preservation_batch(request, receipt, entries):
+    """先耐久全部 INTENT 與交換身分，才允許任一原件移動。"""
+    c = _controller()
+    by_source = {}
+    for event in receipt['events']:
+        if event['action'] == 'preserve-inflight':
+            source = event.get('source')
+            require(source not in by_source, 'duplicate preservation INTENT')
+            by_source[source] = event
+    added = False
+    for entry in entries:
+        if entry['source'] not in by_source:
+            require(os.path.lexists(entry['source']) and not os.path.lexists(entry['destination']),
+                    'unowned preservation destination or missing source')
+            by_source[entry['source']] = c._pg_event(
+                request, receipt, 'preserve-inflight', _defer_write=True, **entry)
+            added = True
+    if added:
+        c._pg_save(request, receipt)
+    changed = False
+    for entry in entries:
+        if 'reservation' not in entry:
+            continue
+        event = by_source[entry['source']]
+        source, destination = Path(entry['source']), Path(entry['destination'])
+        require(os.path.lexists(source), 'reserved registry missing; run identity must remain allocated')
+        actual = stamp(source)
+        target = stamp(destination) if os.path.lexists(destination) else None
+        if actual == entry['identity']:
+            require(event.get('outcome') == 'INTENT', 'reserved registry source regressed')
+            if target is None:
+                require('reservation_identity' not in event, 'reserved after-image disappeared')
+                c._pg_activation()._write_private_json(destination, entry['reservation'])
+                target = stamp(destination)
+            require(target['kind'] == 'file' and _json(destination) == entry['reservation'],
+                    'registry exchange after-image UNKNOWN')
+            if 'reservation_identity' in event:
+                require(event['reservation_identity'] == target, 'registry after-image identity drift')
+            else:
+                event['reservation_identity'] = target
+                changed = True
+        else:
+            require(event.get('reservation_identity') == actual and target == entry['identity'],
+                    'registry exchange state UNKNOWN; preserve originals')
+    if changed:
+        c._pg_save(request, receipt)
+    return by_source
 
 
 def preserve(request, receipt, manifest):
@@ -335,13 +408,12 @@ def preserve(request, receipt, manifest):
         c._pg_activation()._fsync_directory(parent.parent)
     require(parent.resolve(strict=True) == parent and parent.is_dir() and parent.stat().st_uid == os.getuid()
             and stat.S_IMODE(parent.stat().st_mode) == 0o700, 'preservation destination UNKNOWN')
+    events = _prepare_preservation_batch(request, receipt, plan['entries'])
     for entry in plan['entries']:
         source, destination = Path(entry['source']), Path(entry['destination'])
-        events = [e for e in receipt['events'] if e['action'] == 'preserve-inflight' and e.get('source') == str(source)]
-        require(len(events) <= 1, 'duplicate preservation INTENT')
-        event = events[0] if events else None
+        event = events[entry['source']]
         if 'reservation' in entry:
-            _reserve_registry(request, receipt, entry, event)
+            _reserve_registry(request, receipt, entry, event, defer_readback=True)
             continue
         src, dst = os.path.lexists(source), os.path.lexists(destination)
         require(src != dst, 'preservation both present or both missing; preserve originals')
@@ -357,7 +429,9 @@ def preserve(request, receipt, manifest):
         c._pg_activation()._fsync_directory(destination.parent)
         require(not os.path.lexists(source) and stamp(destination) == entry['identity'], 'preservation readback mismatch')
         if event.get('outcome') != 'READBACK':
-            c._pg_finish(request, receipt, event, identity=entry['identity'])
+            c._pg_finish(request, receipt, event, identity=entry['identity'], _defer_write=True)
+    # marker 驗讀必須看到磁碟上的 READBACK，不以記憶體結果冒充提交。
+    c._pg_save(request, receipt)
     # 重建剩餘 inventory，不能讓新 request／重新出現的 run 混進准入。
     remaining = inventory(request, manifest)
     require(remaining['entries'] == [], 'late executable work appeared before admission')
@@ -371,10 +445,14 @@ def verify(request, receipt):
     """已准入只驗封存位元；不搬走下一輪新工作或晚回件。"""
     verify_closed_history(request, receipt)
     _publication_clear(Path(receipt['plan']['inflight_preservation']['ledger_path']).parent)
+    receipt_views = {}
     for entry in receipt['plan']['inflight_preservation']['entries']:
         if 'reservation' in entry:
-            _reserved_registry(Path(entry['source']), _json(Path(entry['source'])))
+            _reserved_registry(Path(entry['source']), _json(Path(entry['source'])), receipt_views)
         require(stamp(Path(entry['destination'])) == entry['identity'], 'retained inflight artifact drift')
+    for view in receipt_views.values():
+        require(_controller()._pg_activation().file_identity_matches(view['identity']),
+                'preserved registry receipt drift')
 
 
 def _history_bytes(path, expected=None):

@@ -868,3 +868,147 @@ def test_preplan_closed_history_remains_bound_during_cancel(controller_case, mon
             cancel()
         assert restores() == before and held.read_bytes() == original
         assert all(not host.runner.loaded[label] for label in runtime.SERVICE_LABELS)
+
+
+def test_preservation_receipt_write_amplification_is_bounded(data_case, monkeypatch):
+    """真完整收據寫入須依耐久階段收斂，不能每件複寫整個清單。"""
+    root, request, manifest = data_case
+    for index in range(16):
+        add_run(root, f'bounded-{index:03d}')
+    receipt = sealed(request, manifest)
+    target = promotion._pg_receipt_path(request)
+    original = promotion._pg_activation()._write_private_json
+    writes = []
+    def counted(path, payload, **kwargs):
+        result = original(path, payload, **kwargs)
+        if path == target:
+            writes.append(path.stat().st_size)
+        return result
+    monkeypatch.setattr(promotion._pg_activation(), '_write_private_json', counted)
+    with runtime.runtime_shutdown_lease(root / 'state'):
+        preservation.preserve(request, receipt, manifest)
+    assert receipt['inflight_preserved'] is True
+    assert len(writes) <= 8, (len(writes), sum(writes))
+    loaded = promotion._pg_activation().load_action_receipt(target)
+    assert all(e['outcome'] == 'READBACK' for e in loaded['events'])
+    assert preservation.inventory(request, manifest)['entries'] == []
+
+
+@pytest.mark.parametrize('phase', ['intents', 'images', 'identity', 'rename', 'exchange', 'readback'])
+def test_preservation_batch_disk_reentry_keeps_originals(data_case, monkeypatch, phase):
+    """每個耐久邊界中斷後，只由磁碟收據與兩端原件恢復。"""
+    root, request, manifest = data_case
+    for index in range(2):
+        add_run(root, f'crash-{index}')
+    receipt = sealed(request, manifest)
+    originals = {entry['destination']: Path(entry['source']).read_bytes()
+                 for entry in receipt['plan']['inflight_preservation']['entries']
+                 if entry['identity']['kind'] == 'file'}
+    save, write_json = promotion._pg_save, promotion._pg_activation()._write_private_json
+    rename, exchange = preservation._rename_exclusive, preservation._exchange
+    fired = []
+    def stop():
+        if not fired:
+            fired.append(True)
+            raise promotion.PromotionError('batch interruption')
+    def saving(req, current):
+        save(req, current)
+        events = [e for e in current['events'] if e['action'] == 'preserve-inflight']
+        if not events:
+            return
+        if phase == 'intents' and all(e['outcome'] == 'INTENT' for e in events):
+            stop()
+        if phase == 'identity' and all('reservation_identity' in e for e in events if 'reservation' in e):
+            stop()
+        if phase == 'readback' and all(e['outcome'] == 'READBACK' for e in events):
+            stop()
+    def writing(path, payload, **kwargs):
+        write_json(path, payload, **kwargs)
+        if phase == 'images' and path.parent.name == 'preserved-inflight':
+            stop()
+    def renaming(source, destination):
+        rename(source, destination)
+        if phase == 'rename':
+            stop()
+    def exchanging(source, destination):
+        exchange(source, destination)
+        if phase == 'exchange':
+            stop()
+    monkeypatch.setattr(promotion, '_pg_save', saving)
+    monkeypatch.setattr(promotion._pg_activation(), '_write_private_json', writing)
+    monkeypatch.setattr(preservation, '_rename_exclusive', renaming)
+    monkeypatch.setattr(preservation, '_exchange', exchanging)
+    with runtime.runtime_shutdown_lease(root / 'state'):
+        with pytest.raises(promotion.PromotionError, match='batch interruption'):
+            preservation.preserve(request, receipt, manifest)
+    assert fired
+    monkeypatch.setattr(promotion, '_pg_save', save)
+    monkeypatch.setattr(promotion._pg_activation(), '_write_private_json', write_json)
+    monkeypatch.setattr(preservation, '_rename_exclusive', rename)
+    monkeypatch.setattr(preservation, '_exchange', exchange)
+    reloaded = promotion._pg_activation().load_action_receipt(promotion._pg_receipt_path(request))
+    with runtime.runtime_shutdown_lease(root / 'state'):
+        preservation.preserve(request, reloaded, manifest)
+    assert reloaded['inflight_preserved'] is True
+    assert len({e['source'] for e in reloaded['events']}) == len(reloaded['events'])
+    for destination, original in originals.items():
+        assert Path(destination).read_bytes() == original
+    preservation.verify(request, reloaded)
+    assert preservation.inventory(request, manifest)['entries'] == []
+
+
+def test_preservation_batch_rejects_unowned_matching_after_image(data_case):
+    root, request, manifest = data_case
+    add_run(root, 'foreign-after-image')
+    receipt = sealed(request, manifest)
+    entry = next(e for e in receipt['plan']['inflight_preservation']['entries'] if 'reservation' in e)
+    destination = Path(entry['destination'])
+    destination.parent.mkdir(mode=0o700)
+    promotion._pg_activation()._write_private_json(destination, entry['reservation'])
+    original = Path(entry['source']).read_bytes()
+    with runtime.runtime_shutdown_lease(root / 'state'):
+        with pytest.raises(promotion.PromotionError, match='unowned'):
+            preservation.preserve(request, receipt, manifest)
+    assert Path(entry['source']).read_bytes() == original
+    assert receipt['events'] == []
+
+
+def test_inventory_rejects_replaced_cached_preservation_receipt(data_case, monkeypatch):
+    root, request, manifest = data_case
+    for index in range(2):
+        add_run(root, f'read-{index}')
+    receipt = sealed(request, manifest)
+    with runtime.runtime_shutdown_lease(root / 'state'):
+        preservation.preserve(request, receipt, manifest)
+    original = preservation._reserved_registry
+    changed = []
+    def replacing(path, row, views=None):
+        result = original(path, row, views)
+        if not changed:
+            changed.append(True)
+            target = promotion._pg_receipt_path(request)
+            promotion._pg_activation()._write_private_json(target, receipt)
+        return result
+    monkeypatch.setattr(preservation, '_reserved_registry', replacing)
+    with pytest.raises(promotion.PromotionError, match='receipt drift'):
+        preservation.inventory(request, manifest)
+
+
+def test_verify_rejects_replaced_cached_preservation_receipt(data_case, monkeypatch):
+    root, request, manifest = data_case
+    for index in range(2):
+        add_run(root, f'verify-{index}')
+    receipt = sealed(request, manifest)
+    with runtime.runtime_shutdown_lease(root / 'state'):
+        preservation.preserve(request, receipt, manifest)
+    original = preservation._reserved_registry
+    changed = []
+    def replacing(path, row, views=None):
+        result = original(path, row, views)
+        if not changed:
+            changed.append(True)
+            promotion._pg_activation()._write_private_json(promotion._pg_receipt_path(request), receipt)
+        return result
+    monkeypatch.setattr(preservation, '_reserved_registry', replacing)
+    with pytest.raises(promotion.PromotionError, match='receipt drift'):
+        preservation.verify(request, receipt)

@@ -69,3 +69,12 @@ CC指向的執行中helper綁定以原Git HEAD blob核對補齊，負測先RED�
 ## v0.3.1580 原 readiness fixture 接縫
 
 正式探針以 e05 候選在 create/run/select 通過、publish 因 article-meta fixture 缺 createArticleContentBatch 而拒絕，原失敗原件保留。僅補該公開 factory export，42 項直接相關測試通過；不降低正式 corpus 契約、不跳過 publish、不製造 readiness PASS。新候選需兩方原 Reviewer 按差異重綁；不重跑未失效原回歸。正式容量、停機lease、readiness、回退與同 boot 窗口仍須現場驗明。
+
+
+## v0.3.1581 正式規模交接與先單篇驗收
+
+Owner要求先上線，長期容量整理延後。真原入口inventory先因Finder .DS_Store拒絕，已同卷保留原inode/bytes到具名operator證據根；沒有刪在途或隔離marker。正式4009 run/5346 selected項的inventory內容不變，等價前綴檢查讀取172秒降22秒。16-run完整receipt複寫81次先RED，改以原receipt耐久階段提交。全部INTENT與after-image identity分別耐久後才允許rename/exchange，全部READBACK耐久後才驗remaining；未知兩端仍拒絕。共用event helper預設仍立即persist。單次inventory/verify receipt view均前後核完整file identity，無持久cache/新registry/runner。
+
+66項主契約含六個中斷點磁碟reload、外來after-image與receipt替換負例通過，169項受影響測試／104子測試通過。2673個真selected run/artifact的5346項隔離副本：首輪preserve在240秒內提交，後續verify逐筆重讀同收據另中止保留；補同源verify view後，同場reentry+verify+inventory共79秒PASS，不能宣稱單次全綠。原正式資料除Finder metadata保全外未動，正式換版／模型寫審／HTTP正文仍未完成。
+
+同版actor須獨立self-contained Git（native canary worktree僅預備，不符合正式controller），沿原固定runtime sparse pattern與原七plist stage。新候選需原CC＋Gemini僅差異重綁；原未變runtime的隔離上下版／不重發證據沿用，限時一篇＋自然下一輪在原容量／EX／recover及回退條件內執行，長期整理不先擴範圍。

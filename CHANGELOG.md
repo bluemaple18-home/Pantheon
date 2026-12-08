@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1581] - 2026-12-08
+
+- Release tag：`v0.3.1581`
+- 公開文章總數：1129（保留已接受內容，不新增文章）
+- 發布範圍：原保全收據按既有耐久階段提交全部INTENT、交換身分與READBACK；inventory/verify只在單次呼叫內共用前後可核的receipt view，避免正式規模逐件複寫／重讀，原namespace與唯一原件契約不變。
+- 驗證：完整收據寫入放大先RED；66項主契約與169項相關測試、104子測試通過。正式清單內容相同，讀取172秒降22秒；5346項隔離保全已提交，首次後續verify重讀中止保留，再同場重入＋回讀79秒通過，非單次整包全綠。
+- 證據：`docs/task_cards/topic_release_controller_20261207.md`；`.work/topic-postboot-recovery-20261208/finalization-20261208/limited-live-20261208`。候選待原雙方增量覆核、限時正式窗口、公開正文與下一輪實測，尚未正式復機。
+
 ## [0.3.1580] - 2026-12-08
 
 - Release tag：`v0.3.1580`
