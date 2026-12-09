@@ -1,1 +1,1 @@
-export { articleHydrationV1 } from "./article.js?v=agy-redraft-new-v1-6bbed826f7a49aa1cd8677cd";
+export { articleHydrationV1 } from "./article.js?v=agy-i18n-0-3-1678";
