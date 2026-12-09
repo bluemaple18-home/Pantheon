@@ -128,3 +128,50 @@ def test_locale_pages_rewrites_and_sitemap_survive_native_regeneration(tmp_path,
 def test_unpublished_locale_route_is_not_faked_as_an_article(locale):
     response = TestClient(app).get(f"/{locale}/articles/astrology/not-a-published-article")
     assert response.status_code == 404
+
+
+def test_localized_raw_html_uses_only_known_publication_dates():
+    originals = {record["id"]: record for record in prerenderer.registry_articles()}
+    missing = 0
+    for article in prerenderer.PRERENDER_LOCALE_ARTICLES:
+        source = originals[article["sourceArticleId"]]
+        markup = (Path("app/web") / article["target"]).read_text(encoding="utf-8")
+        structured = json.loads(re.search(r'id="article-jsonld">(.*?)</script>', markup, re.S).group(1))
+        for source_key, structured_key, meta_key in (
+            ("published", "datePublished", "article:published_time"),
+            ("updated", "dateModified", "article:modified_time"),
+        ):
+            if source[source_key]:
+                assert structured[structured_key] == source[source_key]
+            else:
+                missing += 1
+                assert structured_key not in structured, article["route"]
+                assert f'property="{meta_key}"' not in markup, article["route"]
+    assert missing, "本案例必須包含真正缺少原始日期的已發布翻譯"
+
+
+def test_localized_sitemap_uses_only_known_updated_dates():
+    import xml.etree.ElementTree as ET
+
+    originals = {record["id"]: record for record in prerenderer.registry_articles()}
+    namespace = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
+    urls = {element.findtext("s:loc", namespaces=namespace): element
+            for element in ET.parse("app/web/sitemap.xml").getroot()}
+    for article in prerenderer.PRERENDER_LOCALE_ARTICLES:
+        actual = urls[article["canonical"]].findtext("s:lastmod", namespaces=namespace)
+        expected = originals[article["sourceArticleId"]]["updated"] or None
+        assert actual == expected, article["route"]
+
+
+def test_chinese_article_has_reciprocal_published_language_links():
+    sources = {}
+    for article in prerenderer.PRERENDER_LOCALE_ARTICLES:
+        sources.setdefault(article["sourcePath"], article["languageLinks"])
+    assert sources
+    for source_path, links in sources.items():
+        target = Path("app/web") / prerenderer.target_for_route(source_path)
+        parsed = ArticleMarkup(target.read_text(encoding="utf-8"))
+        expected = {link["hreflang"]: "https://www.mysticpantheon.com" + link["href"]
+                    for link in links}
+        expected["x-default"] = "https://www.mysticpantheon.com" + source_path
+        assert parsed.alternates == expected, source_path

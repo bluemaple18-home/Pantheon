@@ -86,6 +86,8 @@ const records = articles.map((article) => {
     contentType: 'Article',
     published: article.published || '',
     updated: article.updated || '',
+    ...(content.languageLinks?.length > 1
+      ? {languageLinks: content.languageLinks, sourcePath: path} : {}),
   };
 });
 console.log(JSON.stringify(records));
@@ -237,6 +239,8 @@ def build_prerender_articles() -> list[dict[str, Any]]:
             {
                 **({"hubCard": record["hubCard"]} if "hubCard" in record else {}),
                 "route": route,
+                **({"languageLinks": record["languageLinks"], "sourcePath": route}
+                   if record.get("languageLinks") else {}),
                 "legacy_routes": [legacy for legacy in record["legacyPaths"] if legacy != route],
                 "target": target_for_route(route),
                 "title": record["title"],
@@ -289,6 +293,7 @@ const records = listArticleLocaleRecords().map(record => {
   }
   seen.add(path);
   return {...content, id: `${article.id}:${record.locale}`, sourceArticleId: article.id,
+    published: article.published || '', updated: article.updated || '',
     path, productHub: article.product, articleCategory: sourcePath.split('/')[2]};
 });
 console.log(JSON.stringify(records));
