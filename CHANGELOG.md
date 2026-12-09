@@ -2,13 +2,21 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1636] - 2026-12-09
+
+- Release tag：`v0.3.1636`
+- 公開文章總數：1170（完整保留自動發布至v0.3.1635的內容）
+- 發布範圍：翻譯讀者使用原Publisher已支援的版本化入口，中文SSR仍保持固定輕量入口與文章降載；不改寫文校正、runtime或排程。
+- 驗證：程式候選`d3842cfac8114121bbc76a8da60f06722a64f857`經CC＋Gemini同版GO；Mainline整合只變原producer token、文章fixture與版本文字，核main bytes／其餘測試AST等價、最新內容保全並重跑51項。整合SHA與受審SHA分別記錄。
+- 證據：`.work/translation-route-20261209/`；公開暖cache三語正文及後續自動發布另以實際回件驗收，不以本記錄冒稱完成。
+
 ## [0.3.1635] - 2026-12-09
 
 - Release tag：`v0.3.1635`
-- 公開文章總數：1168（完整保留自動發布至v0.3.1634的內容）
-- 發布範圍：套用翻譯讀者版本化入口與中文SSR相容修正，保留文章降載；寫文校正、C01 runtime與排程不變。
-- 驗證：程式固定審查候選`d3842cfac8114121bbc76a8da60f06722a64f857`；整合只同步原producer token、文章fixture與版本文字，須核程式bytes／測試AST等價及受影響實測。兩方回件、整合SHA與公開讀回分別記錄，不冒稱新整合SHA已被舊回件審過。
-- 證據：`.work/translation-route-20261209/`；舊bare入口行為與外部cache header覆寫限制保留。正式審查、推送及公開完成狀態以實際receipt為準。
+- 公開文章總數：1170
+- 發布範圍：自動發布 Gemini Reviewer APPROVE 且 deterministic gate 通過的新文章 2 個 run；run_id：redraft-new-v1-992aa0434fa66ebdc637901b, redraft-new-v1-68997f1fdba0d45c2e33d5e7。
+- 驗證：publisher clean-origin gate、Reviewer hash gate、deterministic quality gate、batch uniqueness gate、focused article pipeline tests 與 release record gate。
+- 證據：`/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/evidence/publish-0.3.1635`
 
 ## [0.3.1634] - 2026-12-09
 
