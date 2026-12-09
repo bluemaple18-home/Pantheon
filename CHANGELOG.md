@@ -2,13 +2,21 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1637] - 2026-12-09
+
+- Release tag：`v0.3.1637`
+- 公開文章總數：1170（完整保留正常發布至v0.3.1636內容）
+- 發布範圍：既審翻譯讀者版本化入口與中文SSR相容修正；保留文章降載，不改寫文校正、runtime與排程。
+- 驗證：程式候選`d3842cfac8114121bbc76a8da60f06722a64f857`經CC＋Gemini同版GO；Mainline整合僅原producer token、文章fixture及版本文字，逐bytes／AST核程式等價、最新資料保全並重跑51項。整合SHA與審查SHA分別記錄。
+- 證據：`.work/translation-route-20261209/`；公開暖cache正文及後續自動發布另依實際回件驗收。
+
 ## [0.3.1636] - 2026-12-09
 
 - Release tag：`v0.3.1636`
-- 公開文章總數：1170（完整保留自動發布至v0.3.1635的內容）
-- 發布範圍：翻譯讀者使用原Publisher已支援的版本化入口，中文SSR仍保持固定輕量入口與文章降載；不改寫文校正、runtime或排程。
-- 驗證：程式候選`d3842cfac8114121bbc76a8da60f06722a64f857`經CC＋Gemini同版GO；Mainline整合只變原producer token、文章fixture與版本文字，核main bytes／其餘測試AST等價、最新內容保全並重跑51項。整合SHA與受審SHA分別記錄。
-- 證據：`.work/translation-route-20261209/`；公開暖cache三語正文及後續自動發布另以實際回件驗收，不以本記錄冒稱完成。
+- 公開文章總數：1170（新增多語版本，不新增繁中 registry 條目）
+- 發布範圍：發布通過母語品質、Reviewer 與 deterministic gate 的多語文章 1 個 run；語系：ko；run_id：auto-i18n-ko-9312f038992d6cf92c18。
+- 驗證：publisher clean-origin gate、來源漂移 gate、多語 deterministic gate、focused multilingual pipeline tests 與 release record gate。
+- 證據：`/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/evidence/translation-0.3.1636`
 
 ## [0.3.1635] - 2026-12-09
 
