@@ -335,11 +335,15 @@ def render_article_shell_from_meta(meta: dict[str, str]) -> HTMLResponse:
     markup = markup.replace('href="static/', 'href="/static/').replace('src="static/', 'src="/static/')
     payload = _article_hydration_payload(meta)
     if payload:
-        entry = '<script type="module" src="/static/article-entry.js"></script>'
-        if markup.count(entry) != 1:
-            raise ValueError("article hydration requires one stable article entry")
+        # 通用讀者入口隨原 Publisher 換版；中文 SSR 仍使用固定輕量入口。
+        entries = re.findall(
+            r'<script type="module" src="/static/(?:article-entry\.js|article\.js\?v=[A-Za-z0-9._-]+)"></script>',
+            markup,
+        )
+        if len(entries) != 1:
+            raise ValueError("article hydration requires one supported article entry")
         markup = markup.replace(
-            entry, '<script type="module" src="/static/article-hydration-entry-v1.js"></script>', 1,
+            entries[0], '<script type="module" src="/static/article-hydration-entry-v1.js"></script>', 1,
         )
     page_title = html.escape(meta["page_title"], quote=False)
     description = meta["description"]

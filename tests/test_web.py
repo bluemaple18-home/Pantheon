@@ -1362,7 +1362,7 @@ def test_article_urls_serve_article_template() -> None:
         assert "ui-brand-mark" in response.text
         assert 'rel="icon" href="/static/pantheon-orb-alpha-poster.webp"' in response.text
         assert "/static/styles.css?v=article-mobile-overflow-20260718-1" in response.text
-        assert 'src="/static/article-entry.js"' in response.text
+        assert f'src="/static/article.js?v={ARTICLE_CACHE_TOKEN}"' in response.text
 
 
 def test_article_raw_html_has_path_specific_seo_shell() -> None:
@@ -2011,9 +2011,9 @@ def test_article_breadcrumb_uses_product_and_slug_from_url() -> None:
     assert "data-topic-visible-links" in article_html
     assert 'document.write(`<base href="${window.location.protocol === "file:" ? "./" : "/"}">`)' in article_html
     assert 'href="static/styles.css?v=article-mobile-overflow-20260718-1"' in article_html
-    assert 'src="static/article-entry.js"' in article_html
+    assert f'src="static/article.js?v={ARTICLE_CACHE_TOKEN}"' in article_html
     entry = Path("app/web/static/article-entry.js").read_text(encoding="utf-8")
-    assert entry == f'import "./article.js?v={ARTICLE_CACHE_TOKEN}";\n'
+    assert re.fullmatch(r'import "\./article\.js\?v=[^"\r\n]+";\n', entry)
     headers = Path("app/web/_headers").read_text(encoding="utf-8")
     assert "/static/article-entry.js\n  Cache-Control: no-cache, must-revalidate\n" in headers
     assert "data-article-navigation" in article_html
@@ -4188,7 +4188,7 @@ def test_article_fanout_raw_collection_locale_do_not_start_metadata_child(_fanou
     meta = {**_fanout_article(), **changes}
     assert ns["_article_hydration_payload"](meta) == ""
     markup = ns["render_article_shell_from_meta"](meta).body.decode()
-    assert 'src="/static/article-entry.js"' in markup
+    assert f'src="/static/article.js?v={ARTICLE_CACHE_TOKEN}"' in markup
     assert 'src="/static/article-hydration-entry-v1.js"' not in markup
     assert calls == []
 
@@ -4242,7 +4242,8 @@ def test_article_fanout_original_generator_single_article_seam(_fanout_renderer)
     assert len(calls) == 1
 
 
-def test_article_fanout_original_cache_bump_two_releases(tmp_path):
+@pytest.mark.parametrize("entry_mode", ["versioned", "legacy-stable"])
+def test_article_fanout_original_cache_bump_two_releases(tmp_path, entry_mode):
     for name in (
         "static/article.js", "static/article-entry.js", "static/article-meta.js",
         "static/article-content-loader.js", "static/article-hydration-entry-v1.js", "article.html",
@@ -4251,18 +4252,26 @@ def test_article_fanout_original_cache_bump_two_releases(tmp_path):
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(FANOUT_ROOT / "app/web" / name, destination)
     loader = (tmp_path / "app/web/static/article-content-loader.js").read_bytes()
-    shell = (tmp_path / "app/web/article.html").read_bytes()
-    assert b'src="static/article-entry.js"' in shell
+    shell_path = tmp_path / "app/web/article.html"
+    if entry_mode == "legacy-stable":
+        shell_path.write_text(re.sub(r'src="static/article\.js\?v=[^"\r\n]+"',
+                                    'src="static/article-entry.js"', shell_path.read_text()))
+    shell = shell_path.read_bytes()
+    stable_before = (tmp_path / "app/web/static/article-entry.js").read_text()
     for token in ("release-one", "release-two"):
         pipeline._bump_article_cache_queries(tmp_path, token)
         entry = (tmp_path / "app/web/static/article.js").read_text()
         meta = (tmp_path / "app/web/static/article-meta.js").read_text()
         stable_entry = (tmp_path / "app/web/static/article-entry.js").read_text()
         assert f'import("./article-meta.js?v={token}")' in entry
-        assert f'import "./article.js?v={token}";' in stable_entry
+        if entry_mode == "legacy-stable":
+            assert f'import "./article.js?v={token}";' in stable_entry
+            assert shell_path.read_bytes() == shell
+        else:
+            assert stable_entry == stable_before
+            assert f'src="static/article.js?v={token}"' in shell_path.read_text()
         hydration_entry = (tmp_path / "app/web/static/article-hydration-entry-v1.js").read_text()
         assert f'export {{ articleHydrationV1 }} from "./article.js?v={token}";' in hydration_entry
-        assert (tmp_path / "app/web/article.html").read_bytes() == shell
         assert f'article-registry.js?v={token}' in meta and f'article-locales.js?v={token}' in meta
         assert "article-content-loader.js?v=article-loader-20261205-4" in entry
         assert (tmp_path / "app/web/static/article-content-loader.js").read_bytes() == loader
@@ -4323,3 +4332,66 @@ console.log("PASS_LINK_REFUSED_OLD_LOADER");
     result = subprocess.run(["node", "--experimental-vm-modules", "--input-type=module", "-e", script],
                             cwd=FANOUT_ROOT, capture_output=True, text=True, check=True, timeout=10)
     assert "PASS_LINK_REFUSED_OLD_LOADER" in result.stdout
+
+
+@pytest.mark.parametrize("locale", ["en", "ja", "ko"])
+def test_translation_reader_warm_cache_tracks_two_publications(tmp_path, _fanout_renderer, locale):
+    """重用實際四小時資產快取時，新發翻譯仍必須取得當輪 registry。"""
+    ns, calls, _ = _fanout_renderer
+    for name in ("article.html", "static/article.js", "static/article-entry.js", "static/article-meta.js",
+                 "static/article-hydration-entry-v1.js"):
+        target = tmp_path / "app/web" / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(FANOUT_ROOT / "app/web" / name, target)
+    ns["WEB_DIR"] = tmp_path / "app/web"
+    cache = {}
+
+    def warm_asset(reference):
+        key = reference.removeprefix("./")
+        if not key.startswith("/static/"):
+            key = "/static/" + key
+        if key not in cache:
+            cache[key] = (ns["WEB_DIR"] / key.split("?", 1)[0].lstrip("/")).read_text()
+        return cache[key]
+
+    meta = {**_fanout_article(), "path": f"/{locale}{FANOUT_PATHS[0]}",
+            "canonical": f"{FANOUT_ORIGIN}/{locale}{FANOUT_PATHS[0]}"}
+    for token in ("translation-release-one", "translation-release-two"):
+        pipeline._bump_article_cache_queries(tmp_path, token)
+        markup = ns["render_article_shell_from_meta"](meta).body.decode()
+        references = re.findall(r'<script type="module" src="([^"]+)"></script>', markup)
+        assert len(references) == 1
+        reference = references[0]
+        javascript = warm_asset(reference)
+        if "article-entry.js" in reference:
+            child = re.search(r'import "([^"]+)"', javascript)
+            assert child
+            javascript = warm_asset(child.group(1))
+        assert f'article-meta.js?v={token}' in javascript, "暖快取仍使用舊版翻譯 registry 圖"
+        assert 'id="article-hydration"' not in markup
+    assert calls == []
+
+
+def test_translation_versioned_raw_entry_keeps_chinese_ssr_stable(tmp_path, _fanout_renderer):
+    """原 Publisher 已支援的換 v 入口，不得使中文 SSR 每輪改寫或重算正文。"""
+    ns, calls, _ = _fanout_renderer
+    for name in ("article.html", "static/article.js", "static/article-entry.js", "static/article-meta.js",
+                 "static/article-hydration-entry-v1.js"):
+        target = tmp_path / "app/web" / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(FANOUT_ROOT / "app/web" / name, target)
+    ns["WEB_DIR"] = tmp_path / "app/web"
+    policy = tmp_path / "app/core/article_publication_policy_v2.json"
+    policy.parent.mkdir(parents=True)
+    shutil.copyfile(FANOUT_ROOT / "app/core/article_publication_policy_v2.json", policy)
+    shell = ns["WEB_DIR"] / "article.html"
+    shell.write_text(shell.read_text().replace('src="static/article-entry.js"',
+                                             'src="static/article.js?v=translation-initial"'))
+    rendered = []
+    for token in ("translation-release-one", "translation-release-two"):
+        pipeline._bump_article_cache_queries(tmp_path, token)
+        rendered.append(ns["render_article_shell_from_meta"](_fanout_article()).body)
+        assert b'src="/static/article-hydration-entry-v1.js"' in rendered[-1]
+        assert token.encode() not in rendered[-1]
+    assert rendered[0] == rendered[1]
+    assert len(calls) == 1
