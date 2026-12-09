@@ -45,7 +45,7 @@ from scripts.prerender_article_shells import (
 from scripts.update_articles_hub_dates import render_articles_hub_dates
 
 
-ARTICLE_CACHE_TOKEN = "agy-redraft-new-v1-e32e4d55e6f898b82e44bec7"
+ARTICLE_CACHE_TOKEN = "agy-i18n-0-3-1650"
 
 INITIAL_FIRST_30_ARTICLE_PATHS = [
     "/articles/personality/personality-0001",
