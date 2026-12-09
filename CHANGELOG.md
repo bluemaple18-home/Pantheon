@@ -2,13 +2,21 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1635] - 2026-12-09
+
+- Release tag：`v0.3.1635`
+- 公開文章總數：1168（完整保留自動發布至v0.3.1634的內容）
+- 發布範圍：套用翻譯讀者版本化入口與中文SSR相容修正，保留文章降載；寫文校正、C01 runtime與排程不變。
+- 驗證：程式固定審查候選`d3842cfac8114121bbc76a8da60f06722a64f857`；整合只同步原producer token、文章fixture與版本文字，須核程式bytes／測試AST等價及受影響實測。兩方回件、整合SHA與公開讀回分別記錄，不冒稱新整合SHA已被舊回件審過。
+- 證據：`.work/translation-route-20261209/`；舊bare入口行為與外部cache header覆寫限制保留。正式審查、推送及公開完成狀態以實際receipt為準。
+
 ## [0.3.1634] - 2026-12-09
 
 - Release tag：`v0.3.1634`
-- 公開文章總數：1168（完整保留自動發布至v0.3.1633的內容）
-- 發布範圍：翻譯共用讀者改走原Publisher已支援的版本化入口，修復舊資產快取使新日文／韓文頁導回；中文SSR仍使用固定輕量入口，保留原文章降載。寫文校正、runtime與排程不變。
-- 驗證：受影響局部測試、原生兩輪換版與回退演練；正式發布另以同一最終SHA的CC＋Gemini回件、release record及原暖快取瀏覽器三語正文回讀為準。
-- 證據：`.work/translation-route-20261209/`；舊bare入口不再逐輪更新，既有已開啟頁須重新導覽取得新HTML；未宣稱修正外部cache header覆寫。
+- 公開文章總數：1168（新增多語版本，不新增繁中 registry 條目）
+- 發布範圍：發布通過母語品質、Reviewer 與 deterministic gate 的多語文章 1 個 run；語系：ja；run_id：auto-i18n-ja-00ed4abfb9a4bf80aee4。
+- 驗證：publisher clean-origin gate、來源漂移 gate、多語 deterministic gate、focused multilingual pipeline tests 與 release record gate。
+- 證據：`/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/evidence/translation-0.3.1634`
 
 ## [0.3.1633] - 2026-12-09
 
