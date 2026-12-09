@@ -2,6 +2,22 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1634] - 2026-12-09
+
+- Release tag：`v0.3.1634`
+- 公開文章總數：1168（完整保留自動發布至v0.3.1633的內容）
+- 發布範圍：翻譯共用讀者改走原Publisher已支援的版本化入口，修復舊資產快取使新日文／韓文頁導回；中文SSR仍使用固定輕量入口，保留原文章降載。寫文校正、runtime與排程不變。
+- 驗證：受影響局部測試、原生兩輪換版與回退演練；正式發布另以同一最終SHA的CC＋Gemini回件、release record及原暖快取瀏覽器三語正文回讀為準。
+- 證據：`.work/translation-route-20261209/`；舊bare入口不再逐輪更新，既有已開啟頁須重新導覽取得新HTML；未宣稱修正外部cache header覆寫。
+
+## [0.3.1633] - 2026-12-09
+
+- Release tag：`v0.3.1633`
+- 公開文章總數：1168
+- 發布範圍：自動發布 Gemini Reviewer APPROVE 且 deterministic gate 通過的新文章 2 個 run；run_id：redraft-new-v1-8d281dc6aa108ea08aa71373, redraft-new-v1-785b9645c62218786eb7e82d。
+- 驗證：publisher clean-origin gate、Reviewer hash gate、deterministic quality gate、batch uniqueness gate、focused article pipeline tests 與 release record gate。
+- 證據：`/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/evidence/publish-0.3.1633`
+
 ## [0.3.1632] - 2026-12-09
 
 - Release tag：`v0.3.1632`
