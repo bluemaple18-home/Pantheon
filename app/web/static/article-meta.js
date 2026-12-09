@@ -3235,7 +3235,7 @@ function createArticleBuildContext() {
 export function createArticleContentBatch() {
   const context = createArticleBuildContext();
   return (pathname, origin, defaults = {}) => {
-    const batchContext = context.byPath.has(pathname) ? context : null;
+    const batchContext = context.byPath.has(parseArticleLocalePath(pathname).pathname) ? context : null;
     return buildArticleContentFromView(resolveArticleView(pathname, origin, defaults, batchContext));
   };
 }
@@ -3272,7 +3272,7 @@ function resolveArticleView(pathname, origin, defaults = {}, context = null) {
     } };
   }
   const intent = route.intent ? getLifeIntentRecord(route.intent) : null;
-  const article = route.product && route.slug ? (context ? context.byPath.get(pathname) : getArticleRecord(route.product, route.slug)) : null;
+  const article = route.product && route.slug ? (context ? context.byPath.get(localeRoute.pathname) : getArticleRecord(route.product, route.slug)) : null;
   const section = article ? getArticleSectionRecord(article.section) : getArticleSectionRecord(route.product);
   if (route.slug && !article) {
     return { content: {

@@ -24,6 +24,10 @@ REDIRECTS_PATH = WEB_DIR / "_redirects"
 SITEMAP_PATH = WEB_DIR / "sitemap.xml"
 ARTICLE_PRERENDER_REWRITE = "/articles/* /seo/articles/:splat/ 200"
 TOPIC_PRERENDER_REWRITE = "/topics/* /seo/topics/:splat/ 200"
+LOCALE_PRERENDER_REWRITES = tuple(
+    f"/{locale}/articles/* /seo/{locale}/articles/:splat/ 200"
+    for locale in ("en", "ja", "ko")
+)
 PRODUCT_HUBS = {
     "fortune": {
         "title": "命盤文章",
@@ -261,6 +265,48 @@ def build_prerender_articles() -> list[dict[str, Any]]:
     return articles
 
 
+def build_prerender_locale_articles() -> list[dict[str, Any]]:
+    """沿公開語系 registry 與同一讀者 builder 生成初始全文，不產生翻譯。"""
+    script = """
+import { listArticleRecords, getArticlePath } from './app/web/static/article-registry.js';
+import { listArticleLocaleRecords, localizedArticlePath } from './app/web/static/article-locales.js';
+import { createArticleContentBatch } from './app/web/static/article-meta.js';
+const byId = new Map(listArticleRecords().map(article => [article.id, article]));
+const build = createArticleContentBatch();
+const seen = new Set();
+const records = listArticleLocaleRecords().map(record => {
+  const article = byId.get(record.articleId);
+  if (!article || !['en', 'ja', 'ko'].includes(record.locale)) {
+    throw new Error(`Invalid published locale identity: ${record.articleId}:${record.locale}`);
+  }
+  const sourcePath = getArticlePath(article);
+  const path = localizedArticlePath(sourcePath, record.locale);
+  const content = build(path, 'https://www.mysticpantheon.com');
+  if (seen.has(path) || record.sourcePath !== sourcePath || content.redirectTo
+      || content.locale !== record.locale || content.canonicalPath !== path
+      || content.contentType !== 'Article' || !content.bodySections?.length) {
+    throw new Error(`Invalid published locale content: ${path}`);
+  }
+  seen.add(path);
+  return {...content, id: `${article.id}:${record.locale}`, sourceArticleId: article.id,
+    path, productHub: article.product, articleCategory: sourcePath.split('/')[2]};
+});
+console.log(JSON.stringify(records));
+"""
+    records = json.loads(pipeline._run_registry_node_script(REPO_ROOT, script).stdout)
+    return [
+        {
+            **record,
+            "route": record["path"], "target": target_for_route(record["path"]),
+            "page_title": record["pageTitle"], "canonical": record["canonicalUrl"],
+            "product": record["articleCategory"], "product_label": record["productLabel"],
+            "product_hub": record["productHub"], "content_type": "Article",
+            "internal_links": [],
+        }
+        for record in records
+    ]
+
+
 def build_prerender_hubs(articles: list[dict[str, str]]) -> list[dict[str, str]]:
     hubs = []
     for product, hub in PRODUCT_HUBS.items():
@@ -318,9 +364,10 @@ def build_prerender_topics() -> list[dict[str, str]]:
 
 
 PRERENDER_ARTICLES = build_prerender_articles()
+PRERENDER_LOCALE_ARTICLES = build_prerender_locale_articles()
 PRERENDER_HUBS = build_prerender_hubs(PRERENDER_ARTICLES)
 PRERENDER_TOPICS = build_prerender_topics()
-PRERENDER_PAGES = [*PRERENDER_HUBS, *PRERENDER_TOPICS, *PRERENDER_ARTICLES]
+PRERENDER_PAGES = [*PRERENDER_HUBS, *PRERENDER_TOPICS, *PRERENDER_ARTICLES, *PRERENDER_LOCALE_ARTICLES]
 PRERENDER_ROUTES = {page["route"]: page["target"] for page in PRERENDER_PAGES}
 LEGACY_REDIRECTS_START = "# BEGIN GENERATED LEGACY ARTICLE REDIRECTS"
 LEGACY_REDIRECTS_END = "# END GENERATED LEGACY ARTICLE REDIRECTS"
@@ -386,6 +433,7 @@ def update_redirects() -> None:
             (line.startswith("/articles/") and " /seo/articles/" in line)
             or (line.startswith("/topics/") and " /seo/topics/" in line)
             or line in {ARTICLE_PRERENDER_REWRITE, TOPIC_PRERENDER_REWRITE}
+            or any(line.startswith(f"/{locale}/articles/* ") for locale in ("en", "ja", "ko"))
         )
     ]
     insert_at = filtered.index("/articles /articles 200")
@@ -397,6 +445,7 @@ def update_redirects() -> None:
         # 會讓後段文章落入 noindex fallback；兩條 splat 規則可涵蓋全部預渲染頁。
         ARTICLE_PRERENDER_REWRITE,
         TOPIC_PRERENDER_REWRITE,
+        *LOCALE_PRERENDER_REWRITES,
     ]
     next_lines = filtered[:insert_at] + generated + filtered[insert_at:]
     REDIRECTS_PATH.write_text("\n".join(next_lines) + "\n", encoding="utf-8")
@@ -407,10 +456,11 @@ def update_sitemap() -> None:
         "/articles",
         *(page["route"] for page in PRERENDER_HUBS),
         *(page["route"] for page in PRERENDER_ARTICLES),
+        *(page["route"] for page in PRERENDER_LOCALE_ARTICLES),
         *(page["route"] for page in PRERENDER_TOPICS),
     ]
     unique_routes = list(dict.fromkeys(routes))
-    article_lastmods = {article["route"]: article["updated"] for article in PRERENDER_ARTICLES}
+    article_lastmods = {article["route"]: article["updated"] for article in [*PRERENDER_ARTICLES, *PRERENDER_LOCALE_ARTICLES]}
     lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
     for route in unique_routes:
         lines.extend(["  <url>", f"    <loc>{SITE_ORIGIN}{route}</loc>"])
@@ -489,7 +539,7 @@ def render_article_specific_shell(article: dict[str, Any]) -> str:
         "@type": "Article",
         "headline": article["title"],
         "description": article["description"],
-        "inLanguage": "zh-Hant-TW",
+        "inLanguage": article.get("inLanguage", "zh-Hant-TW"),
         "url": article["canonical"],
         "mainEntityOfPage": article["canonical"],
         "image": f"{SITE_ORIGIN}/static/pantheon-orb-alpha-poster.webp",

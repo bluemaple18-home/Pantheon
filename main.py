@@ -1,6 +1,6 @@
 from app.api.routes import router
 from app.core.config import settings
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -215,7 +215,7 @@ def build_raw_jsonld(meta: dict[str, str]) -> tuple[dict, dict, dict]:
             "@type": "CollectionPage",
             "name": meta["title"],
             "description": meta["description"],
-            "inLanguage": "zh-Hant-TW",
+            "inLanguage": meta.get("inLanguage", "zh-Hant-TW"),
             "url": meta["canonical"],
             "mainEntityOfPage": meta["canonical"],
             "isPartOf": website_ref,
@@ -230,7 +230,7 @@ def build_raw_jsonld(meta: dict[str, str]) -> tuple[dict, dict, dict]:
             "@type": "Article",
             "headline": meta["title"],
             "description": meta["description"],
-            "inLanguage": "zh-Hant-TW",
+            "inLanguage": meta.get("inLanguage", "zh-Hant-TW"),
             "url": meta["canonical"],
             "mainEntityOfPage": meta["canonical"],
             "image": f"{SITE_ORIGIN}/static/pantheon-orb-alpha-poster.webp",
@@ -348,6 +348,21 @@ def render_article_shell_from_meta(meta: dict[str, str]) -> HTMLResponse:
     page_title = html.escape(meta["page_title"], quote=False)
     description = meta["description"]
     canonical = html.escape(meta["canonical"], quote=True)
+    if meta.get("htmlLang"):
+        markup = re.sub(r'(<html\b[^>]*\blang=")[^"]*(")',
+                        lambda match: f'{match.group(1)}{html.escape(meta["htmlLang"], quote=True)}{match.group(2)}',
+                        markup, count=1)
+    if meta.get("ogLocale"):
+        markup = replace_meta_content(markup, "property", "og:locale", meta["ogLocale"])
+    language_links = meta.get("languageLinks", [])
+    if language_links:
+        language_links = [*language_links, {"hreflang": "x-default", "href": meta["sourcePath"]}]
+        alternates = "".join(
+            f'<link rel="alternate" hreflang="{html.escape(link["hreflang"], quote=True)}" '
+            f'href="{html.escape(SITE_ORIGIN + link["href"], quote=True)}" />'
+            for link in language_links
+        )
+        markup = markup.replace("</head>", alternates + "</head>", 1)
     published = meta.get("published", ARTICLE_PUBLISHED_DATE)
     updated = meta.get("updated", ARTICLE_UPDATED_DATE)
     main_jsonld, breadcrumb_jsonld, faq_jsonld = build_raw_jsonld(meta)
@@ -466,6 +481,18 @@ def create_app() -> FastAPI:
     @app.get("/articles/{product}/{slug}", include_in_schema=False)
     def article_page(product: str, slug: str) -> HTMLResponse:
         return render_article_shell(f"/articles/{product}/{slug}")
+
+    @app.get("/{locale}/articles/{product}/{slug}", include_in_schema=False)
+    def localized_article_page(locale: str, product: str, slug: str) -> FileResponse:
+        # 與 Pages 相同，只提供已生成的公開語系頁，不退回通用文章假成功。
+        if (locale not in {"en", "ja", "ko"}
+                or re.fullmatch(r"[a-z0-9-]+", product) is None
+                or re.fullmatch(r"[a-z0-9-]+", slug) is None):
+            raise HTTPException(status_code=404)
+        target = WEB_DIR / "seo" / locale / "articles" / product / slug / "index.html"
+        if not target.is_file():
+            raise HTTPException(status_code=404)
+        return FileResponse(target)
 
     @app.get("/topics/{topic}", include_in_schema=False)
     def topic_page(topic: str) -> HTMLResponse:

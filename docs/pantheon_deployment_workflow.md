@@ -227,6 +227,8 @@ tag-management-YYYYMMDD-N
 
 - URL 使用流水號：`/articles/{category}/{category}-{number}`。
 - canonical、breadcrumb、sitemap、上一篇/下一篇都使用正式 URL。
+- 已發布的英／日／韓文章，初始 HTML 必須有該語系的 title、H1、完整正文、自我 canonical、html lang 與 Article inLanguage；hreflang 指向同題已發布版本，sitemap 只列實際可讀的正式路徑。JavaScript 可增強讀者畫面，不得以通用「最新文章」及 `/articles` canonical 代替這份初始回應契約。
+- 預渲染器屬 Publisher 鎖定 runtime；變更須先閉合 actor／來源同版相容與原生切換驗收，不能只推 source 讓下一輪發文被拒絕。推送前須確認沒有仍使用舊基底驗證的在途批次，保留正常排程與原稿。
 - 正式推送前必須確認 `mysticpantheon.com` 以單一步驟永久轉址至
   `www.mysticpantheon.com`；驗證失敗時停止發布，不得新增文章擴大 canonical 分裂。
 - 相關文章不顯示流水號。

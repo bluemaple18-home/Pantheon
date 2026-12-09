@@ -8,9 +8,6 @@
 /effects-demo.html /articles 302
 /strategy.html /articles 302
 /articles/astro/12-zodiac-signs /articles/astro 302
-/en/articles/* /article 200
-/ja/articles/* /article 200
-/ko/articles/* /article 200
 # BEGIN GENERATED LEGACY ARTICLE REDIRECTS
 /articles/personality/mbti-meaning /articles/personality/personality-0001 301
 /articles/personality/16-personalities /articles/personality/personality-0002 301
@@ -45,6 +42,9 @@
 # END GENERATED LEGACY ARTICLE REDIRECTS
 /articles/* /seo/articles/:splat/ 200
 /topics/* /seo/topics/:splat/ 200
+/en/articles/* /seo/en/articles/:splat/ 200
+/ja/articles/* /seo/ja/articles/:splat/ 200
+/ko/articles/* /seo/ko/articles/:splat/ 200
 /articles /articles 200
 /robots.txt /robots.txt 200
 /sitemap.xml /sitemap.xml 200
