@@ -438,3 +438,36 @@ Commit:
 - 公開頁驗到指定修正。
 - 工作區沒有本次遺留修改。
 - 若有未追蹤檔案，明確說明未加入原因。
+
+
+## Cloudflare 原生 SEO 建置隔離路線（本機通過，尚未啟用）
+
+此入口把網站建置與既有 Writer／Reviewer／Publisher 分開。原 source 的17份 `TRANSACTION_RUNTIME_PATHS` 及 `main.py` 不寫入；`scripts/build_pages_seo.py` 用原生 Git archive 取得固定內容，在暫存副本套用 `config/pages_seo_build.patch`，沿既有生成器匯出網站到 `dist`。Patch只重用已審SEO生成及render差異，不改寫文設定、不新增服務或共用runner。副本包含的非公開tracked檔不匯出，輸出只有 `app/web`。
+
+本機試跑命令（需乾淨的固定source與全新輸出目錄）：
+
+```bash
+uv run --frozen --no-dev python -B scripts/build_pages_seo.py
+```
+
+輸出已存在會拒絕覆寫；失敗不發布新產物。使用不同 `--output-dir` 可保留每輪原件。只在本輪建立的原生 TemporaryDirectory 清理副本，原 source、成功輸出與既有資料不清除。
+
+已重播 v0.3.1663／v0.3.1665 兩份既有自然內容快照：語系902→903，新增英文 `/en/articles/tarot/tarot-3152` 與中文 `/articles/tarot/tarot-3258` 均進入產物；沒有為驗收產新稿或呼叫模型。兩輪原始HTML契約各4項通過，新快照涵蓋903份英日韓語系頁與1192份中文頁。
+
+官方Wrangler 4.172.1 的 Pages本機模式也驗過三語與中文公開路徑HTTP200、canonical、無noindex及讀者載入後正文；不需要改本機七服務。較早Python靜態fixture的一次module fetch錯誤保留，Wrangler完成讀者載入後四頁console無錯；不能反推原錯誤唯一根因。
+
+### Cloudflare 設定草案（未套用、雲端尚未驗）
+
+- 原設定紀錄為 build command空白、output `app/web`；正式操作前須重讀現場before-image。新 output擬為 `dist`。
+- 本機已測 Node24.12.0、Python3.12.12、uv0.9.25；Pages v3可指定Node/Python版本，真正雲端版本與依賴安裝仍需由preview原件確認。
+- uv未列在目前Pages v3預裝工具表，勿假定存在；以下bootstrap只是待驗草案，下載限 `.tools`，不改專案鎖檔：
+
+```sh
+set -eu
+python3 -m pip install --target .tools/pages-uv --no-compile uv==0.9.25
+PYTHONPATH=.tools/pages-uv python3 -m uv run --frozen --no-dev python -B scripts/build_pages_seo.py
+```
+
+本機PASS不替代同候選CC＋Gemini定版審查、Linux雲端build／preview、容量與正式頁讀回。正式回退須保留設定before-image與上一個成功production deployment ID：回復原build command/output，再用Pages原生部署回退；這些正式控制動作本輪都沒有執行。停止新建置不需停Writer或改寫文校正。
+
+本輪持續證據：`native-cloudflare-seo-20261210` 案例，含固定base SHA、2輪process/JUnit、artifact hashes、原生Wrangler HTTP/DOM、runtime before/after與失敗原件。
