@@ -158,3 +158,33 @@ def test_locale_sitemap_and_chinese_alternates():
                  for link in article["languageLinks"]}
         links["x-default"] = "https://www.mysticpantheon.com" + article["sourcePath"]
         assert ArticleMarkup(chinese.read_text()).alternates == links
+
+
+
+def test_llms_txt_has_structured_links():
+    """重要頁需為 H2 下的具名連結，避免裸網址被官方 parser 忽略。"""
+    text = (SITE / "llms.txt").read_text()
+    assert re.search(r"(?m)^# Pantheon$", text)
+    assert re.search(r"(?m)^> \S", text), "缺網站摘要"
+    sections = re.split(r"(?m)^## .+$", text)
+    links = re.findall(r"(?m)^- \[([^\]]+)\]\((https://[^)]+)\)", "\n".join(sections[1:]))
+    assert len(links) >= 7
+    urls = [url for _, url in links]
+    assert len(set(urls)) == len(urls), "重要頁不重複"
+    assert "https://www.mysticpantheon.com/topics/life-direction" in urls
+    assert "https://www.mysticpantheon.com/articles/life-direction" not in urls
+    for guidance in ["Content scope:", "Citation guidance:", "Cite the canonical article URL."]:
+        assert guidance in sections[0], "內容範圍與引用規則保留於頂部資訊"
+
+
+def test_missing_agent_resources_use_scoped_404():
+    """只限 well-known 的缺席資源；不能將不存在的能力宣告成成功。"""
+    markup = (SITE / ".well-known/404.html").read_text()
+    assert 'lang="zh-Hant"' in markup
+    assert '<meta name="robots" content="noindex,follow"' in markup
+    assert "找不到這個資源" in markup
+    assert 'href="/articles"' in markup
+    assert not re.search(r"(?is)<script\b|http-equiv\s*=|window\.location|location\.(?:href|replace|assign)", markup)
+    assert not (SITE / "404.html").exists(), "全站 fallback 應保留"
+    for name in ["ard.json", "ai-catalog.json"]:
+        assert not (SITE / ".well-known" / name).exists(), "未提供的 manifest 不建立空殼"

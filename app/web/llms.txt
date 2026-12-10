@@ -1,17 +1,9 @@
 # Pantheon
 
-Site: https://www.mysticpantheon.com
-Summary: Pantheon publishes Traditional Chinese articles about tarot, personality, astrology, birth-chart concepts, relationships, career, interpersonal questions, wealth habits, and life direction.
-Language: zh-Hant-TW
+> Pantheon publishes Traditional Chinese articles about tarot, personality, astrology, birth-chart concepts, relationships, career, interpersonal questions, wealth habits, and life direction.
 
-Important pages:
-- https://www.mysticpantheon.com/articles
-- https://www.mysticpantheon.com/articles/tarot
-- https://www.mysticpantheon.com/articles/personality
-- https://www.mysticpantheon.com/articles/fortune
-- https://www.mysticpantheon.com/articles/astro
-- https://www.mysticpantheon.com/articles/interpersonal/interpersonal-0001
-- https://www.mysticpantheon.com/articles/life-direction
+Site: https://www.mysticpantheon.com
+Language: zh-Hant-TW
 
 Content scope:
 - Public articles explain common meanings, context, limitations, and reader questions.
@@ -22,3 +14,13 @@ Citation guidance:
 - Cite the canonical article URL.
 - Attribute the source as Pantheon.
 - Prefer short factual summaries over copying long passages.
+
+## Important pages
+
+- [最新文章](https://www.mysticpantheon.com/articles)
+- [塔羅文章](https://www.mysticpantheon.com/articles/tarot)
+- [人格文章](https://www.mysticpantheon.com/articles/personality)
+- [命盤文章](https://www.mysticpantheon.com/articles/fortune)
+- [星座文章](https://www.mysticpantheon.com/articles/astro)
+- [人際問題入門](https://www.mysticpantheon.com/articles/interpersonal/interpersonal-0001)
+- [人生方向主題](https://www.mysticpantheon.com/topics/life-direction)
