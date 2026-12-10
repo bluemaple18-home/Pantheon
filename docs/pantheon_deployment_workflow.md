@@ -450,7 +450,7 @@ Commit:
 uv run --frozen --no-dev python -B scripts/build_pages_seo.py
 ```
 
-輸出已存在會拒絕覆寫；失敗不發布新產物。使用不同 `--output-dir` 可保留每輪原件。只在本輪建立的原生 TemporaryDirectory 清理副本，原 source、成功輸出與既有資料不清除。
+輸出已存在（含懸空symlink）會拒絕覆寫；source與patch均取同一固定Git commit，忽略工作區未提交patch。網站在輸出同磁碟的原生暫存副本完整複製後才rename交付，適用單一writer；一般例外自動清理，強制終止可能留下本輪暫存，但不暴露半成品正式output。使用不同 `--output-dir` 可保留每輪原件。只在本輪建立的原生 TemporaryDirectory 清理副本，原 source、成功輸出與既有資料不清除。
 
 已重播 v0.3.1663／v0.3.1665 兩份既有自然內容快照：語系902→903，新增英文 `/en/articles/tarot/tarot-3152` 與中文 `/articles/tarot/tarot-3258` 均進入產物；沒有為驗收產新稿或呼叫模型。兩輪原始HTML契約各4項通過，新快照涵蓋903份英日韓語系頁與1192份中文頁。
 
@@ -459,15 +459,26 @@ uv run --frozen --no-dev python -B scripts/build_pages_seo.py
 ### Cloudflare 設定草案（未套用、雲端尚未驗）
 
 - 原設定紀錄為 build command空白、output `app/web`；正式操作前須重讀現場before-image。新 output擬為 `dist`。
-- 本機已測 Node24.12.0、Python3.12.12、uv0.9.25；Pages v3可指定Node/Python版本，真正雲端版本與依賴安裝仍需由preview原件確認。
+- 本機已測 Node24.12.0、Python3.12.12、uv0.9.25；Pages設定草案固定 `NODE_VERSION=24.12.0`、`PYTHON_VERSION=3.12.12`，uv指定相同Python且禁止自行下載。真正雲端版本與依賴安裝仍需由preview原件確認，不改全專案requires-python。
 - uv未列在目前Pages v3預裝工具表，勿假定存在；以下bootstrap只是待驗草案，下載限 `.tools`，不改專案鎖檔：
 
 ```sh
 set -eu
+mkdir -p .tools/pages-tmp
+export TMPDIR="$PWD/.tools/pages-tmp"
+export PIP_CACHE_DIR="$PWD/.tools/pip-cache"
+export UV_CACHE_DIR="$PWD/.tools/uv-cache"
+export UV_PROJECT_ENVIRONMENT="$PWD/.tools/pages-venv"
+export UV_PYTHON_DOWNLOADS=never
 python3 -m pip install --target .tools/pages-uv --no-compile uv==0.9.25
-PYTHONPATH=.tools/pages-uv python3 -m uv run --frozen --no-dev python -B scripts/build_pages_seo.py
+.tools/pages-uv/bin/uv run --frozen --python 3.12.12 python -B scripts/build_pages_seo.py
+PANTHEON_PAGES_SITE="$PWD/dist" .tools/pages-uv/bin/uv run --frozen --python 3.12.12 python -B -m pytest -q tests/test_pages_seo_artifacts.py
 ```
 
 本機PASS不替代同候選CC＋Gemini定版審查、Linux雲端build／preview、容量與正式頁讀回。正式回退須保留設定before-image與上一個成功production deployment ID：回復原build command/output，再用Pages原生部署回退；這些正式控制動作本輪都沒有執行。停止新建置不需停Writer或改寫文校正。
 
 本輪持續證據：`native-cloudflare-seo-20261210` 案例，含固定base SHA、2輪process/JUnit、artifact hashes、原生Wrangler HTTP/DOM、runtime before/after與失敗原件。
+
+本機失敗邊界回歸沿標準入口：`uv run --frozen python -m pytest tests/test_build_pages_seo.py`。只驗原生Git固定來源、複製失敗、既存／symlink輸出保全與暫存位置，不啟動正式服務。
+
+產物驗收已接回 `tests/test_pages_seo_artifacts.py`，以上建置草案在生成後以原生pytest核初始全文、og:locale、sitemap／真實日期、中文hreflang及runtime來源不變；未指定產物目錄時僅明示skip，不宣稱通過。Oracle沿已接受公開registry與JS reader，證明HTML忠實呈現讀者內容，不認證翻譯語義或加新寫文品質門檻。語系清空會使驗收失敗；不另存文章數量權威或硬設903下限，合法退稿／刪文仍沿既有流程。
