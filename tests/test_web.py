@@ -45,7 +45,7 @@ from scripts.prerender_article_shells import (
 from scripts.update_articles_hub_dates import render_articles_hub_dates
 
 
-ARTICLE_CACHE_TOKEN = "agy-redraft-new-v1-af13ae345f6de9640d8f22a3"
+ARTICLE_CACHE_TOKEN = "agy-redraft-new-v1-3f4f08ee938fff9a8ce3ab97"
 
 INITIAL_FIRST_30_ARTICLE_PATHS = [
     "/articles/personality/personality-0001",
@@ -1078,6 +1078,28 @@ DAILY_PUBLIC_ARTICLE_PATHS = [
     "/articles/tarot/tarot-3190",
     "/articles/tarot/tarot-3257",
     "/articles/tarot/tarot-3258",
+    "/articles/tarot/tarot-3265",
+    "/articles/tarot/tarot-3266",
+    "/articles/tarot/tarot-3269",
+    "/articles/tarot/tarot-3273",
+    "/articles/tarot/tarot-3272",
+    "/articles/tarot/tarot-3276",
+    "/articles/tarot/tarot-3271",
+    "/articles/tarot/tarot-3279",
+    "/articles/tarot/tarot-3278",
+    "/articles/tarot/tarot-3283",
+    "/articles/tarot/tarot-3282",
+    "/articles/tarot/tarot-3281",
+    "/articles/tarot/tarot-3287",
+    "/articles/tarot/tarot-3291",
+    "/articles/tarot/tarot-3288",
+    "/articles/tarot/tarot-3299",
+    "/articles/tarot/tarot-3293",
+    "/articles/tarot/tarot-3302",
+    "/articles/tarot/tarot-3305",
+    "/articles/tarot/tarot-3307",
+    "/articles/tarot/tarot-3308",
+    "/articles/tarot/tarot-3309",
 ]
 
 CODEX_EMERGENCY_PUBLIC_ARTICLE_PATHS = [

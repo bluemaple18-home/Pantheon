@@ -2,6 +2,206 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1690] - 2026-12-10
+
+- Release tag：`v0.3.1690`
+- 公開文章總數：1214
+- 發布範圍：整合已雙審的原生Pages SEO建置入口與三語批次索引，保留目前主線全部已發布文章；本版不變更原Cloudflare正式專案設定、寫文校正或排程。
+- 驗證：已審來源5b8ba3a9b的本機16項、隔離雲端5項及四語HTTP/DOM沿用；整合後另跑原生建置、受影響測試與release record gate，實際結果見證據。
+- 證據：`/Volumes/VibeCode/Development/Managed-Tmp/pantheon-freeze-wip-u84tengy/persistent-cases/multilingual-seo-20261209/native-cloudflare-seo-20261210/mainline-finalization-20261210`；原雙審與隔離雲端原件見同層`../repair2/result.md`。
+
+## [0.3.1689] - 2026-12-10
+
+- Release tag：`v0.3.1689`
+- 公開文章總數：1214
+- 發布範圍：自動發布 Gemini Reviewer APPROVE 且 deterministic gate 通過的新文章 2 個 run；run_id：redraft-new-v1-96af0ffe1f6a37c7f8d25dbc, redraft-new-v1-3f4f08ee938fff9a8ce3ab97。
+- 驗證：publisher clean-origin gate、Reviewer hash gate、deterministic quality gate、batch uniqueness gate、focused article pipeline tests 與 release record gate。
+- 證據：`/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/evidence/publish-0.3.1689`
+
+## [0.3.1688] - 2026-12-10
+
+- Release tag：`v0.3.1688`
+- 公開文章總數：1212（新增多語版本，不新增繁中 registry 條目）
+- 發布範圍：發布通過母語品質、Reviewer 與 deterministic gate 的多語文章 1 個 run；語系：ko；run_id：auto-i18n-ko-f0011a5875c754becff6。
+- 驗證：publisher clean-origin gate、來源漂移 gate、多語 deterministic gate、focused multilingual pipeline tests 與 release record gate。
+- 證據：`/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/evidence/translation-0.3.1688`
+
+## [0.3.1687] - 2026-12-10
+
+- Release tag：`v0.3.1687`
+- 公開文章總數：1212
+- 發布範圍：自動發布 Gemini Reviewer APPROVE 且 deterministic gate 通過的新文章 2 個 run；run_id：redraft-new-v1-390834674741eb18bdda8586, redraft-new-v1-48cf363bc496a64e19f6ae1d。
+- 驗證：publisher clean-origin gate、Reviewer hash gate、deterministic quality gate、batch uniqueness gate、focused article pipeline tests 與 release record gate。
+- 證據：`/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/evidence/publish-0.3.1687`
+
+## [0.3.1686] - 2026-12-10
+
+- Release tag：`v0.3.1686`
+- 公開文章總數：1210（新增多語版本，不新增繁中 registry 條目）
+- 發布範圍：發布通過母語品質、Reviewer 與 deterministic gate 的多語文章 1 個 run；語系：ja；run_id：auto-i18n-ja-bfa6b49d8a959b1969b2。
+- 驗證：publisher clean-origin gate、來源漂移 gate、多語 deterministic gate、focused multilingual pipeline tests 與 release record gate。
+- 證據：`/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/evidence/translation-0.3.1686`
+
+## [0.3.1685] - 2026-12-10
+
+- Release tag：`v0.3.1685`
+- 公開文章總數：1210
+- 發布範圍：自動發布 Gemini Reviewer APPROVE 且 deterministic gate 通過的新文章 1 個 run；run_id：redraft-new-v1-5c5d7704ac656a56b85f37bc。
+- 驗證：publisher clean-origin gate、Reviewer hash gate、deterministic quality gate、batch uniqueness gate、focused article pipeline tests 與 release record gate。
+- 證據：`/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/evidence/publish-0.3.1685`
+
+## [0.3.1684] - 2026-12-10
+
+- Release tag：`v0.3.1684`
+- 公開文章總數：1209（新增多語版本，不新增繁中 registry 條目）
+- 發布範圍：發布通過母語品質、Reviewer 與 deterministic gate 的多語文章 1 個 run；語系：en；run_id：auto-i18n-en-d6d9078d88cb14482dba。
+- 驗證：publisher clean-origin gate、來源漂移 gate、多語 deterministic gate、focused multilingual pipeline tests 與 release record gate。
+- 證據：`/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/evidence/translation-0.3.1684`
+
+## [0.3.1683] - 2026-12-10
+
+- Release tag：`v0.3.1683`
+- 公開文章總數：1209
+- 發布範圍：自動發布 Gemini Reviewer APPROVE 且 deterministic gate 通過的新文章 2 個 run；run_id：redraft-new-v1-78a2f4af630d75cd23a07cef, redraft-new-v1-78b39b8011be39232efaf87e。
+- 驗證：publisher clean-origin gate、Reviewer hash gate、deterministic quality gate、batch uniqueness gate、focused article pipeline tests 與 release record gate。
+- 證據：`/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/evidence/publish-0.3.1683`
+
+## [0.3.1682] - 2026-12-10
+
+- Release tag：`v0.3.1682`
+- 公開文章總數：1207（新增多語版本，不新增繁中 registry 條目）
+- 發布範圍：發布通過母語品質、Reviewer 與 deterministic gate 的多語文章 1 個 run；語系：ko；run_id：auto-i18n-ko-fa9b92fe8990d06989ca。
+- 驗證：publisher clean-origin gate、來源漂移 gate、多語 deterministic gate、focused multilingual pipeline tests 與 release record gate。
+- 證據：`/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/evidence/translation-0.3.1682`
+
+## [0.3.1681] - 2026-12-10
+
+- Release tag：`v0.3.1681`
+- 公開文章總數：1207
+- 發布範圍：自動發布 Gemini Reviewer APPROVE 且 deterministic gate 通過的新文章 2 個 run；run_id：redraft-new-v1-4e6c9a66be09674f4f3d4c5e, redraft-new-v1-f26d233df876edb2fe627e68。
+- 驗證：publisher clean-origin gate、Reviewer hash gate、deterministic quality gate、batch uniqueness gate、focused article pipeline tests 與 release record gate。
+- 證據：`/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/evidence/publish-0.3.1681`
+
+## [0.3.1680] - 2026-12-10
+
+- Release tag：`v0.3.1680`
+- 公開文章總數：1205（新增多語版本，不新增繁中 registry 條目）
+- 發布範圍：發布通過母語品質、Reviewer 與 deterministic gate 的多語文章 1 個 run；語系：en；run_id：auto-i18n-en-2bc9b50b375819231f75。
+- 驗證：publisher clean-origin gate、來源漂移 gate、多語 deterministic gate、focused multilingual pipeline tests 與 release record gate。
+- 證據：`/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/evidence/translation-0.3.1680`
+
+## [0.3.1679] - 2026-12-10
+
+- Release tag：`v0.3.1679`
+- 公開文章總數：1205
+- 發布範圍：自動發布 Gemini Reviewer APPROVE 且 deterministic gate 通過的新文章 2 個 run；run_id：redraft-new-v1-e64a116522901c6f12177e6f, redraft-new-v1-1c54ba0e4ac690e05d0d95c6。
+- 驗證：publisher clean-origin gate、Reviewer hash gate、deterministic quality gate、batch uniqueness gate、focused article pipeline tests 與 release record gate。
+- 證據：`/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/evidence/publish-0.3.1679`
+
+## [0.3.1678] - 2026-12-10
+
+- Release tag：`v0.3.1678`
+- 公開文章總數：1203（新增多語版本，不新增繁中 registry 條目）
+- 發布範圍：發布通過母語品質、Reviewer 與 deterministic gate 的多語文章 1 個 run；語系：ko；run_id：auto-i18n-ko-76f833b397c845d3b168。
+- 驗證：publisher clean-origin gate、來源漂移 gate、多語 deterministic gate、focused multilingual pipeline tests 與 release record gate。
+- 證據：`/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/evidence/translation-0.3.1678`
+
+## [0.3.1677] - 2026-12-10
+
+- Release tag：`v0.3.1677`
+- 公開文章總數：1203
+- 發布範圍：自動發布 Gemini Reviewer APPROVE 且 deterministic gate 通過的新文章 2 個 run；run_id：redraft-new-v1-e849b62658cc556842474022, redraft-new-v1-6bbed826f7a49aa1cd8677cd。
+- 驗證：publisher clean-origin gate、Reviewer hash gate、deterministic quality gate、batch uniqueness gate、focused article pipeline tests 與 release record gate。
+- 證據：`/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/evidence/publish-0.3.1677`
+
+## [0.3.1676] - 2026-12-10
+
+- Release tag：`v0.3.1676`
+- 公開文章總數：1201（新增多語版本，不新增繁中 registry 條目）
+- 發布範圍：發布通過母語品質、Reviewer 與 deterministic gate 的多語文章 1 個 run；語系：ja；run_id：auto-i18n-ja-1d0011d6088d156236ff。
+- 驗證：publisher clean-origin gate、來源漂移 gate、多語 deterministic gate、focused multilingual pipeline tests 與 release record gate。
+- 證據：`/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/evidence/translation-0.3.1676`
+
+## [0.3.1675] - 2026-12-10
+
+- Release tag：`v0.3.1675`
+- 公開文章總數：1201
+- 發布範圍：自動發布 Gemini Reviewer APPROVE 且 deterministic gate 通過的新文章 2 個 run；run_id：redraft-new-v1-d9afaff8e3c18b281d63825d, redraft-new-v1-439e70a9b49fe43b159587c6。
+- 驗證：publisher clean-origin gate、Reviewer hash gate、deterministic quality gate、batch uniqueness gate、focused article pipeline tests 與 release record gate。
+- 證據：`/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/evidence/publish-0.3.1675`
+
+## [0.3.1674] - 2026-12-10
+
+- Release tag：`v0.3.1674`
+- 公開文章總數：1199（新增多語版本，不新增繁中 registry 條目）
+- 發布範圍：發布通過母語品質、Reviewer 與 deterministic gate 的多語文章 1 個 run；語系：en；run_id：auto-i18n-en-b94680e802cd8f3f1fab。
+- 驗證：publisher clean-origin gate、來源漂移 gate、多語 deterministic gate、focused multilingual pipeline tests 與 release record gate。
+- 證據：`/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/evidence/translation-0.3.1674`
+
+## [0.3.1673] - 2026-12-10
+
+- Release tag：`v0.3.1673`
+- 公開文章總數：1199
+- 發布範圍：自動發布 Gemini Reviewer APPROVE 且 deterministic gate 通過的新文章 2 個 run；run_id：redraft-new-v1-a5dd5a3222c2c0dbd3615caf, redraft-new-v1-52bca2ee5ca01a46df367c15。
+- 驗證：publisher clean-origin gate、Reviewer hash gate、deterministic quality gate、batch uniqueness gate、focused article pipeline tests 與 release record gate。
+- 證據：`/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/evidence/publish-0.3.1673`
+
+## [0.3.1672] - 2026-12-10
+
+- Release tag：`v0.3.1672`
+- 公開文章總數：1197（新增多語版本，不新增繁中 registry 條目）
+- 發布範圍：發布通過母語品質、Reviewer 與 deterministic gate 的多語文章 1 個 run；語系：ko；run_id：auto-i18n-ko-756b037c1be07f1544d4。
+- 驗證：publisher clean-origin gate、來源漂移 gate、多語 deterministic gate、focused multilingual pipeline tests 與 release record gate。
+- 證據：`/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/evidence/translation-0.3.1672`
+
+## [0.3.1671] - 2026-12-10
+
+- Release tag：`v0.3.1671`
+- 公開文章總數：1197
+- 發布範圍：自動發布 Gemini Reviewer APPROVE 且 deterministic gate 通過的新文章 2 個 run；run_id：redraft-new-v1-82e55ca32dd93e6ddb9c4c46, redraft-new-v1-96346292baae9f4cbea32591。
+- 驗證：publisher clean-origin gate、Reviewer hash gate、deterministic quality gate、batch uniqueness gate、focused article pipeline tests 與 release record gate。
+- 證據：`/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/evidence/publish-0.3.1671`
+
+## [0.3.1670] - 2026-12-10
+
+- Release tag：`v0.3.1670`
+- 公開文章總數：1195（新增多語版本，不新增繁中 registry 條目）
+- 發布範圍：發布通過母語品質、Reviewer 與 deterministic gate 的多語文章 1 個 run；語系：en；run_id：auto-i18n-en-d53f798b0fdadc13758c。
+- 驗證：publisher clean-origin gate、來源漂移 gate、多語 deterministic gate、focused multilingual pipeline tests 與 release record gate。
+- 證據：`/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/evidence/translation-0.3.1670`
+
+## [0.3.1669] - 2026-12-10
+
+- Release tag：`v0.3.1669`
+- 公開文章總數：1195
+- 發布範圍：自動發布 Gemini Reviewer APPROVE 且 deterministic gate 通過的新文章 2 個 run；run_id：redraft-new-v1-5ac8de61f3f1e49bed95ae52, redraft-new-v1-5070254eaa3bf96744e29448。
+- 驗證：publisher clean-origin gate、Reviewer hash gate、deterministic quality gate、batch uniqueness gate、focused article pipeline tests 與 release record gate。
+- 證據：`/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/evidence/publish-0.3.1669`
+
+## [0.3.1668] - 2026-12-10
+
+- Release tag：`v0.3.1668`
+- 公開文章總數：1193（新增多語版本，不新增繁中 registry 條目）
+- 發布範圍：發布通過母語品質、Reviewer 與 deterministic gate 的多語文章 1 個 run；語系：ko；run_id：auto-i18n-ko-7c83a3efe089a0f4ff8e。
+- 驗證：publisher clean-origin gate、來源漂移 gate、多語 deterministic gate、focused multilingual pipeline tests 與 release record gate。
+- 證據：`/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/evidence/translation-0.3.1668`
+
+## [0.3.1667] - 2026-12-10
+
+- Release tag：`v0.3.1667`
+- 公開文章總數：1193
+- 發布範圍：自動發布 Gemini Reviewer APPROVE 且 deterministic gate 通過的新文章 1 個 run；run_id：redraft-new-v1-b809692bb2a0b7187745726c。
+- 驗證：publisher clean-origin gate、Reviewer hash gate、deterministic quality gate、batch uniqueness gate、focused article pipeline tests 與 release record gate。
+- 證據：`/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/evidence/publish-0.3.1667`
+
+## [0.3.1666] - 2026-12-10
+
+- Release tag：`v0.3.1666`
+- 公開文章總數：1192（新增多語版本，不新增繁中 registry 條目）
+- 發布範圍：發布通過母語品質、Reviewer 與 deterministic gate 的多語文章 1 個 run；語系：ja；run_id：auto-i18n-ja-5251e39959775e1248aa。
+- 驗證：publisher clean-origin gate、來源漂移 gate、多語 deterministic gate、focused multilingual pipeline tests 與 release record gate。
+- 證據：`/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/evidence/translation-0.3.1666`
+
 ## [0.3.1665] - 2026-12-10
 
 - Release tag：`v0.3.1665`
