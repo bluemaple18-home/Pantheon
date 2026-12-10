@@ -456,11 +456,12 @@ uv run --frozen --no-dev python -B scripts/build_pages_seo.py
 
 官方Wrangler 4.172.1 的 Pages本機模式也驗過三語與中文公開路徑HTTP200、canonical、無noindex及讀者載入後正文；不需要改本機七服務。較早Python靜態fixture的一次module fetch錯誤保留，Wrangler完成讀者載入後四頁console無錯；不能反推原錯誤唯一根因。
 
-### Cloudflare 設定草案（未套用、雲端尚未驗）
+### Cloudflare 隔離建置入口（正式專案未套用）
 
 - 原設定紀錄為 build command空白、output `app/web`；正式操作前須重讀現場before-image。新 output擬為 `dist`。
 - 本機已測 Node24.12.0、Python3.12.12、uv0.9.25；Pages設定草案固定 `NODE_VERSION=24.12.0`、`PYTHON_VERSION=3.12.12`，uv指定相同Python且禁止自行下載。真正雲端版本與依賴安裝仍需由preview原件確認，不改全專案requires-python。
-- uv未列在目前Pages v3預裝工具表，勿假定存在；以下bootstrap只是待驗草案，下載限 `.tools`，不改專案鎖檔：
+- uv未列在目前Pages v3預裝工具表，勿假定存在；以下bootstrap下載限 `.tools`，不改專案鎖檔。隔離專案須設官方 `SKIP_DEPENDENCY_INSTALL=true`，由下列uv命令安裝既有鎖定依賴；否則Pages預設 `pip install .` 會因本repo多個top-level目錄而失敗。
+- provider非阻塞stdout曾使逐檔 `print` 觸發errno11／exit120；生成器stdout寫入本輪 `.tools/pages-build.stdout.log`，只印末行。stderr與錯誤退出不改，`set -eu` 和後續5項artifact pytest不得省略。
 
 ```sh
 set -eu
@@ -471,7 +472,8 @@ export UV_CACHE_DIR="$PWD/.tools/uv-cache"
 export UV_PROJECT_ENVIRONMENT="$PWD/.tools/pages-venv"
 export UV_PYTHON_DOWNLOADS=never
 python3 -m pip install --target .tools/pages-uv --no-compile uv==0.9.25
-.tools/pages-uv/bin/uv run --frozen --python 3.12.12 python -B scripts/build_pages_seo.py
+.tools/pages-uv/bin/uv run --frozen --python 3.12.12 python -B scripts/build_pages_seo.py > .tools/pages-build.stdout.log
+tail -n 1 .tools/pages-build.stdout.log
 PANTHEON_PAGES_SITE="$PWD/dist" .tools/pages-uv/bin/uv run --frozen --python 3.12.12 python -B -m pytest -q tests/test_pages_seo_artifacts.py
 ```
 
@@ -482,3 +484,5 @@ PANTHEON_PAGES_SITE="$PWD/dist" .tools/pages-uv/bin/uv run --frozen --python 3.1
 本機失敗邊界回歸沿標準入口：`uv run --frozen python -m pytest tests/test_build_pages_seo.py`。只驗原生Git固定來源、複製失敗、既存／symlink輸出保全與暫存位置，不啟動正式服務。
 
 產物驗收已接回 `tests/test_pages_seo_artifacts.py`，以上建置草案在生成後以原生pytest核初始全文、og:locale、sitemap／真實日期、中文hreflang及runtime來源不變；未指定產物目錄時僅明示skip，不宣稱通過。Oracle沿已接受公開registry與JS reader，證明HTML忠實呈現讀者內容，不認證翻譯語義或加新寫文品質門檻。語系清空會使驗收失敗；不另存文章數量權威或硬設903下限，合法退稿／刪文仍沿既有流程。
+
+隔離專案 `pantheon-seo-preview-59e8` 已建立，候選59e8f57第三次雲端build產出dist，但讀者期望程序60秒timeout；當時未完成pytest、上傳或公開頁驗收。後續修正沿原批次索引納入來源與ID一致的已發布語系路徑，不增加60秒限制、不略過三語文章；正式狀態仍以案例原件為準。以上設定屬專案層級，本輪只套用隔離專案；原pantheon保持空白命令、輸出 `app/web`、production分支 `main`。

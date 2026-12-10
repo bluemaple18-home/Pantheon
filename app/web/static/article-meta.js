@@ -18,6 +18,7 @@ import {
   DEFAULT_ARTICLE_LOCALE,
   buildArticleLanguageLinks,
   getArticleLocaleRecord,
+  listArticleLocaleRecords,
   localizedArticlePath,
   parseArticleLocalePath,
 } from "./article-locales.js?v=agy-redraft-new-v1-af13ae345f6de9640d8f22a3";
@@ -3249,6 +3250,12 @@ function buildArticleContentFromView(view) {
 function createArticleBuildContext() {
   const records = listArticleRecords();
   const byPath = new Map(records.map((article) => [getArticlePath(article), article]));
+  for (const record of listArticleLocaleRecords()) {
+    const article = byPath.get(record.sourcePath);
+    if (article?.id === record.articleId) {
+      byPath.set(localizedArticlePath(record.sourcePath, record.locale), article);
+    }
+  }
   const siblings = new Map();
   const topics = new Map();
   for (const topic of listTopicRecords()) {
