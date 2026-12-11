@@ -3891,6 +3891,107 @@ def run_bounded_exercise(
     return receipt
 
 
+def recover_postboot_capacity(
+    recovery_root: Path,
+    *,
+    apply: bool = False,
+) -> dict[str, Any]:
+    """重開機後的一般容量事故人工接回。
+
+    預設只產出接回計畫（完全不動檔）；``--apply`` 時僅在 ``recovery_root`` 這個
+    外接 fixture 內，以既有且已驗證的 ``_trim_log`` 截過大的 ``.log`` 尾段，
+    絕不觸碰 live 服務或量測根以外路徑。actor 快照等大型子樹與非 log 大檔只列為
+    operator-review 候選，不自動刪除；回收後仍超標時誠實回 ``OPERATOR_REQUIRED``。
+    """
+    # fail-closed：recovery_root 必須是真實存在的目錄（非檔案、非 symlink），
+    # 否則靜默回 (0,0) 會被上游誤判為「容量正常」。
+    if recovery_root.is_symlink() or not recovery_root.is_dir():
+        return {
+            "schema_version": 1,
+            "command": "postboot-recover",
+            "mode": "apply" if apply else "plan",
+            "production_mutation": False,
+            "recovery_root": str(recovery_root),
+            "max_bytes": MAX_BYTES,
+            "status": "INVALID_ROOT",
+            "reason": "recovery-root 不存在、非目錄或為 symlink",
+        }
+
+    root_resolved = recovery_root.resolve()
+    before_bytes, before_count = _measure_tree(recovery_root)
+
+    subtree_breakdown: list[dict[str, Any]] = []
+    operator_review: list[dict[str, Any]] = []
+    trim_candidates: list[dict[str, Any]] = []
+    for child in sorted(recovery_root.iterdir()):
+        child_bytes, child_count = _measure_tree(child)
+        subtree_breakdown.append(
+            {"path": str(child), "bytes": child_bytes, "file_count": child_count}
+        )
+    for path in sorted(recovery_root.rglob("*")):
+        try:
+            st = path.lstat()
+        except FileNotFoundError:
+            continue
+        # 僅處理一般檔；symlink／目錄／特殊檔一律跳過（比照 _measure_tree 不跟隨 symlink）。
+        if not stat.S_ISREG(st.st_mode):
+            continue
+        if st.st_size <= LOG_MAX_BYTES:
+            continue
+        entry: dict[str, Any] = {"path": str(path), "bytes": st.st_size}
+        # 自動 trim 的三重安全閘：.log 副檔名、單一 inode（擋 hardlink 改寫外部檔）、
+        # resolve 後仍在 recovery_root 內（擋 symlink 目錄逃逸）。任一不過 → 僅列 operator-review。
+        contained = path.resolve().is_relative_to(root_resolved)
+        if path.suffix == ".log" and st.st_nlink == 1 and contained:
+            entry["reclaimable_bytes"] = max(st.st_size - LOG_RETAIN_BYTES, 0)
+            entry["action"] = "trim-log-tail"
+            trim_candidates.append(entry)
+        else:
+            entry["action"] = "operator-review"
+            if st.st_nlink > 1:
+                entry["skip_reason"] = "hardlink-nlink>1"
+            elif not contained:
+                entry["skip_reason"] = "escapes-recovery-root"
+            else:
+                entry["skip_reason"] = "non-log"
+            operator_review.append(entry)
+
+    planned_reclaim_bytes = sum(c["reclaimable_bytes"] for c in trim_candidates)
+    reclaimed_bytes = 0
+    if apply:
+        for candidate in trim_candidates:
+            freed = _trim_log(Path(candidate["path"]))
+            candidate["freed_bytes"] = freed
+            reclaimed_bytes += freed
+        after_bytes, after_count = _measure_tree(recovery_root)
+    else:
+        after_bytes, after_count = before_bytes, before_count
+    over_budget_after = after_bytes > MAX_BYTES
+    # plan 或 apply：只要回收後仍超標就不得回 PASS，避免上游以 exit 0 誤判「發文可續」。
+    status = "OPERATOR_REQUIRED" if over_budget_after else "PASS"
+
+    return {
+        "schema_version": 1,
+        "command": "postboot-recover",
+        "mode": "apply" if apply else "plan",
+        "production_mutation": bool(apply),
+        "recovery_root": str(recovery_root),
+        "max_bytes": MAX_BYTES,
+        "measured_bytes_before": before_bytes,
+        "measured_file_count_before": before_count,
+        "measured_bytes_after": after_bytes,
+        "measured_file_count_after": after_count,
+        "over_budget_before": before_bytes > MAX_BYTES,
+        "over_budget_after": over_budget_after,
+        "planned_reclaim_bytes": planned_reclaim_bytes,
+        "reclaimed_bytes": reclaimed_bytes,
+        "subtree_breakdown": subtree_breakdown,
+        "operator_review": operator_review,
+        "trim_candidates": trim_candidates,
+        "status": status,
+    }
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--queue-root", type=Path)
@@ -3918,6 +4019,8 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
     )
     parser.add_argument("--reset-proof-dir", type=Path)
+    parser.add_argument("--recovery-root", type=Path)
+    parser.add_argument("--apply", action="store_true")
     parser.add_argument("--cycle-bytes", type=int, default=MIB)
     parser.add_argument(
         "command",
@@ -3927,6 +4030,7 @@ def parse_args() -> argparse.Namespace:
             "exercise",
             "preactivation-transition",
             "publisher-reset-receipt",
+            "postboot-recover",
         ),
     )
     return parser.parse_args()
@@ -4000,6 +4104,10 @@ def main() -> int:
                 )
             )
             return 1
+    elif args.command == "postboot-recover":
+        if args.recovery_root is None:
+            raise SystemExit("postboot-recover requires --recovery-root")
+        result = recover_postboot_capacity(args.recovery_root, apply=args.apply)
     elif None in (args.queue_root, args.publisher_root, args.log_root, args.state_file):
         raise SystemExit("preflight/check require queue, publisher, log, and state paths")
     elif args.command == "preflight":
