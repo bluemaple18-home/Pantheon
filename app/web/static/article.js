@@ -50,7 +50,7 @@ const content = await loadArticleContent({
     document.querySelectorAll('script[type="module"][src]'),
   ).some((script) => new URL(script.src, window.location.origin).pathname === "/static/article-hydration-entry-v1.js"),
   legacy: async (pathname, origin, defaults) => {
-    const { buildArticleContent } = await import("./article-meta.js?v=agy-redraft-new-v1-40cca2b46f992c3cafb95b7f");
+    const { buildArticleContent } = await import("./article-meta.js?v=agy-redraft-new-v1-6344b7e60fc8c7094a43a819");
     return buildArticleContent(pathname, origin, defaults);
   },
 });
