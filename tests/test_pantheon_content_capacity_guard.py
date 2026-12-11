@@ -529,6 +529,9 @@ def _force_safe_child_disk_capacity(env: dict[str, str], tmp_path: Path) -> None
         if existing_pythonpath
         else str(support_dir)
     )
+    # 注入的 sitecustomize 被 import 時會寫出 __pycache__/*.pyc，污染「installer 零變更」
+    # 的 before/after 位元組比對。禁寫位元碼即可消除此測試雜訊，不影響 installer 行為。
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
 
 
 def test_log_rotation_keeps_inode_and_tail(tmp_path: Path) -> None:
