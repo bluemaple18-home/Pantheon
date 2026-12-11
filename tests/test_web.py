@@ -45,7 +45,7 @@ from scripts.prerender_article_shells import (
 from scripts.update_articles_hub_dates import render_articles_hub_dates
 
 
-ARTICLE_CACHE_TOKEN = "agy-redraft-new-v1-be46f45eed2c566514f4d935"
+ARTICLE_CACHE_TOKEN = "agy-redraft-new-v1-9336efd764154d8c6331abb8"
 
 INITIAL_FIRST_30_ARTICLE_PATHS = [
     "/articles/personality/personality-0001",
@@ -1122,6 +1122,7 @@ DAILY_PUBLIC_ARTICLE_PATHS = [
     "/articles/tarot/tarot-3339",
     "/articles/tarot/tarot-3354",
     "/articles/tarot/tarot-3355",
+    "/articles/tarot/tarot-3357",
 ]
 
 CODEX_EMERGENCY_PUBLIC_ARTICLE_PATHS = [
