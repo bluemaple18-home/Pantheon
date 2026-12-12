@@ -11,7 +11,7 @@ import {
   listTopicRecords,
   listArticlesForTopic,
   listPublicTagLabelsForArticle,
-} from "./article-registry.js?v=agy-redraft-new-v1-eee533654f3de76194dddf31";
+} from "./article-registry.js?v=agy-redraft-new-v1-cf84431c6fd69db06062086b";
 import {
   ARTICLE_LOCALE_CONFIG,
   ARTICLE_UI_MESSAGES,
@@ -21,7 +21,7 @@ import {
   listArticleLocaleRecords,
   localizedArticlePath,
   parseArticleLocalePath,
-} from "./article-locales.js?v=agy-redraft-new-v1-eee533654f3de76194dddf31";
+} from "./article-locales.js?v=agy-redraft-new-v1-cf84431c6fd69db06062086b";
 import { SECOND_BATCH_ARTICLE_BODY_LIBRARY } from "./article-bodies-second-batch.js?v=article-content-20260714-1";
 import { NEXT_30_ARTICLE_BODY_LIBRARY } from "./article-bodies-next-30.js?v=article-content-20260714-1";
 import { SCALE_44_ARTICLE_BODY_LIBRARY } from "./article-bodies-scale-44.js?v=article-content-20260714-2";
@@ -2154,7 +2154,10 @@ import { AGY_REDRAFT_NEW_V1_2CFEC59935D2AA3D2CD259FF_ARTICLE_BODY_LIBRARY } from
 
 import { AGY_REDRAFT_NEW_V1_EEE533654F3DE76194DDDF31_ARTICLE_BODY_LIBRARY } from "./article-expansion-agy-redraft-new-v1-eee533654f3de76194dddf31.js?v=agy-redraft-new-v1-eee533654f3de76194dddf31";
 
+import { AGY_REDRAFT_NEW_V1_CF84431C6FD69DB06062086B_ARTICLE_BODY_LIBRARY } from "./article-expansion-agy-redraft-new-v1-cf84431c6fd69db06062086b.js?v=agy-redraft-new-v1-cf84431c6fd69db06062086b";
+
 const ARTICLE_BODY_LIBRARY = {
+  ...AGY_REDRAFT_NEW_V1_CF84431C6FD69DB06062086B_ARTICLE_BODY_LIBRARY,
   ...AGY_REDRAFT_NEW_V1_EEE533654F3DE76194DDDF31_ARTICLE_BODY_LIBRARY,
   ...AGY_REDRAFT_NEW_V1_2CFEC59935D2AA3D2CD259FF_ARTICLE_BODY_LIBRARY,
   ...AGY_REDRAFT_NEW_V1_2F4E28E689F6CFD6A56FBA11_ARTICLE_BODY_LIBRARY,
