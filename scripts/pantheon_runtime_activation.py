@@ -224,8 +224,16 @@ def retired_postboot_volume_identity(path: Path) -> dict[str, Any]:
     _require(path.resolve(strict=True) == path, 'postboot native volume noncanonical path')
     before = _file_identity(path)
     mount = Path('/System/Volumes/Data')
-    reply = subprocess.run(['/usr/sbin/diskutil', 'info', '-plist', str(mount)],
-                           capture_output=True, timeout=10)
+    # diskutil 在發文高 I/O 負載下偶爾超過原本 10s（間歇），會殺掉整個 run。
+    # 放寬到 30s 並對逾時重試一次吸收尖峰；兩次皆逾時才照舊拋 TimeoutExpired（安全語意不變）。
+    for _attempt in range(2):
+        try:
+            reply = subprocess.run(['/usr/sbin/diskutil', 'info', '-plist', str(mount)],
+                                   capture_output=True, timeout=30)
+            break
+        except subprocess.TimeoutExpired:
+            if _attempt == 1:
+                raise
     _require(reply.returncode == 0 and not reply.stderr, 'postboot native volume UNKNOWN')
     try:
         volume = plistlib.loads(reply.stdout)
