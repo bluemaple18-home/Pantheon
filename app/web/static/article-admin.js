@@ -6,7 +6,7 @@ import {
   listArticleRecords,
   listArticleSectionRecords,
   listTagManagementRecords,
-} from "./article-registry.js?v=agy-redraft-new-v1-d96267b4815ef8846d8d6af5";
+} from "./article-registry.js?v=agy-redraft-new-v1-a2900bc6c487003041aa83cd";
 
 const dom = {
   boundary: document.querySelector("[data-policy-boundary]"),
