@@ -2903,14 +2903,21 @@ export function parseArticleLocalePath(pathname = "") {
   return { locale: match[1], pathname: stripped.startsWith("/") ? stripped : `/${stripped}` };
 }
 
+// 獨立新文仍由既有locale records保存；不建立中文原文占位列。
+export function getNativeArticleLocaleRecord(pathname) {
+  return ARTICLE_LOCALE_REGISTRY.find((record) => record.origin === "native" && record.canonicalPath === pathname) || null;
+}
+
 export function getArticleLocaleRecord(articleId, locale) {
   if (!articleId || locale === DEFAULT_ARTICLE_LOCALE) return null;
   return ARTICLE_LOCALE_REGISTRY.find((record) => record.articleId === articleId && record.locale === locale) || null;
 }
 
 export function listPublishedArticleLocales(articleId) {
-  const locales = ARTICLE_LOCALE_REGISTRY
-    .filter((record) => record.articleId === articleId)
+  const records = ARTICLE_LOCALE_REGISTRY.filter((record) => record.articleId === articleId);
+  if (records.length && records.every((record) => record.origin === "native")) return [];
+  const locales = records
+    .filter((record) => record.origin !== "native")
     .map((record) => record.locale);
   return [DEFAULT_ARTICLE_LOCALE, ...new Set(locales)];
 }
@@ -2920,7 +2927,8 @@ export function localizedArticlePath(basePath, locale) {
   return `${config.prefix}${basePath}`;
 }
 
-export function buildArticleLanguageLinks(articleId, basePath) {
+export function buildArticleLanguageLinks(articleId, basePath, locale = null) {
+  if (locale && getArticleLocaleRecord(articleId, locale)?.origin === "native") return [];
   return listPublishedArticleLocales(articleId).map((locale) => ({
     locale,
     label: ARTICLE_LOCALE_CONFIG[locale].label,

@@ -48,6 +48,7 @@ def registry_articles() -> list[dict[str, Any]]:
     script = """
 import { listArticleRecords, getArticlePath, getArticleSectionRecord, getProductThemeRecord } from './app/web/static/article-registry.js';
 import { createArticleContentBatch } from './app/web/static/article-meta.js';
+import { listArticleLocaleRecords } from './app/web/static/article-locales.js';
 import { projectArticleHubCards } from './app/web/static/articles.js';
 const buildArticleContent = createArticleContentBatch();
 const articles = listArticleRecords();
@@ -84,6 +85,17 @@ const records = articles.map((article) => {
     updated: article.updated || '',
   };
 });
+// 獨立新文仍以locale table為權威，只在發布彙整投影為prerender page。
+for (const record of listArticleLocaleRecords().filter(r => r.origin === 'native')) {
+  const content = buildArticleContent(record.canonicalPath, 'https://www.mysticpantheon.com');
+  records.push({
+    ...record, id: record.articleId, path: record.canonicalPath, legacyPaths: [],
+    answer: content.answer, faq: content.faq, bodySections: content.bodySections,
+    productLabel: content.productLabel, productHub: record.product,
+    htmlLang: content.htmlLang, inLanguage: content.inLanguage, ogLocale: content.ogLocale,
+    articleCategory: record.serial.slice(0, record.serial.lastIndexOf('-')), contentType: 'Article',
+  });
+}
 console.log(JSON.stringify(records));
 """
     result = subprocess.run(
@@ -228,10 +240,13 @@ def build_prerender_articles() -> list[dict[str, Any]]:
     articles = []
     for record in registry_articles():
         route = record["path"]
-        description = citability_description(record["description"])
+        native = record.get("origin") == "native"
+        description = record["description"] if native else citability_description(record["description"])
         articles.append(
             {
                 **({"hubCard": record["hubCard"]} if "hubCard" in record else {}),
+                **({"locale": record["locale"], "origin": "native", "htmlLang": record["htmlLang"],
+                    "inLanguage": record["inLanguage"], "ogLocale": record["ogLocale"]} if native else {}),
                 "route": route,
                 "legacy_routes": [legacy for legacy in record["legacyPaths"] if legacy != route],
                 "target": target_for_route(route),
@@ -240,7 +255,7 @@ def build_prerender_articles() -> list[dict[str, Any]]:
                 "description": description,
                 "canonical": f"{SITE_ORIGIN}{route}",
                 "path": route,
-                "product": route.split("/")[2],
+                "product": record["articleCategory"] if native else route.split("/")[2],
                 "product_label": record["productLabel"],
                 "product_hub": record["productHub"],
                 "content_type": record["contentType"],

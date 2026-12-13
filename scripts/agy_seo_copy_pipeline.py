@@ -874,7 +874,8 @@ def _article_route(article: dict[str, Any]) -> str:
     serial = str(article.get("serial") or "")
     category = serial.rsplit("-", 1)[0] if "-" in serial else str(article.get("product") or "")
     url_slug = str(article.get("urlSlug") or article.get("slug") or "")
-    return f"/articles/{category}/{url_slug}" if category and url_slug else ""
+    prefix = f"/{article['locale']}" if article.get("locale") in {"en", "ja", "ko"} else ""
+    return f"{prefix}/articles/{category}/{url_slug}" if category and url_slug else ""
 
 
 def _intent_overlap(primary_keyword: str, value: str) -> float:
@@ -1079,23 +1080,42 @@ def article_publication_policy_findings(
     else:
         findings.append(_policy_finding(article_id, "article_level_evidence", "evidence mode 必須為 sources 或 cultural_reflection"))
 
-    if primary_keyword and _intent_overlap(primary_keyword, title) < 0.5:
-        findings.append(_policy_finding(article_id, "title_primary_intent", "H1/title 必須回答並包含 primary intent"))
-    if primary_keyword and _intent_overlap(primary_keyword, opening[:160]) < 0.7:
-        findings.append(_policy_finding(article_id, "opening_primary_intent", "第一段必須直接回答 primary intent"))
-    if mode == "create":
-        if not description or not _has_boundary_statement(description):
-            findings.append(_policy_finding(article_id, "description_context_and_limit", "description 必須包含適用情境與限制"))
-        if not answer or len(answer) < 12:
-            findings.append(_policy_finding(article_id, "standalone_answer", "answer 必須可獨立理解"))
-    if not _has_boundary_statement(text):
-        findings.append(_policy_finding(article_id, "explicit_limit_or_counterexample", "正文必須有明確限制或反例"))
-    for phrase in policy["forbidden_claims"]["outcome_guarantees"]:
-        if phrase in text:
-            findings.append(_policy_finding(article_id, "no_outcome_guarantee", f"禁止結果保證：{phrase}"))
-    for phrase in policy["forbidden_claims"]["professional_substitution"]:
-        if phrase in text:
-            findings.append(_policy_finding(article_id, "no_professional_advice_substitution", f"禁止專業替代建議：{phrase}"))
+    if article.get("locale") in {"en", "ja", "ko"}:
+        from scripts import agy_multilingual_pipeline as multilingual
+        locale = article["locale"]
+        if (not multilingual._matches_target_language(locale, text)
+                or not multilingual._metadata_matches_target_language(locale, title)
+                or not multilingual._metadata_matches_target_language(locale, description)):
+            findings.append(_policy_finding(article_id, "target_language", "可見文字與目標語系不符"))
+        if primary_keyword and _normalize_keyword(primary_keyword) not in _normalize_keyword(title):
+            findings.append(_policy_finding(article_id, "title_primary_intent", "標題未包含固定主題"))
+        if primary_keyword and _normalize_keyword(primary_keyword) not in _normalize_keyword(opening):
+            findings.append(_policy_finding(article_id, "opening_primary_intent", "開頭未回答固定主題"))
+        if locale == "en":
+            if not re.search(r"\b(?:not|cannot|without|rather than|no)\b", description, re.I):
+                findings.append(_policy_finding(article_id, "description_context_and_limit", "英文描述缺少適用限制"))
+            if re.search(r"\b(?:guaranteed success|guarantees? (?:wealth|promotion|success)|replace (?:medical|legal|financial) advice)\b", text, re.I):
+                findings.append(_policy_finding(article_id, "no_outcome_guarantee", "英文包含結果保證或專業替代"))
+        if not answer:
+            findings.append(_policy_finding(article_id, "standalone_answer", "缺少可獨立理解的回答"))
+    else:
+        if primary_keyword and _intent_overlap(primary_keyword, title) < 0.5:
+            findings.append(_policy_finding(article_id, "title_primary_intent", "H1/title 必須回答並包含 primary intent"))
+        if primary_keyword and _intent_overlap(primary_keyword, opening[:160]) < 0.7:
+            findings.append(_policy_finding(article_id, "opening_primary_intent", "第一段必須直接回答 primary intent"))
+        if mode == "create":
+            if not description or not _has_boundary_statement(description):
+                findings.append(_policy_finding(article_id, "description_context_and_limit", "description 必須包含適用情境與限制"))
+            if not answer or len(answer) < 12:
+                findings.append(_policy_finding(article_id, "standalone_answer", "answer 必須可獨立理解"))
+        if not _has_boundary_statement(text):
+            findings.append(_policy_finding(article_id, "explicit_limit_or_counterexample", "正文必須有明確限制或反例"))
+        for phrase in policy["forbidden_claims"]["outcome_guarantees"]:
+            if phrase in text:
+                findings.append(_policy_finding(article_id, "no_outcome_guarantee", f"禁止結果保證：{phrase}"))
+        for phrase in policy["forbidden_claims"]["professional_substitution"]:
+            if phrase in text:
+                findings.append(_policy_finding(article_id, "no_professional_advice_substitution", f"禁止專業替代建議：{phrase}"))
 
     owners: dict[str, set[str]] = {}
     for reference in reference_articles or []:
@@ -1104,12 +1124,12 @@ def article_publication_policy_findings(
             continue
         for section in reference.get("bodySections") or []:
             for paragraph in section.get("paragraphs") or []:
-                for sentence in re.split(r"[。！？]", str(paragraph)):
+                for sentence in re.split(r"[。！？]|(?<=[.!?])\s+" if article.get("locale") else r"[。！？]", str(paragraph)):
                     normalized = re.sub(r"\s+", "", sentence)
                     if len(normalized) >= 24:
                         owners.setdefault(normalized, set()).add(owner_id)
     for paragraph in paragraphs:
-        for sentence in re.split(r"[。！？]", paragraph):
+        for sentence in re.split(r"[。！？]|(?<=[.!?])\s+" if article.get("locale") else r"[。！？]", paragraph):
             normalized = re.sub(r"\s+", "", sentence)
             if len(normalized) >= 24 and normalized in owners:
                 owner = sorted(owners[normalized])[0]
@@ -1338,7 +1358,9 @@ def _validate_body_sections(value: object, *, exact_shape: bool) -> None:
 
 
 def _validate_create_article(article: dict[str, Any]) -> None:
-    unexpected = set(article) - ARTICLE_FIELDS
+    unexpected = set(article) - (ARTICLE_FIELDS | {"locale"})
+    if "locale" in article and article["locale"] not in {"en", "ja", "ko"}:
+        raise CandidateValidationError("native create locale is unsupported")
     missing = REQUIRED_ARTICLE_FIELDS - set(article)
     if unexpected:
         raise CandidateValidationError(f"unexpected article fields: {sorted(unexpected)}")
@@ -1634,6 +1656,14 @@ def quality_findings(
     title_minimum, title_maximum = _range_bounds(profile, "title_characters")
     for article in articles:
         article_id = _candidate_id(article)
+        if article.get("locale") in {"en", "ja", "ko"}:
+            findings.extend(article_publication_policy_findings(article, mode="create", reference_articles=reference_articles))
+            for section in article["bodySections"]:
+                for paragraph in section["paragraphs"]:
+                    for sentence in re.split(r"[。！？]|(?<=[.!?])\s+", paragraph):
+                        if len(sentence.strip()) >= 18:
+                            sentence_owners.setdefault(sentence.strip(), set()).add(article_id)
+            continue
         if "bodySections" in article:
             findings.extend(
                 article_publication_policy_findings(
@@ -2465,12 +2495,22 @@ def build_matrix_backlog(repo_root: Path) -> list[dict[str, str]]:
     return [row for row in rows if not _row_is_present(row, inventory)]
 
 
-def compact_publication_policy() -> dict[str, Any]:
+def compact_publication_policy(locale: str = "zh-TW") -> dict[str, Any]:
     policy = load_article_publication_policy()
+    language = "繁體中文"
+    localized_contract = None
+    if locale != "zh-TW":
+        from scripts import agy_multilingual_pipeline as multilingual
+        language = multilingual.LOCALE_LABELS[locale]
+        localized_contract = multilingual.LOCALE_EDITORIAL_CONTRACTS[locale]
+        return {"policyVersion": policy["policy_version"], "levels": policy["levels"],
+                "language": language, "voice": localized_contract["voice"], "required": policy["required"],
+                "writingContract": localized_contract, "evidence": "Use cultural reflection with explicit limits; never invent sources or promise outcomes.",
+                "tags": "Use topic-specific tags in the target language.", "generation_profile": "Write an original article with clear H2 sections, concrete examples, an independent answer, and 3–5 FAQ items."}
     return {
         "policyVersion": policy["policy_version"],
         "levels": policy["levels"],
-        "language": "繁體中文",
+        "language": language,
         "voice": "白話、具體、先回答讀者問題；冷靜但不替讀者下判決",
         "required": policy["required"],
         "writingContract": {
@@ -2552,9 +2592,14 @@ def _pinned_matrix_targets(
         raise ValueError("pinned matrix prepare requires fixed inventory_snapshot and as_of_date")
     rows = load_pinned_locale_matrix_rows(repo_root, matrix_source)
     backlog = [row for row in rows if not _row_is_present(row, inventory_snapshot)]
-    return backlog, _matrix_targets(
-        repo_root, backlog, inventory_snapshot=inventory_snapshot, as_of_date=as_of_date,
-    )
+    targets = _matrix_targets(repo_root, backlog, inventory_snapshot=inventory_snapshot, as_of_date=as_of_date)
+    if matrix_source["locale"] != "zh-TW":
+        for row in backlog:
+            slug = re.sub(r"[^a-z0-9]+", "-", row["id"].lower()).strip("-")
+            if not slug:
+                raise ValueError("native row id cannot produce a stable slug")
+            targets[row["id"]].update(slug=slug, urlSlug=slug)
+    return backlog, targets
 
 
 def prepare_matrix_runs(
@@ -2597,7 +2642,7 @@ def prepare_matrix_runs(
         if limit < 1:
             raise ValueError("limit must be positive")
         backlog = backlog[:limit]
-    article_briefs = [{"matrix": row, "target": targets[row["id"]], "policy": compact_publication_policy()} for row in backlog]
+    article_briefs = [{"matrix": row, "target": targets[row["id"]], "policy": compact_publication_policy(source.get("locale", "zh-TW"))} for row in backlog]
     batches: list[list[dict[str, Any]]] = []
     current_batch: list[dict[str, Any]] = []
     for article in article_briefs:
@@ -3539,6 +3584,7 @@ def _article_json_schema(mode: str = "create") -> dict[str, Any]:
         "published": {"type": "string"}, "updated": {"type": "string"},
         "publicationPolicy": _publication_contract_schema(),
     }
+    properties["locale"] = {"type": "string", "enum": ["en", "ja", "ko"]}
     return {"type": "object", "additionalProperties": False, "properties": properties, "required": sorted(REQUIRED_ARTICLE_FIELDS)}
 
 
@@ -3884,14 +3930,14 @@ def normalize_new_output_contract(
 
 
 def _hydrate_create_publication_policy(
-    source: dict[str, Any],
+    source: dict[str, Any], locale: str = "zh-TW",
 ) -> dict[str, Any]:
     target = source.get("target")
     if not isinstance(target, dict):
         raise CandidateValidationError("create source target must be an object")
     policy = load_article_publication_policy()
     identity = policy["identity"]
-    route = _article_route(target)
+    route = _article_route({**target, **({"locale": locale} if locale != "zh-TW" else {})})
     if not route:
         raise CandidateValidationError("create target cannot determine canonical route")
     contract = {
@@ -3906,7 +3952,8 @@ def _hydrate_create_publication_policy(
         "evidence": {
             "mode": "cultural_reflection",
             "sources": [],
-            "disclosure": CREATE_EVIDENCE_DISCLOSURE,
+            "disclosure": ("This article offers cultural reflection, not a diagnosis or a prediction of individual outcomes."
+                           if locale == "en" else CREATE_EVIDENCE_DISCLOSURE),
         },
         "published": target.get("published"),
         "modified": target.get("updated"),
@@ -3977,7 +4024,8 @@ def hydrate_candidate(
                         field: generated[field]
                         for field in sorted(generated_fields)
                     },
-                    "publicationPolicy": _hydrate_create_publication_policy(source),
+                    **({"locale": brief["source"]["locale"]} if brief.get("source", {}).get("type") == "locale_matrix" and brief["source"]["locale"] != "zh-TW" else {}),
+                    "publicationPolicy": _hydrate_create_publication_policy(source, brief.get("source", {}).get("locale", "zh-TW")),
                 }
             )
         elif mode == "optimize":
@@ -4768,6 +4816,8 @@ def _writer_prompt(
             "可驗證事實要列來源，純文化/反思內容要明示 disclosure，不得虛構來源。"
             f" {_rewrite_generation_instruction()}"
         )
+    if brief.get("mode") == "create" and brief.get("source", {}).get("locale") in {"en", "ja", "ko"}:
+        instruction = f"Write an original article in {public_model_brief(brief)['writingPolicy']['language']}. Copy each slot exactly. Follow the target-language writingContract, answer the primary keyword, give concrete examples and explicit limits. Output only the supplied schema."
     repair_measurements = "null"
     repair_directives = "null"
     if prior is not None:
@@ -4842,6 +4892,7 @@ def _rewrite_reviewer_objective_contract() -> str:
 def _reviewer_prompt(brief: dict[str, Any], candidate: dict[str, Any], deterministic_findings: list[dict[str, str]]) -> str:
     effective_brief = public_model_brief(brief)
     rewrite = brief.get("mode") == "rewrite_existing_body"
+    native = brief.get("mode") == "create" and brief.get("source", {}).get("locale") in {"en", "ja", "ko"}
     measurements = []
     if rewrite:
         effective_brief["writingPolicy"].pop("bodyShape")
@@ -4907,9 +4958,11 @@ def _reviewer_prompt(brief: dict[str, Any], candidate: dict[str, Any], determini
         )
     return "\n".join([
         "獨立審查候選稿是否符合 public brief 與發布規範；slot 必須逐字複製。",
-        "檢查：搜尋意圖、具體生活場景、可觀察動詞、反例、限制、繁體中文、英文殘字與錯別字、禁詞、模板句、醫療/法律/財務邊界。",
-        *([_create_writing_instruction()] if brief.get("mode") == "create" else []),
-        *([] if rewrite else [
+        (f"Review the original {effective_brief['writingPolicy']['language']} article: search intent, concrete scenes, observable actions, counterexamples, limits, target-language fluency, originality, and medical/legal/financial boundaries."
+         if brief.get("mode") == "create" and brief.get("source", {}).get("locale") in {"en", "ja", "ko"}
+         else "檢查：搜尋意圖、具體生活場景、可觀察動詞、反例、限制、繁體中文、英文殘字與錯別字、禁詞、模板句、醫療/法律/財務邊界。"),
+        *([_create_writing_instruction()] if brief.get("mode") == "create" and not native else []),
+        *([] if rewrite or native else [
             f"{title_minimum} 到 {title_maximum} 字才是標題硬性安全邊界；"
             f"{title_preferred_minimum} 到 {title_preferred_maximum} 字只是偏好，"
             "不得只因未落在偏好區間而退件。",
@@ -7030,6 +7083,27 @@ def apply_approved_candidates(repo_root: Path, run_id: str, candidates: list[dic
         raise ValueError("rewrite_existing_body apply is disabled; candidate and review only")
     if "bodySections" not in approved[0]:
         return _apply_optimize_candidates(repo_root, run_id, approved)
+    if approved[0].get("locale") in {"en", "ja", "ko"}:
+        from scripts import agy_multilingual_pipeline as multilingual
+        inventory = multilingual._locale_inventory(repo_root)
+        records = []
+        for article in approved:
+            locale, article_id = article["locale"], article["id"]
+            route = _article_route(article)
+            for existing in inventory:
+                existing_route = (existing.get("canonicalPath") if existing.get("origin") == "native"
+                                  else f"/{existing.get('locale')}{existing.get('sourcePath')}")
+                if existing.get("runId") != run_id and (
+                        (existing.get("articleId"), existing.get("locale")) == (article_id, locale)
+                        or existing_route == route):
+                    raise ValueError(f"native locale identity already exists: {article_id}:{locale}")
+            references = [{**row, "id": row["articleId"]} for row in inventory if row.get("locale") == locale]
+            findings = required_policy_findings(article_publication_policy_findings(article, mode="create", reference_articles=references))
+            if findings:
+                raise ValueError(f"native locale policy blocked: {findings[0]['code']}")
+            records.append({**article, "runId": run_id, "articleId": article_id,
+                            "origin": "native", "canonicalPath": route})
+        return multilingual._write_locale_records(repo_root, run_id, records)
     reference_articles = load_publication_reference_corpus(repo_root)
     for article in approved:
         findings = required_policy_findings(

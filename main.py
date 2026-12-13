@@ -215,7 +215,7 @@ def build_raw_jsonld(meta: dict[str, str]) -> tuple[dict, dict, dict]:
             "@type": "CollectionPage",
             "name": meta["title"],
             "description": meta["description"],
-            "inLanguage": "zh-Hant-TW",
+            "inLanguage": meta.get("inLanguage", "zh-Hant-TW"),
             "url": meta["canonical"],
             "mainEntityOfPage": meta["canonical"],
             "isPartOf": website_ref,
@@ -230,7 +230,7 @@ def build_raw_jsonld(meta: dict[str, str]) -> tuple[dict, dict, dict]:
             "@type": "Article",
             "headline": meta["title"],
             "description": meta["description"],
-            "inLanguage": "zh-Hant-TW",
+            "inLanguage": meta.get("inLanguage", "zh-Hant-TW"),
             "url": meta["canonical"],
             "mainEntityOfPage": meta["canonical"],
             "image": f"{SITE_ORIGIN}/static/pantheon-orb-alpha-poster.webp",
@@ -331,6 +331,11 @@ def _article_hydration_payload(meta: dict) -> str:
 
 def render_article_shell_from_meta(meta: dict[str, str]) -> HTMLResponse:
     markup = (WEB_DIR / "article.html").read_text(encoding="utf-8")
+    if meta.get("origin") == "native" and meta.get("locale") in {"en", "ja", "ko"}:
+        # 沿既有locale view的語言欄位；中文頁與通用shell預設不變。
+        locale = str(meta["locale"])
+        markup = re.sub(r'(<html\b[^>]*\blang=")[^"]*', lambda match: match[1] + locale, markup, count=1)
+        markup = replace_meta_content(markup, "property", "og:locale", str(meta["ogLocale"]))
     # Raw shell supports file:// preview; HTTP responses keep site-root asset URLs.
     markup = markup.replace('href="static/', 'href="/static/').replace('src="static/', 'src="/static/')
     payload = _article_hydration_payload(meta)

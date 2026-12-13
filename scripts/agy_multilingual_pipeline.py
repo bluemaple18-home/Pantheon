@@ -1180,7 +1180,7 @@ def enqueue_article_translations(
             except (publisher.PublishBlocked, ValueError) as error:
                 admission_errors.append(f"{locale}: {error}")
                 continue
-            if any(owner["kind"] in {"queued_native", "queued_native_url", "published_ledger"} for owner in owners):
+            if any(owner["kind"] in {"queued_native", "queued_native_url", "published_ledger", "published_native"} for owner in owners):
                 continue
             run_id = translation_run_id(source_run_id, article_id, locale)
             run_dir = queue_root / "translation-runs" / run_id
@@ -5063,6 +5063,14 @@ def apply_approved_translations(
                 **{field: article[field] for field in sorted(TRANSLATABLE_FIELDS)},
             }
         )
+    return _write_locale_records(repo_root, run_id, records)
+
+
+def _write_locale_records(repo_root: Path, run_id: str, records: list[dict[str, Any]]) -> list[Path]:
+    """共用既有locale module／manifest序列化；來源准入仍由各原caller驗證。"""
+    slug, identifier = pipeline._safe_identifier(run_id)
+    static = repo_root / "app/web/static"
+    module = static / f"article-locale-{slug}.js"
     module.write_text(
         "// AGY 核准多語文章；由 scripts/agy_multilingual_pipeline.py 產生。\n\n"
         f"export const {identifier}_ARTICLE_LOCALES = {json.dumps(records, ensure_ascii=False, indent=2)};\n",

@@ -1516,6 +1516,9 @@ def _publication_records(
         for entry in entries:
             if entry["run_id"] in create_inputs:
                 entry["create_input"] = json.loads(pipeline.compact_json_bytes(create_inputs[entry["run_id"]]))
+                if entry["create_input"]["source"]["locale"] in {"en", "ja", "ko"}:
+                    entry["translation_seed_status"] = "seeded"
+                    entry["translation_run_ids"] = []
     return entries, evidence
 
 
@@ -3933,7 +3936,8 @@ import { listArticleLocaleRecords, localizedArticlePath } from './app/web/static
 const originals = listArticleRecords().map(r => ({article_id: r.id, locale: 'zh-TW', url: getArticlePath(r)}));
 const paths = new Map(originals.map(r => [r.article_id, r.url]));
 const localized = listArticleLocaleRecords().map(r => ({article_id: r.articleId, locale: r.locale,
-  url: localizedArticlePath(r.sourcePath, r.locale), source_path: r.sourcePath,
+  url: r.origin === 'native' ? r.canonicalPath : localizedArticlePath(r.sourcePath, r.locale),
+  origin: r.origin || 'translation', source_path: r.sourcePath,
   original_path: paths.get(r.articleId) || null}));
 console.log(JSON.stringify([...originals, ...localized]));
 """
@@ -4002,7 +4006,7 @@ def locale_slot_owners(
         if (not ids[0] or not row.get("url")
                 or (row.get("locale") != "zh-TW" and row.get("source_path") != row.get("original_path"))):
             raise PublishBlocked("locale slot related published identity is unknown")
-        add("published", ids, row.get("locale"), None, row.get("url"))
+        add("published_native" if row.get("origin") == "native" else "published", ids, row.get("locale"), None, row.get("url"))
 
     def source_url(ids: list[str], fact_locale: str | None) -> str | None:
         paths = {row["url"] for row in published if row.get("locale") == "zh-TW" and row.get("article_id") in ids}
@@ -4257,31 +4261,42 @@ def _validate_redraft_publication(
     candidate: dict[str, Any], review: dict[str, Any],
 ) -> None:
     """本輪新題只能消費同一新 run 的 Writer／Reviewer 成功原件。"""
+    binding = state.get("create_input")
+    locale = (binding.get("source") or {}).get("locale") if isinstance(binding, dict) else None
+    native = locale in {"en", "ja", "ko"}
     run_id = str(state["run_id"])
     marked = "create_redraft" in state or run_id.startswith("redraft-new-v1-")
     if repo_root is None:
-        if marked:
-            raise PublishBlocked("create redraft requires source authority")
+        if marked or native:
+            raise PublishBlocked("create fresh proof requires source authority")
         return
-    campaign = create_redraft.load_campaign(repo_root)
-    if campaign is not None:
-        controlled_ids = {item["article_id"] for key in ("ready", "held") for item in campaign[key]}
-        marked = marked or any(article.get("id") in controlled_ids for article in candidate["articles"])
+    if not native:
+        campaign = create_redraft.load_campaign(repo_root)
+        if campaign is not None:
+            controlled_ids = {item["article_id"] for key in ("ready", "held") for item in campaign[key]}
+            marked = marked or any(article.get("id") in controlled_ids for article in candidate["articles"])
     run_dir = Path(str(state["run_dir"]))
     brief_path = run_dir / "brief.json"
-    # 普通舊 run 沿原介面；本輪 topic 的舊稿在 collector 前段排除。
     if not brief_path.is_file():
-        if marked:
-            raise PublishBlocked("create redraft brief is missing")
+        if marked or native:
+            raise PublishBlocked("create fresh proof brief is missing")
         return
     brief = _read_json(brief_path)
-    lineage = create_redraft.validate_lineage(repo_root, queue_root, state, brief)
-    if lineage is None:
-        if marked:
-            raise PublishBlocked("create redraft candidate lacks required lineage")
-        return
+    if native:
+        # 只排除中文campaign lineage；下方原fresh request/response重建證明仍完整執行。
+        pipeline.validate_registered_create_input(state, brief, repo_root=repo_root)
+        if any(article.get("locale") != locale for article in candidate["articles"]):
+            raise PublishBlocked("native create candidate locale differs from registered source")
+        expected_ids = [item["target"]["id"] for item in brief["articles"]]
+    else:
+        lineage = create_redraft.validate_lineage(repo_root, queue_root, state, brief)
+        if lineage is None:
+            if marked:
+                raise PublishBlocked("create redraft candidate lacks required lineage")
+            return
+        expected_ids = [lineage["article_id"]]
     if (run_dir.name != run_id or run_dir.resolve() != run_dir
-            or [article["id"] for article in candidate["articles"]] != [lineage["article_id"]]):
+            or [article["id"] for article in candidate["articles"]] != expected_ids):
         raise PublishBlocked("create redraft candidate identity differs")
     evidence = _redraft_proof_object(run_dir / "run-evidence.json")
     digest = lambda value: hashlib.sha256(pipeline.compact_json_bytes(value)).hexdigest()
