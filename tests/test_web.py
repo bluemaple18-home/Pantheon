@@ -45,7 +45,7 @@ from scripts.prerender_article_shells import (
 from scripts.update_articles_hub_dates import render_articles_hub_dates
 
 
-ARTICLE_CACHE_TOKEN = "agy-redraft-new-v1-e54caeb55166828591e32149"
+ARTICLE_CACHE_TOKEN = "agy-redraft-new-v1-6cf6e2cc4cae44aa5c5b9aa3"
 
 INITIAL_FIRST_30_ARTICLE_PATHS = [
     "/articles/personality/personality-0001",
@@ -1198,6 +1198,7 @@ DAILY_PUBLIC_ARTICLE_PATHS = [
     "/articles/personality/personality-4459",
     "/articles/personality/personality-4461",
     "/articles/personality/personality-4463",
+    "/articles/personality/personality-4464",
 ]
 
 CODEX_EMERGENCY_PUBLIC_ARTICLE_PATHS = [
