@@ -247,6 +247,25 @@ console.log(JSON.stringify({ originals: listArticleRecords().filter(r => r.id ==
         assert re.search(rf'<html\b[^>]*\blang="{locale}"', markup)
         assert f'https://www.mysticpantheon.com{path}' in markup
         assert article["answer"] in markup
+        # 驗靜態規則首個命中與artifact，不能以本機HTTP成功代替Pages rewrite。
+        import fnmatch
+        redirect_rows = [line.split() for line in (root / "app/web/_redirects").read_text().splitlines()
+                         if line.strip() and not line.startswith("#")]
+        hit = next(row for row in redirect_rows if fnmatch.fnmatchcase(path, row[0]))
+        assert hit == [path, "/seo" + path + "/", "200"]
+        assert redirect_rows.count(hit) == 1
+        assert (root / "app/web" / hit[1].strip("/") / "index.html").resolve() == generated_html.resolve()
+        translations = [r for r in multilingual._locale_inventory(root)
+                        if r.get("origin") != "native" and r["locale"] == locale]
+        representatives = {}
+        for row in translations:
+            route = f"/{locale}" + row["sourcePath"]
+            exists = (root / "app/web/seo" / route.strip("/") / "index.html").is_file()
+            representatives.setdefault(exists, route)
+        assert representatives, "fixture須保留真實舊翻譯metadata"
+        for exists, route in representatives.items():
+            assert next(row for row in redirect_rows if fnmatch.fnmatchcase(route, row[0])) == [f"/{locale}/articles/*", "/article", "200"]
+        _event("static_native_route", locale=locale, hit=hit, translation_artifact_cases=sorted(representatives))
         article_jsonld = json.loads(re.search(
             r'<script type="application/ld\+json" id="article-jsonld">(.*?)</script>', markup, re.S,
         ).group(1))

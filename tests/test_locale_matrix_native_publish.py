@@ -34,9 +34,10 @@ def native_candidate(locale: str) -> dict:
 
 
 @pytest.mark.parametrize("locale", ["en", "ja", "ko"])
-@pytest.mark.parametrize("code", ["target_language", "no_outcome_guarantee", "description_context_and_limit"])
+@pytest.mark.parametrize("code", ["target_language", "no_outcome_guarantee", "no_professional_advice_substitution", "description_context_and_limit"])
 def test_native_bounded_repair_preserves_target_and_language(locale: str, code: str) -> None:
     good = native_candidate(locale)
+    assert pipeline.article_publication_policy_findings(good["articles"][0], mode="create") == []
     prior = deepcopy(good)
     article = prior["articles"][0]
     if code == "target_language":
@@ -44,13 +45,17 @@ def test_native_bounded_repair_preserves_target_and_language(locale: str, code: 
         message = "可見文字與目標語系不符"
     elif code == "no_outcome_guarantee":
         phrase = {"en": "guaranteed success", "ja": "必ず成功する", "ko": "반드시 성공"}[locale]
-        article["description"] += " " + phrase
+        article["description"] += " " + phrase + ". "
         message = "英文包含結果保證或專業替代" if locale == "en" else "禁止結果保證：" + phrase
+    elif code == "no_professional_advice_substitution":
+        article["description"] += {"en": " replace medical advice. ", "ja": " 医療の助言を代替します。", "ko": " 의료 조언을 대체합니다. "}[locale]
     else:
         article["description"] = {"en": "Read these career examples for a quick answer.",
                                   "ja": "仕事の場面を整理する説明です。", "ko": "업무 상황을 정리하는 설명입니다."}[locale]
         message = "英文描述缺少適用限制"
-    findings = [{"article_id": ROW_ID, "code": code, "message": message}]
+    findings = pipeline.article_publication_policy_findings(article, mode="create")
+    expected_code = "no_outcome_guarantee" if locale == "en" and code == "no_professional_advice_substitution" else code
+    assert expected_code in {finding["code"] for finding in findings}, (locale, code, findings)
     contract = pipeline._create_repair_contract(prior, findings, deterministic_findings=True)
     external = {"articles": [{"slot": "article-01", **{field: good["articles"][0][field]
                                                         for field in contract["article-01"]}}]}
@@ -73,8 +78,8 @@ def test_native_bounded_repair_preserves_target_and_language(locale: str, code: 
             assert "固定 boundary 句由本機附加" not in prompt
             fields = set(schema["properties"]["articles"]["items"]["properties"]) - {"slot"}
             return {"articles": [{"slot": "article-01", **{field: good["articles"][0][field] for field in fields}}]}
-        return {"articles": [{"slot": "article-01", "verdict": "REJECT" if number == 1 else "APPROVE",
-                              "findings": [{"code": code, "message": message}] if number == 1 else [],
+        assert number == 2, "第一輪必須由真detector拒絕，不能由替身Reviewer塞finding"
+        return {"articles": [{"slot": "article-01", "verdict": "APPROVE", "findings": [],
                               "non_blocking_observations": []}]}
     final, review, content_repairs, schema_repairs = pipeline.reconstruct_create_outputs(native_brief(locale), 2, load_external)
     assert final == good and content_repairs == 1 and schema_repairs == 0
@@ -227,3 +232,37 @@ def test_committed_native_unknown_push_recovers_same_pin(
     monkeypatch.setattr(publisher, "publish_ready_runs", recover)
     run_vertical(native_vertical_repo, tmp_path, monkeypatch, locale)
     assert len(observed) == 1
+
+
+@pytest.mark.parametrize("locale,negative", [
+    ("ja", "必ず成功するわけではありません。医療の助言を代替するものではありません。"),
+    ("ko", "반드시 성공하는 것은 아닙니다. 의료 조언을 대체하지 않습니다."),
+])
+def test_native_policy_does_not_turn_explicit_limits_into_claims(locale: str, negative: str) -> None:
+    article = native_candidate(locale)["articles"][0]
+    article["description"] += negative
+    codes = {finding["code"] for finding in pipeline.article_publication_policy_findings(article, mode="create")}
+    assert not codes & {"no_outcome_guarantee", "no_professional_advice_substitution", "description_context_and_limit"}
+
+
+@pytest.mark.parametrize("locale", ["en", "ja", "ko"])
+def test_native_static_rewrite_precedes_translation_fallback_and_is_idempotent(tmp_path: Path, monkeypatch, locale: str) -> None:
+    from scripts import prerender_article_shells as renderer
+    root = Path(__file__).resolve().parents[1]
+    redirects = tmp_path / "_redirects"
+    redirects.write_text((root / "app/web/_redirects").read_text())
+    native = f"/{locale}/articles/astrology/native-route-probe"
+    monkeypatch.setattr(renderer, "REDIRECTS_PATH", redirects)
+    monkeypatch.setattr(renderer, "PRERENDER_ARTICLES", [{"origin": "native", "locale": locale, "route": native}])
+    renderer.update_redirects()
+    first = redirects.read_bytes()
+    rules = [line.split() for line in first.decode().splitlines() if line.strip() and not line.startswith("#")]
+    def match(path):
+        import fnmatch
+        return next(row for row in rules if fnmatch.fnmatchcase(path, row[0]))
+    assert match(native) == [native, "/seo" + native + "/", "200"]
+    assert rules.count([native, "/seo" + native + "/", "200"]) == 1
+    for locale in ("en", "ja", "ko"):
+        assert match(f"/{locale}/articles/tarot/tarot-0001") == [f"/{locale}/articles/*", "/article", "200"]
+    renderer.update_redirects()
+    assert redirects.read_bytes() == first

@@ -1104,6 +1104,28 @@ def article_publication_policy_findings(
                 findings.append(_policy_finding(article_id, "description_context_and_limit", "英文描述缺少適用限制"))
             if re.search(r"\b(?:guaranteed success|guarantees? (?:wealth|promotion|success)|replace (?:medical|legal|financial) advice)\b", text, re.I):
                 findings.append(_policy_finding(article_id, "no_outcome_guarantee", "英文包含結果保證或專業替代"))
+        elif locale in {"ja", "ko"}:
+            # 等價母語規則只涵蓋已核實措辭；沿原finding與repair，不改翻譯prompt契約。
+            boundaries = {
+                "ja": r"(?:では(?:あり)?ません|ではない|でき(?:ません|ない)|限ら(?:ない|ず)|(?:保証|断定)し(?:ない|ません)|個人差|限界|あくまで)",
+                "ko": r"(?:아닙니다|아니(?:다|라|며|고)|않(?:습니다|는다|으며|고|는)|없(?:습니다|다)|못(?:합니다|한다)|한계|개인차)",
+            }
+            if not re.search(boundaries[locale], description):
+                findings.append(_policy_finding(article_id, "description_context_and_limit", "母語描述缺少適用限制"))
+            claims = {
+                "ja": {
+                    "no_outcome_guarantee": r"(?:(?:必ず|確実に)(?:成功|昇進|合格|復縁)(?:する|します|できる|できます)(?!わけでは|ものでは|とは限ら|こと(?:は|が)できない)|(?:成功|昇進|合格|復縁)を?保証(?:します|する)(?!ものでは|わけでは|こと(?:は|が)できない))",
+                    "no_professional_advice_substitution": r"(?:医療|法律|金融|財務|投資|医師|弁護士|専門家)の?(?:助言|アドバイス|診断|判断)(?:を|に)?(?:代替(?:します|する)|代わ(?:ります|る)|置き換え(?:ます|る))(?!ものでは|わけでは|こと(?:は|が)でき)",
+                },
+                "ko": {
+                    "no_outcome_guarantee": r"(?:(?:반드시|무조건|확실히)\s*(?:성공|승진|합격|재회)(?!하(?:지|는\s*것은\s*(?:아니|아닙))|할\s*수\s*없)|(?:성공|승진|합격|재회)(?:을|를)?\s*보장(?:합니다|한다))",
+                    "no_professional_advice_substitution": r"(?:의료|법률|재무|금융|투자|전문가의?)\s*(?:조언|진단|판단)(?:을|를)?\s*(?:대체(?:합니다|한다|할\s*수\s*있습니다)|대신(?:합니다|한다))",
+                },
+            }
+            for code, pattern in claims[locale].items():
+                for match in re.finditer(pattern, text):
+                    label = "禁止結果保證" if code == "no_outcome_guarantee" else "禁止專業替代建議"
+                    findings.append(_policy_finding(article_id, code, f"{label}：{match.group(0)}"))
         if not answer:
             findings.append(_policy_finding(article_id, "standalone_answer", "缺少可獨立理解的回答"))
     else:

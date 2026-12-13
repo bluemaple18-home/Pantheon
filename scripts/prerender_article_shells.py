@@ -399,6 +399,8 @@ def update_redirects() -> None:
             without_legacy_block.append(line)
 
     generated_legacy_redirects = [f"{source} {target} 301" for source, target in LEGACY_REDIRECTS.items()]
+    # 只替已生成的native頁加靜態exact規則；舊翻譯仍沿原fallback。
+    native_routes = {str(article["route"]) for article in PRERENDER_ARTICLES if article.get("origin") == "native"}
     filtered = [
         line
         for line in without_legacy_block
@@ -406,8 +408,13 @@ def update_redirects() -> None:
             (line.startswith("/articles/") and " /seo/articles/" in line)
             or (line.startswith("/topics/") and " /seo/topics/" in line)
             or line in {ARTICLE_PRERENDER_REWRITE, TOPIC_PRERENDER_REWRITE}
+            or (line.split(maxsplit=1)[0] in native_routes if line.strip() else False)
         )
     ]
+    native_insert_at = next((index for index, line in enumerate(filtered)
+                             if any(line.startswith(f"/{locale}/articles/* ") for locale in ("en", "ja", "ko"))),
+                            filtered.index("/articles /articles 200"))
+    filtered[native_insert_at:native_insert_at] = [f"{route} /seo{route}/ 200" for route in sorted(native_routes)]
     insert_at = filtered.index("/articles /articles 200")
     generated = [
         LEGACY_REDIRECTS_START,
