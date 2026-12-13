@@ -4066,8 +4066,6 @@ def locale_slot_owners(
                 continue
             raise
         run_id = state.get("run_id")
-        if run_id in exclude_run_ids:
-            continue
         identity = state.get("identity_envelope")
         # 單純 run-ID reservation 尚無具名文章，不能占未知未來 topic。
         if state.get("status") == "reserved" and identity is None:

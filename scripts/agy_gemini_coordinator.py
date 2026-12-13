@@ -776,6 +776,8 @@ def _activate_run_reservation(
     queue_root: Path,
     correlation_id: str,
     reservation_token: str,
+    *, publisher_state_root: Path | None = None,
+    publisher_journal: publisher.MutationJournal | None = None,
 ) -> dict[str, Any]:
     state_path = _state_path(run_id, queue_root.resolve())
     transition_path = _reservation_marker_path(
@@ -783,80 +785,109 @@ def _activate_run_reservation(
         reservation_token,
         "transition",
     )
-    with _run_identity_lock(run_id, queue_root):
-        try:
-            os.rename(state_path, transition_path)
-        except FileNotFoundError as error:
-            raise ValueError("reservation ownership mismatch") from error
-        try:
-            reservation = json.loads(transition_path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
-            reservation = None
-        if not _reservation_is_owned(
-            reservation,
-            run_id=run_id,
-            run_dir=run_dir,
-            correlation_id=correlation_id,
-            reservation_token=reservation_token,
-        ):
-            if not state_path.exists():
-                os.rename(transition_path, state_path)
-            raise ValueError("reservation ownership mismatch")
-        staging_identity = None
-        published = False
-        active_created = False
-        try:
-            brief = _brief(staging_run_dir)
-            if brief.get("run_id") != run_id or staging_run_dir.name != run_id:
-                raise ValueError("exact run identity closure failed")
-            identity_envelope = _identity_envelope_from_brief(brief)
-            create_input = pipeline.create_input_from_brief(brief)
-            if create_input is not None:
-                pipeline.validate_locale_matrix_brief(pipeline.CREATE_INPUT_REPO_ROOT, brief)
-            if "create_redraft" in brief:
-                create_redraft._validate_reserved_lineage(queue_root, brief)
-            if run_dir.exists():
-                raise ValueError("exact run identity is already in use")
-            staging_identity = staging_run_dir.stat()
-            os.rename(staging_run_dir, run_dir)
-            published = True
-            _cleanup_staging(staging_run_dir.parent)
-            now = _now()
-            state = {
-                "schema_version": 1,
-                "run_id": run_id,
-                "run_dir": str(run_dir.resolve()),
-                "status": "active",
-                "correlation_id": correlation_id,
-                "registered_at": now,
-                "updated_at": now,
-                "identity_envelope": identity_envelope,
-            }
-            if create_input is not None:
-                state["create_input"] = create_input
-            if "create_redraft" in brief:
-                state["create_redraft"] = brief["create_redraft"]
-            transition_path.unlink()
-            _write_json_exclusive(state_path, state)
-            active_created = True
-            return state
-        except BaseException:
-            if published and not active_created and staging_identity is not None:
+    preflight_brief = _brief(staging_run_dir) if (staging_run_dir / "brief.json").is_file() else {}
+    owner_journal, publisher_state_root = _native_owner_journal(preflight_brief, publisher_state_root, publisher_journal)
+    if owner_journal is not None:
+        _validate_formal_runtime(queue_root)
+    owner_scope = owner_journal.state_scope(publisher_state_root, blocking=True) if owner_journal else nullcontext()
+    with owner_scope:
+        if owner_journal is not None:
+            owner_journal._acquire_state(blocking=True)
+        with _run_identity_lock(run_id, queue_root):
+            if owner_journal is not None:
                 try:
-                    published_identity = run_dir.stat()
-                except FileNotFoundError:
-                    published_identity = None
-                if (
-                    published_identity is not None
-                    and published_identity.st_dev == staging_identity.st_dev
-                    and published_identity.st_ino == staging_identity.st_ino
-                    and not staging_run_dir.exists()
+                    reservation = json.loads(state_path.read_text(encoding="utf-8"))
+                except (OSError, ValueError) as error:
+                    raise ValueError("reservation ownership mismatch") from error
+                if not _reservation_is_owned(
+                    reservation, run_id=run_id, run_dir=run_dir, correlation_id=correlation_id,
+                    reservation_token=reservation_token,
                 ):
-                    staging_run_dir.parent.mkdir(parents=True, exist_ok=True)
-                    os.rename(run_dir, staging_run_dir)
-            if transition_path.exists():
+                    raise ValueError("reservation ownership mismatch")
+                current_brief = _brief(staging_run_dir)
+                if current_brief != preflight_brief:
+                    raise ValueError("exact staged create input changed before activation")
+                if current_brief.get("run_id") != run_id or staging_run_dir.name != run_id:
+                    raise ValueError("exact run identity closure failed")
+                pipeline.validate_locale_matrix_brief(pipeline.CREATE_INPUT_REPO_ROOT, current_brief)
+                if run_dir.exists():
+                    raise ValueError("exact run identity is already in use")
+                _assert_native_owner_available(owner_journal, queue_root, publisher_state_root, current_brief)
+            try:
+                os.rename(state_path, transition_path)
+            except FileNotFoundError as error:
+                raise ValueError("reservation ownership mismatch") from error
+            try:
+                reservation = json.loads(transition_path.read_text(encoding="utf-8"))
+            except json.JSONDecodeError:
+                reservation = None
+            if not _reservation_is_owned(
+                reservation,
+                run_id=run_id,
+                run_dir=run_dir,
+                correlation_id=correlation_id,
+                reservation_token=reservation_token,
+            ):
+                if not state_path.exists():
+                    os.rename(transition_path, state_path)
+                raise ValueError("reservation ownership mismatch")
+            staging_identity = None
+            published = False
+            active_created = False
+            try:
+                brief = _brief(staging_run_dir)
+                if pipeline.create_input_from_brief(brief) is not None and (owner_journal is None or brief != preflight_brief):
+                    raise ValueError("exact staged create input changed before activation")
+                if brief.get("run_id") != run_id or staging_run_dir.name != run_id:
+                    raise ValueError("exact run identity closure failed")
+                identity_envelope = _identity_envelope_from_brief(brief)
+                create_input = pipeline.create_input_from_brief(brief)
+                if create_input is not None:
+                    pipeline.validate_locale_matrix_brief(pipeline.CREATE_INPUT_REPO_ROOT, brief)
+                if "create_redraft" in brief:
+                    create_redraft._validate_reserved_lineage(queue_root, brief)
+                if run_dir.exists():
+                    raise ValueError("exact run identity is already in use")
+                staging_identity = staging_run_dir.stat()
+                os.rename(staging_run_dir, run_dir)
+                published = True
+                _cleanup_staging(staging_run_dir.parent)
+                now = _now()
+                state = {
+                    "schema_version": 1,
+                    "run_id": run_id,
+                    "run_dir": str(run_dir.resolve()),
+                    "status": "active",
+                    "correlation_id": correlation_id,
+                    "registered_at": now,
+                    "updated_at": now,
+                    "identity_envelope": identity_envelope,
+                }
+                if create_input is not None:
+                    state["create_input"] = create_input
+                if "create_redraft" in brief:
+                    state["create_redraft"] = brief["create_redraft"]
                 transition_path.unlink()
-            raise
+                _write_json_exclusive(state_path, state)
+                active_created = True
+                return state
+            except BaseException:
+                if published and not active_created and staging_identity is not None:
+                    try:
+                        published_identity = run_dir.stat()
+                    except FileNotFoundError:
+                        published_identity = None
+                    if (
+                        published_identity is not None
+                        and published_identity.st_dev == staging_identity.st_dev
+                        and published_identity.st_ino == staging_identity.st_ino
+                        and not staging_run_dir.exists()
+                    ):
+                        staging_run_dir.parent.mkdir(parents=True, exist_ok=True)
+                        os.rename(run_dir, staging_run_dir)
+                if transition_path.exists():
+                    transition_path.unlink()
+                raise
 
 
 def _cleanup_staging(staging_token_root: Path) -> None:
@@ -877,6 +908,38 @@ def _translation_replacement_decision_path(
 ) -> Path:
     opaque_id = hashlib.sha256(run_id.encode("utf-8")).hexdigest()[:24]
     return queue_root / "translation-replacement-decisions" / f"{opaque_id}.json"
+
+
+
+def _native_owner_journal(
+    brief: dict[str, Any], publisher_state_root: Path | None,
+    publisher_journal: publisher.MutationJournal | None,
+) -> tuple[publisher.MutationJournal | None, Path | None]:
+    """以明示根／原 journal 薄接既有共同鎖；legacy 未 pin 保留原路徑。"""
+    if pipeline.create_input_from_brief(brief) is None:
+        return None, publisher_state_root
+    if publisher_state_root is None and publisher_journal is not None:
+        publisher_state_root = publisher_journal._state_root
+    if publisher_state_root is None and os.environ.get("PANTHEON_FORMAL_RUNTIME") == "1":
+        publisher_state_root = Path(os.environ["PANTHEON_RUNTIME_PUBLISHER_STATE_ROOT"])
+    if publisher_state_root is None or not publisher_state_root.is_absolute():
+        raise ValueError("create input owner admission requires explicit publisher_state_root")
+    owner = publisher_journal or publisher.MutationJournal(pipeline.CREATE_INPUT_REPO_ROOT, publisher.run_git)
+    return owner, publisher_state_root.resolve()
+
+
+def _assert_native_owner_available(
+    owner: publisher.MutationJournal, queue_root: Path, state_root: Path,
+    brief: dict[str, Any], *, exclude_run_ids: frozenset[str] = frozenset(),
+) -> None:
+    """在既有共同邊界內重驗 slot／URL；不改已保存的 target。"""
+    for article in brief["articles"]:
+        owners = publisher.locale_slot_owners(
+            owner.repo_root, queue_root.resolve(), state_root, article["target"]["id"],
+            brief["source"]["locale"], target=article["target"], exclude_run_ids=exclude_run_ids,
+        )
+        if owners:
+            raise ValueError("locale slot already has an owner or URL reservation")
 
 
 def register_run(
@@ -900,18 +963,8 @@ def register_run(
             },
         )
     path = _state_path(str(brief["run_id"]), queue_root.resolve())
-    owner_journal = None
-    owner_scope = nullcontext()
-    if pipeline.create_input_from_brief(brief) is not None:
-        if publisher_state_root is None and publisher_journal is not None:
-            publisher_state_root = publisher_journal._state_root
-        if publisher_state_root is None and os.environ.get("PANTHEON_FORMAL_RUNTIME") == "1":
-            publisher_state_root = Path(os.environ["PANTHEON_RUNTIME_PUBLISHER_STATE_ROOT"])
-        if publisher_state_root is None or not publisher_state_root.is_absolute():
-            raise ValueError("create input owner admission requires explicit publisher_state_root")
-        publisher_state_root = publisher_state_root.resolve()
-        owner_journal = publisher_journal or publisher.MutationJournal(pipeline.CREATE_INPUT_REPO_ROOT, publisher.run_git)
-        owner_scope = owner_journal.state_scope(publisher_state_root, blocking=True)
+    owner_journal, publisher_state_root = _native_owner_journal(brief, publisher_state_root, publisher_journal)
+    owner_scope = owner_journal.state_scope(publisher_state_root, blocking=True) if owner_journal else nullcontext()
     with owner_scope:
         if owner_journal is not None:
             owner_journal._acquire_state(blocking=True)
@@ -925,13 +978,7 @@ def register_run(
                 pipeline.validate_registered_create_input(state, brief)
                 return state
             if owner_journal is not None:
-                for article in brief["articles"]:
-                    owners = publisher.locale_slot_owners(
-                        owner_journal.repo_root, queue_root.resolve(), publisher_state_root,
-                        article["target"]["id"], brief["source"]["locale"], target=article["target"],
-                    )
-                    if owners:
-                        raise ValueError("locale slot already has an owner or URL reservation")
+                _assert_native_owner_available(owner_journal, queue_root, publisher_state_root, brief)
             now = _now()
             effective_correlation_id = correlation_id or secrets.token_hex(16)
             if not effective_correlation_id or effective_correlation_id.strip() != effective_correlation_id:
@@ -6862,19 +6909,39 @@ def amend_disclosure_exact(
     return {**result, "status": "applied"}
 
 
-def resume_run(run_dir: Path, queue_root: Path) -> dict[str, Any]:
-    state = read_run_state(run_dir, queue_root)
-    if state.get("disclosure_amendment") or (run_dir / pipeline.DISCLOSURE_AMENDMENT_FILE).exists() or (run_dir / "disclosure-amendment-review.json").exists():
-        snapshot = json.loads((run_dir / pipeline.DISCLOSURE_AMENDMENT_FILE).read_text(encoding="utf-8"))
-        _disclosure_amendment_context(run_dir.resolve(), Path(snapshot["job_queue_root"]))
-    if state.get("error_type") == "LocalePlanValidationError":
-        state.pop("last_job_id", None)
-    state["status"] = "active"
-    state.pop("error_type", None)
-    state.pop("error_code", None)
-    state.pop("result", None)
-    _write_state(queue_root.resolve(), state)
-    return state
+def resume_run(
+    run_dir: Path, queue_root: Path, *, publisher_state_root: Path | None = None,
+    publisher_journal: publisher.MutationJournal | None = None,
+) -> dict[str, Any]:
+    brief = _brief(run_dir.resolve())
+    owner_journal, publisher_state_root = _native_owner_journal(brief, publisher_state_root, publisher_journal)
+    if owner_journal is not None:
+        _validate_formal_runtime(queue_root)
+    owner_scope = owner_journal.state_scope(publisher_state_root, blocking=True) if owner_journal else nullcontext()
+    with owner_scope:
+        if owner_journal is not None:
+            owner_journal._acquire_state(blocking=True)
+        run_scope = _run_identity_lock(str(brief["run_id"]), queue_root) if owner_journal else nullcontext()
+        with run_scope:
+            state = read_run_state(run_dir, queue_root)
+            current_brief = _brief(run_dir.resolve())
+            pipeline.validate_registered_create_input(state, current_brief)
+            if owner_journal is not None:
+                _assert_native_owner_available(
+                    owner_journal, queue_root, publisher_state_root, current_brief,
+                    exclude_run_ids=frozenset({str(state["run_id"])}),
+                )
+            if state.get("disclosure_amendment") or (run_dir / pipeline.DISCLOSURE_AMENDMENT_FILE).exists() or (run_dir / "disclosure-amendment-review.json").exists():
+                snapshot = json.loads((run_dir / pipeline.DISCLOSURE_AMENDMENT_FILE).read_text(encoding="utf-8"))
+                _disclosure_amendment_context(run_dir.resolve(), Path(snapshot["job_queue_root"]))
+            if state.get("error_type") == "LocalePlanValidationError":
+                state.pop("last_job_id", None)
+            state["status"] = "active"
+            state.pop("error_type", None)
+            state.pop("error_code", None)
+            state.pop("result", None)
+            _write_state(queue_root.resolve(), state)
+            return state
 
 
 SAME_GENERATION_PLAN_RETRY_FILES = {

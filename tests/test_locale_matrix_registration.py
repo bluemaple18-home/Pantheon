@@ -72,20 +72,34 @@ def test_new_state_missing_pin_is_rejected_without_backfill(registered_pair: dic
 
 def test_reservation_activation_uses_same_input_binding(registered_pair: dict, tmp_path: Path) -> None:
     item = registered_pair
+    # 首次 pin 的正例使用獨立 authority；原 fixture 的同 slot owner 保留不動。
+    queue = tmp_path / "reservation-private-queue"
+    state_root = tmp_path / "reservation-private-state"
+    original_path = coordinator._state_path(item["a"]["run_id"], item["queue"])
+    original_bytes = original_path.read_bytes()
     brief = deepcopy(item["a"])
     brief["run_id"] = "reserved-run"
     staging = tmp_path / "staging" / brief["run_id"]
     target = tmp_path / "activated" / brief["run_id"]
     target.parent.mkdir()
     pipeline.write_json(staging / "brief.json", brief)
-    coordinator._reserve_run_identity(brief["run_id"], target, item["queue"], "correlation", "token")
-    state = coordinator._activate_run_reservation(brief["run_id"], staging, target, item["queue"], "correlation", "token")
+    coordinator._reserve_run_identity(brief["run_id"], target, queue, "correlation", "token")
+    state = coordinator._activate_run_reservation(
+        brief["run_id"], staging, target, queue, "correlation", "token", publisher_state_root=state_root,
+    )
     assert state["create_input"] == pipeline.create_input_from_brief(brief)
+    state_path = coordinator._state_path(brief["run_id"], queue)
+    first_binding_bytes = state_path.read_bytes()
     replacement = deepcopy(item["b"])
     replacement["run_id"] = brief["run_id"]
+    pipeline.validate_new_brief(replacement)
+    pipeline.validate_locale_matrix_brief(item["root"], replacement)
     pipeline.write_json(target / "brief.json", replacement)
     with pytest.raises(ValueError, match="create input"):
-        coordinator.register_run(target, item["queue"], publisher_state_root=item["publisher_state_root"])
+        coordinator.register_run(target, queue, publisher_state_root=state_root)
+    assert state_path.read_bytes() == first_binding_bytes
+    assert len(list((queue / "runs").glob("*.json"))) == 1
+    assert original_path.read_bytes() == original_bytes
 
 
 class _NeverClient:
