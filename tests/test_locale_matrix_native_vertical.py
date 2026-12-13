@@ -249,6 +249,12 @@ console.log(JSON.stringify({ originals: listArticleRecords().filter(r => r.id ==
         assert article["answer"] in markup
         assert not (root / "app/web/seo/articles/astrology" / target["urlSlug"] / "index.html").exists()
         assert f"https://www.mysticpantheon.com{path}" in (root / "app/web/sitemap.xml").read_text(encoding="utf-8")
+        hub_markup = (root / "app/web/articles.html").read_text(encoding="utf-8")
+        hub_paths = re.findall(r'<a class="home-article-card" href="([^"]+)"', hub_markup)
+        assert len(hub_paths) == 12
+        assert hub_paths.count(path) == 1
+        _event("article_hub", locale=locale, canonical=path, native_card_count=hub_paths.count(path),
+               total_cards=len(hub_paths))
         assert len(list((queue / "runs").glob("*.json"))) == 1
         assert not (queue / "translation-pending-dependencies").exists()
         ledger = publisher._load_ledger(state_root)

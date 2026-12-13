@@ -52,7 +52,11 @@ import { listArticleLocaleRecords } from './app/web/static/article-locales.js';
 import { projectArticleHubCards } from './app/web/static/articles.js';
 const buildArticleContent = createArticleContentBatch();
 const articles = listArticleRecords();
-const hubCards = new Map(projectArticleHubCards(articles, { getArticlePath, getProductThemeRecord })
+const nativeArticles = listArticleLocaleRecords().filter(r => r.origin === 'native');
+const hubCards = new Map(projectArticleHubCards([...articles, ...nativeArticles], {
+  getArticlePath: article => article.origin === 'native' ? article.canonicalPath : getArticlePath(article),
+  getProductThemeRecord,
+})
   .map((card) => [card.path, card]));
 const records = articles.map((article) => {
   const path = getArticlePath(article);
@@ -86,9 +90,10 @@ const records = articles.map((article) => {
   };
 });
 // 獨立新文仍以locale table為權威，只在發布彙整投影為prerender page。
-for (const record of listArticleLocaleRecords().filter(r => r.origin === 'native')) {
+for (const record of nativeArticles) {
   const content = buildArticleContent(record.canonicalPath, 'https://www.mysticpantheon.com');
   records.push({
+    ...(hubCards.has(record.canonicalPath) ? { hubCard: hubCards.get(record.canonicalPath) } : {}),
     ...record, id: record.articleId, path: record.canonicalPath, legacyPaths: [],
     answer: content.answer, faq: content.faq, bodySections: content.bodySections,
     productLabel: content.productLabel, productHub: record.product,
