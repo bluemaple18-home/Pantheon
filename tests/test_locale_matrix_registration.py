@@ -38,8 +38,8 @@ def registered_pair(snapshot_repo: tuple[Path, str], tmp_path: Path, monkeypatch
         briefs.append(brief)
     run_dir, queue = tmp_path / "runs" / briefs[0]["run_id"], tmp_path / "queue"
     pipeline.write_json(run_dir / "brief.json", briefs[0])
-    state = coordinator.register_run(run_dir, queue)
-    return {"root": root, "run_dir": run_dir, "queue": queue, "a": briefs[0], "b": briefs[1], "state": state}
+    state = coordinator.register_run(run_dir, queue, publisher_state_root=tmp_path / "publisher-state")
+    return {"root": root, "run_dir": run_dir, "queue": queue, "a": briefs[0], "b": briefs[1], "state": state, "publisher_state_root": tmp_path / "publisher-state"}
 
 
 def test_real_git_a_to_b_reentry_refuses_and_preserves_a(registered_pair: dict) -> None:
@@ -49,7 +49,7 @@ def test_real_git_a_to_b_reentry_refuses_and_preserves_a(registered_pair: dict) 
     assert coordinator._identity_envelope_from_brief(item["a"]) == coordinator._identity_envelope_from_brief(item["b"])
     pipeline.write_json(item["run_dir"] / "brief.json", item["b"])
     with pytest.raises(ValueError, match="create input"):
-        coordinator.register_run(item["run_dir"], item["queue"])
+        coordinator.register_run(item["run_dir"], item["queue"], publisher_state_root=item["publisher_state_root"])
     assert path.read_bytes() == before
     assert item["state"]["create_input"] == {
         "schema_version": 1, "source": item["a"]["source"], "brief_sha256": pipeline.article_sha256(item["a"]),
@@ -66,7 +66,7 @@ def test_new_state_missing_pin_is_rejected_without_backfill(registered_pair: dic
     pipeline.write_json(path, state)
     before = path.read_bytes()
     with pytest.raises(ValueError, match="create input"):
-        coordinator.register_run(item["run_dir"], item["queue"])
+        coordinator.register_run(item["run_dir"], item["queue"], publisher_state_root=item["publisher_state_root"])
     assert path.read_bytes() == before
 
 
@@ -85,7 +85,7 @@ def test_reservation_activation_uses_same_input_binding(registered_pair: dict, t
     replacement["run_id"] = brief["run_id"]
     pipeline.write_json(target / "brief.json", replacement)
     with pytest.raises(ValueError, match="create input"):
-        coordinator.register_run(target, item["queue"])
+        coordinator.register_run(target, item["queue"], publisher_state_root=item["publisher_state_root"])
 
 
 class _NeverClient:
@@ -190,3 +190,30 @@ def test_runner_accepts_original_prompt_and_rejects_stale_other_snapshot(registe
     result = runner.process_once(jobs, generate_json=generate, lane="new")
     assert result["status"] == ("processed" if queued == "a" else "failed")
     assert len(calls) == (1 if queued == "a" else 0)
+
+
+@pytest.mark.parametrize("replacement_mode", ["optimize", "rewrite_existing_body"])
+def test_registered_create_cannot_bypass_pin_by_switching_mode(registered_pair: dict, replacement_mode: str) -> None:
+    item = registered_pair
+    if replacement_mode == "optimize":
+        replacement = {
+            "schema_version": 1, "run_id": item["a"]["run_id"], "mode": "optimize",
+            "allowed_fields": ["title", "description", "answer"],
+            "articles": [{"article_id": "TOPIC-FIRST", "canonical_path": "/articles/astrology/astrology-0001",
+                          "source_file": "app/web/static/fixture.js",
+                          "current": {"title": "既有標題", "description": "既有說明", "answer": "既有答案"}}],
+        }
+        pipeline.validate_optimize_brief(replacement)
+    else:
+        from test_agy_seo_copy_pipeline import make_rewrite_brief
+        replacement = make_rewrite_brief("TOPIC-FIRST")
+        replacement["run_id"] = item["a"]["run_id"]
+        pipeline.validate_rewrite_brief(replacement)
+    state_path = coordinator._state_path(item["a"]["run_id"], item["queue"])
+    original_state = state_path.read_bytes()
+    pipeline.write_json(item["run_dir"] / "brief.json", replacement)
+    client = _NeverClient(item["queue"])
+    with pytest.raises(ValueError, match="create input"):
+        pipeline.run_writer_reviewer(item["run_dir"], client, max_repairs=0)
+    assert client.calls == 0
+    assert state_path.read_bytes() == original_state

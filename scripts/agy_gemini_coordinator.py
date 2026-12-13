@@ -884,6 +884,7 @@ def register_run(
     queue_root: Path,
     *,
     correlation_id: str | None = None,
+    publisher_state_root: Path | None = None, publisher_journal: publisher.MutationJournal | None = None,
 ) -> dict[str, Any]:
     """將一個本機私密 run 登記為 active；不建立外部 request。"""
     _validate_formal_runtime(queue_root)
@@ -899,42 +900,65 @@ def register_run(
             },
         )
     path = _state_path(str(brief["run_id"]), queue_root.resolve())
-    with _run_identity_lock(str(brief["run_id"]), queue_root):
-        if path.exists():
-            state = json.loads(path.read_text(encoding="utf-8"))
-            if state.get("run_dir") != str(resolved) or state.get("run_id") != brief["run_id"]:
-                raise ValueError("registered run identity collision")
-            if _validate_identity_envelope(state.get("identity_envelope")) != identity_envelope:
-                raise ValueError("registered run identity envelope mismatch")
-            pipeline.validate_registered_create_input(state, brief)
+    owner_journal = None
+    owner_scope = nullcontext()
+    if pipeline.create_input_from_brief(brief) is not None:
+        if publisher_state_root is None and publisher_journal is not None:
+            publisher_state_root = publisher_journal._state_root
+        if publisher_state_root is None and os.environ.get("PANTHEON_FORMAL_RUNTIME") == "1":
+            publisher_state_root = Path(os.environ["PANTHEON_RUNTIME_PUBLISHER_STATE_ROOT"])
+        if publisher_state_root is None or not publisher_state_root.is_absolute():
+            raise ValueError("create input owner admission requires explicit publisher_state_root")
+        publisher_state_root = publisher_state_root.resolve()
+        owner_journal = publisher_journal or publisher.MutationJournal(pipeline.CREATE_INPUT_REPO_ROOT, publisher.run_git)
+        owner_scope = owner_journal.state_scope(publisher_state_root, blocking=True)
+    with owner_scope:
+        if owner_journal is not None:
+            owner_journal._acquire_state(blocking=True)
+        with _run_identity_lock(str(brief["run_id"]), queue_root):
+            if path.exists():
+                state = json.loads(path.read_text(encoding="utf-8"))
+                if state.get("run_dir") != str(resolved) or state.get("run_id") != brief["run_id"]:
+                    raise ValueError("registered run identity collision")
+                if _validate_identity_envelope(state.get("identity_envelope")) != identity_envelope:
+                    raise ValueError("registered run identity envelope mismatch")
+                pipeline.validate_registered_create_input(state, brief)
+                return state
+            if owner_journal is not None:
+                for article in brief["articles"]:
+                    owners = publisher.locale_slot_owners(
+                        owner_journal.repo_root, queue_root.resolve(), publisher_state_root,
+                        article["target"]["id"], brief["source"]["locale"], target=article["target"],
+                    )
+                    if owners:
+                        raise ValueError("locale slot already has an owner or URL reservation")
+            now = _now()
+            effective_correlation_id = correlation_id or secrets.token_hex(16)
+            if not effective_correlation_id or effective_correlation_id.strip() != effective_correlation_id:
+                raise ValueError("correlation id is required")
+            state = {
+                "schema_version": 1,
+                "run_id": brief["run_id"],
+                "run_dir": str(resolved),
+                "status": "active",
+                "correlation_id": effective_correlation_id,
+                "registered_at": now,
+                "updated_at": now,
+                "identity_envelope": identity_envelope,
+            }
+            mode = str(identity_envelope["mode"])
+            lane = str(identity_envelope["lane"])
+            state["routing_schema_version"] = ROUTING_SCHEMA_VERSION
+            state["mode"] = mode
+            state["lane"] = lane
+            create_input = pipeline.create_input_from_brief(brief)
+            if create_input is not None:
+                pipeline.validate_locale_matrix_brief(pipeline.CREATE_INPUT_REPO_ROOT, brief)
+                state["create_input"] = create_input
+            if "create_redraft" in brief:
+                state["create_redraft"] = brief["create_redraft"]
+            atomic_write_json(path, state)
             return state
-        now = _now()
-        effective_correlation_id = correlation_id or secrets.token_hex(16)
-        if not effective_correlation_id or effective_correlation_id.strip() != effective_correlation_id:
-            raise ValueError("correlation id is required")
-        state = {
-            "schema_version": 1,
-            "run_id": brief["run_id"],
-            "run_dir": str(resolved),
-            "status": "active",
-            "correlation_id": effective_correlation_id,
-            "registered_at": now,
-            "updated_at": now,
-            "identity_envelope": identity_envelope,
-        }
-        mode = str(identity_envelope["mode"])
-        lane = str(identity_envelope["lane"])
-        state["routing_schema_version"] = ROUTING_SCHEMA_VERSION
-        state["mode"] = mode
-        state["lane"] = lane
-        create_input = pipeline.create_input_from_brief(brief)
-        if create_input is not None:
-            pipeline.validate_locale_matrix_brief(pipeline.CREATE_INPUT_REPO_ROOT, brief)
-            state["create_input"] = create_input
-        if "create_redraft" in brief:
-            state["create_redraft"] = brief["create_redraft"]
-        atomic_write_json(path, state)
-        return state
 
 
 def read_run_state(run_dir: Path, queue_root: Path) -> dict[str, Any]:

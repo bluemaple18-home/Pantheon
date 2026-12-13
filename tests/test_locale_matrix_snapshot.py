@@ -58,6 +58,15 @@ def snapshot_repo(tmp_path: Path) -> tuple[Path, str]:
     root = tmp_path / "repository"
     root.mkdir()
     _git(root, "init", "-q", "-b", "main")
+    (root / "package.json").write_text('{"type":"module"}', encoding="utf-8")
+    metadata = root / "app/web/static"
+    metadata.mkdir(parents=True)
+    (metadata / "article-registry.js").write_text(
+        "export const listArticleRecords = () => []; export const getArticlePath = r => r.path;", encoding="utf-8",
+    )
+    (metadata / "article-locales.js").write_text(
+        "export const listArticleLocaleRecords = () => []; export const localizedArticlePath = (p,l) => '/' + l + p;", encoding="utf-8",
+    )
     for locale in ("zh-TW", "en", "ja", "ko"):
         _write_sources(root, locale, locale)
     return root, _commit(root, "approved fixture A")

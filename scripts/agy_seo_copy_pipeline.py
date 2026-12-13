@@ -5229,12 +5229,12 @@ def run_writer_reviewer(run_dir: Path, client: GeminiClient, max_repairs: int = 
     if (run_dir / DISCLOSURE_AMENDMENT_FILE).exists() or (run_dir / "disclosure-amendment-review.json").exists():
         raise ValueError("disclosure amendment requires reviewer-only outbox tick")
     brief = json.loads((run_dir / "brief.json").read_text(encoding="utf-8"))
+    check_create_run_input(
+        run_dir, getattr(client, "legacy_queue_root", None) or getattr(client, "queue_root", None), brief,
+    )
     mode = str(brief.get("mode"))
     if mode == "create":
         validate_new_brief(brief)
-        check_create_run_input(
-            run_dir, getattr(client, "legacy_queue_root", None) or getattr(client, "queue_root", None), brief,
-        )
     elif mode == "optimize":
         validate_optimize_brief(brief)
     else:

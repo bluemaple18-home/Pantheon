@@ -3924,6 +3924,219 @@ def _load_completed_run(state_path: Path) -> tuple[dict[str, Any], dict[str, Any
 
 
 
+
+def _locale_published_slot_metadata(repo_root: Path) -> list[dict[str, Any]]:
+    """只投影既有原文／語系 record 身分與 URL，不載入正文 graph 或 C1 cache。"""
+    script = """
+import { getArticlePath, listArticleRecords } from './app/web/static/article-registry.js';
+import { listArticleLocaleRecords, localizedArticlePath } from './app/web/static/article-locales.js';
+const originals = listArticleRecords().map(r => ({article_id: r.id, locale: 'zh-TW', url: getArticlePath(r)}));
+const paths = new Map(originals.map(r => [r.article_id, r.url]));
+const localized = listArticleLocaleRecords().map(r => ({article_id: r.articleId, locale: r.locale,
+  url: localizedArticlePath(r.sourcePath, r.locale), source_path: r.sourcePath,
+  original_path: paths.get(r.articleId) || null}));
+console.log(JSON.stringify([...originals, ...localized]));
+"""
+    try:
+        rows = json.loads(pipeline._run_registry_node_script(repo_root, script).stdout)
+        if not isinstance(rows, list):
+            raise ValueError("published metadata must be a list")
+        return rows
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        raise PublishBlocked("locale slot published metadata is unknown") from error
+
+
+def locale_slot_owners(
+    repo_root: Path, queue_root: Path, state_root: Path, article_id: str, locale: str, *,
+    exclude_run_ids: frozenset[str] = frozenset(), target: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """只由既有 facts 衍生占位；未知依已具名身分限域，不保存第二份索引。"""
+    if not article_id or locale not in ("zh-TW", "en", "ja", "ko"):
+        raise PublishBlocked("locale slot identity is unknown")
+    target_url = (("" if locale == "zh-TW" else f"/{locale}") + _article_path(target)) if target else None
+    owners: list[dict[str, Any]] = []
+    named: list[dict[str, Any]] = []
+
+    def read(path: Path) -> dict[str, Any]:
+        try:
+            if path.is_symlink():
+                raise ValueError("symlink")
+            value = _read_json(path)
+            if not isinstance(value, dict):
+                raise ValueError("not an object")
+            return value
+        except (OSError, ValueError) as error:
+            raise PublishBlocked(f"locale slot identity is unknown: {path}") from error
+
+    def unrelated(ids: list[str], fact_locale: str | None, url: str | None = None) -> bool:
+        if fact_locale in ("zh-TW", "en", "ja", "ko") and fact_locale != locale:
+            return True
+        return article_id not in ids and (target_url is None or (url is not None and url != target_url))
+
+    def add(kind: str, ids: list[str], fact_locale: str | None, run_id: str | None, url: str | None = None) -> None:
+        if run_id in exclude_run_ids or unrelated(ids, fact_locale, url):
+            return
+        if fact_locale not in ("zh-TW", "en", "ja", "ko"):
+            raise PublishBlocked("locale slot related owner locale is unknown")
+        if article_id in ids or (target_url is not None and url == target_url):
+            owners.append({"kind": kind, "run_id": run_id, "article_ids": ids, "locale": fact_locale, "url": url})
+        elif target_url is not None:
+            raise PublishBlocked("locale slot related owner URL is unknown")
+
+    published = _locale_published_slot_metadata(repo_root)
+    for row in published:
+        if not isinstance(row, dict):
+            raise PublishBlocked("locale slot published identity is unknown")
+        ids = [row.get("article_id")]
+        if unrelated(ids, row.get("locale"), row.get("url")):
+            continue
+        if (not ids[0] or not row.get("url")
+                or (row.get("locale") != "zh-TW" and row.get("source_path") != row.get("original_path"))):
+            raise PublishBlocked("locale slot related published identity is unknown")
+        add("published", ids, row.get("locale"), None, row.get("url"))
+
+    def source_url(ids: list[str], fact_locale: str | None) -> str | None:
+        paths = {row["url"] for row in published if row.get("locale") == "zh-TW" and row.get("article_id") in ids}
+        if len(paths) == 1 and fact_locale in ("zh-TW", "en", "ja", "ko"):
+            return ("" if fact_locale == "zh-TW" else f"/{fact_locale}") + paths.pop()
+        return None
+
+    def remember(ids: list[str], fact_locale: str | None, run_id: str, url: str | None = None) -> None:
+        named.append({"ids": ids, "locale": fact_locale, "run_id": run_id,
+                      "namespace": hashlib.sha256(run_id.encode()).hexdigest()[:24], "url": url})
+
+    for path in sorted((queue_root / "translation-pending-dependencies").glob("*.json")):
+        row = read(path)
+        ids, fact_locale, run_id = [row.get("source_article_id")], row.get("locale"), row.get("run_id")
+        url = source_url(ids, fact_locale)
+        valid = (isinstance(ids[0], str) and bool(ids[0]) and isinstance(run_id, str) and bool(run_id)
+                 and fact_locale in ("en", "ja", "ko")
+                 and row.get("payload_digest") == pipeline.article_sha256({k: v for k, v in row.items() if k != "payload_digest"}))
+        if valid:
+            remember(ids, fact_locale, run_id, url)
+        if unrelated(ids, fact_locale, url):
+            continue
+        if not valid:
+            raise PublishBlocked("locale slot related pending identity is unknown")
+        add("pending_dependency", ids, fact_locale, run_id, url)
+
+    ledger = _load_ledger(state_root)
+    for bucket in ("published_runs", "rewrite_released_runs"):
+        for row in ledger[bucket]:
+            ids, run_id = row.get("article_ids"), row.get("run_id")
+            if not isinstance(ids, list) or not isinstance(run_id, str):
+                raise PublishBlocked("locale slot ledger article identity is unknown")
+            binding = row.get("create_input")
+            fact_locale = (binding.get("source") or {}).get("locale") if isinstance(binding, dict) else "zh-TW"
+            if bucket == "published_runs":
+                remember(ids, fact_locale, run_id, source_url(ids, fact_locale))
+                add("published_ledger", ids, fact_locale, run_id, source_url(ids, fact_locale))
+            for source_id in ids:
+                for seed_locale in ("en", "ja", "ko"):
+                    translation_id = multilingual.translation_run_id(run_id, source_id, seed_locale)
+                    if translation_id in row.get("translation_run_ids", []):
+                        remember([source_id], seed_locale, translation_id, source_url([source_id], seed_locale))
+            if row.get("translation_seed_status") == "pending" or row.get("translation_seed_errors"):
+                for seed_locale in ("en", "ja", "ko"):
+                    add("pending_seed", ids, seed_locale, run_id, source_url(ids, seed_locale))
+    for row in ledger["translation_published_runs"]:
+        ids, fact_locale = [row.get("article_id")], row.get("locale")
+        if unrelated(ids, fact_locale, source_url(ids, fact_locale)):
+            continue
+        if not ids[0]:
+            raise PublishBlocked("locale slot related translation ledger identity is unknown")
+        add("published_translation_ledger", ids, fact_locale, row.get("run_id"), source_url(ids, fact_locale))
+
+    jobs: list[dict[str, Any]] = []
+    roots = [queue_root, *sorted((queue_root / "lanes").glob("*"))]
+    for root in roots:
+        for kind in ("approved", "outbox", "processing"):
+            for path in sorted((root / kind).glob("*.json")):
+                request = read(path)
+                if not isinstance(request.get("namespace"), str):
+                    raise PublishBlocked("locale slot queue work namespace is unknown")
+                jobs.append({"kind": kind, "namespace": request["namespace"]})
+
+    for path in sorted((queue_root / "runs").glob("*.json")):
+        try:
+            state = read(path)
+        except PublishBlocked:
+            hints = [fact for fact in named if fact["namespace"] == path.stem]
+            if hints and all(unrelated(fact["ids"], fact["locale"], fact["url"]) for fact in hints):
+                continue
+            raise
+        run_id = state.get("run_id")
+        if run_id in exclude_run_ids:
+            continue
+        identity = state.get("identity_envelope")
+        # 單純 run-ID reservation 尚無具名文章，不能占未知未來 topic。
+        if state.get("status") == "reserved" and identity is None:
+            continue
+        if not isinstance(identity, dict) or not isinstance(identity.get("article_ids"), list):
+            hints = [fact for fact in named if fact["namespace"] == path.stem]
+            if hints and all(unrelated(fact["ids"], fact["locale"], fact["url"]) for fact in hints):
+                continue
+            raise PublishBlocked("locale slot queue article identity is unknown")
+        ids = identity["article_ids"]
+        if not ids or any(not isinstance(value, str) or not value for value in ids) or not isinstance(run_id, str):
+            raise PublishBlocked("locale slot queue article identity is unknown")
+        mode = identity.get("mode")
+        if mode == "create":
+            binding = state.get("create_input")
+            fact_locale = (binding.get("source") or {}).get("locale") if isinstance(binding, dict) else "zh-TW"
+        elif mode == "translate_existing":
+            hints = [fact["locale"] for fact in named if fact["run_id"] == run_id]
+            match = re.match(r"^auto-i18n-(en|ja|ko)-", run_id)
+            fact_locale = state.get("locale") or (hints[0] if hints else match.group(1) if match else None)
+        elif mode == "rewrite_existing_body":
+            continue
+        else:
+            if article_id not in ids and target_url is None:
+                continue
+            raise PublishBlocked("locale slot related queue mode is unknown")
+        run_dir = Path(str(state.get("run_dir") or ""))
+        native_urls: list[tuple[list[str], str]] = []
+        if mode == "create" and target_url is not None and fact_locale == locale:
+            owner_brief = read(run_dir / "brief.json")
+            if state.get("create_input") is not None:
+                pipeline.validate_create_input(state, owner_brief)
+            for article in owner_brief.get("articles", []):
+                owner_target = article.get("target")
+                if not isinstance(owner_target, dict) or owner_target.get("id") not in ids:
+                    raise PublishBlocked("locale slot native target identity is unknown")
+                url = ("" if locale == "zh-TW" else f"/{locale}") + _article_path(owner_target)
+                native_urls.append(([owner_target["id"]], url))
+                remember([owner_target["id"]], fact_locale, run_id, url)
+            if not native_urls:
+                raise PublishBlocked("locale slot native target identity is unknown")
+            if all(unrelated(owner_ids, fact_locale, url) for owner_ids, url in native_urls):
+                continue
+        else:
+            remember(ids, fact_locale, run_id, source_url(ids, fact_locale))
+            if unrelated(ids, fact_locale, source_url(ids, fact_locale)):
+                continue
+        if not run_dir.is_dir():
+            raise PublishBlocked("locale slot related run directory is unknown")
+        namespace = hashlib.sha256(run_id.encode()).hexdigest()[:24]
+        residual = (state.get("last_job_id") or state.get("result") or state.get("failed_external_job_replacement")
+                    or state.get("error_code") or any(job["namespace"] == namespace for job in jobs)
+                    or any(item.name not in {"brief.json", "public-brief.json", ".approved-stage.lock"} for item in run_dir.iterdir()))
+        if state.get("status") == "failed" and not residual:
+            continue
+        if native_urls:
+            for owner_ids, url in native_urls:
+                add("queued_native_url", owner_ids, fact_locale, run_id, url)
+        else:
+            add("queued_native" if mode == "create" else "queued_translation", ids, fact_locale, run_id, source_url(ids, fact_locale))
+    for job in jobs:
+        hints = [fact for fact in named if fact["namespace"] == job["namespace"]]
+        if not hints:
+            raise PublishBlocked("locale slot executable work has no known metadata identity")
+        for fact in hints:
+            add(job["kind"], fact["ids"], fact["locale"], fact["run_id"], fact["url"])
+    return owners
+
+
 def _validated_create_publication_input(
     repo_root: Path, state: dict[str, Any], candidate: dict[str, Any],
 ) -> dict[str, Any] | None:
