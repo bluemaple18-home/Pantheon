@@ -3984,6 +3984,15 @@ def locale_slot_owners(
             raise PublishBlocked("locale slot related owner URL is unknown")
 
     published = _locale_published_slot_metadata(repo_root)
+    if target_url is None:
+        # 翻譯沿已發布原文 URL；不同文章 ID 仍共用同一 locale URL namespace。
+        original_urls = [row.get("url") for row in published if isinstance(row, dict)
+                         and row.get("locale") == "zh-TW" and row.get("article_id") == article_id]
+        if original_urls:
+            if (any(not isinstance(url, str) or not url.startswith("/") for url in original_urls)
+                    or len(set(original_urls)) != 1):
+                raise PublishBlocked("locale slot related original URL is unknown")
+            target_url = ("" if locale == "zh-TW" else f"/{locale}") + original_urls[0]
     for row in published:
         if not isinstance(row, dict):
             raise PublishBlocked("locale slot published identity is unknown")

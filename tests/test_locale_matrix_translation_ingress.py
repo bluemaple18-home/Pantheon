@@ -201,3 +201,71 @@ def test_fresh_ja_normal_entry_forwards_control_root(owner_context: dict, monkey
         assert record["locale"] == "ja"
         if borrowed:
             assert journal._scope_active and journal._locks is not None
+
+
+def _cross_article_native_owner(context: dict, canonical: str) -> tuple[dict, dict]:
+    """原文 metadata 與 native 來自不同文章；僅比既有 URL，不讀正文。"""
+    from test_locale_matrix_snapshot import _commit
+
+    article_id = "ASC-AQUARIUS"
+    registry = context["root"] / "app/web/static/article-registry.js"
+    registry.write_text(
+        "export const listArticleRecords = () => "
+        + json.dumps([{"id": article_id, "path": canonical}])
+        + "; export const getArticlePath = r => r.path;", encoding="utf-8",
+    )
+    _commit(context["root"], "published original metadata for translation URL")
+    brief_path, state = _register_native(context, "native-url-owner")
+    state_path = coordinator._state_path(state["run_id"], context["queue"])
+    target = json.loads(brief_path.read_text())["articles"][0]["target"]
+    assert target["id"] != article_id
+    assert "/en" + publisher._article_path(target) == "/en/articles/astrology/astrology-0001"
+    source = _source()
+    source["article_id"], source["canonical_path"] = article_id, canonical
+    before = {path: path.read_bytes() for path in (brief_path, state_path)}
+    return source, before
+
+
+def test_different_article_native_keeps_same_translation_url_before_body(owner_context: dict) -> None:
+    context = owner_context
+    canonical = "/articles/astrology/astrology-0001"
+    source, before = _cross_article_native_owner(context, canonical)
+    calls = []
+    journal = publisher.MutationJournal(context["root"], publisher.run_git)
+    with journal.state_scope(context["state_root"]) as admitted:
+        assert admitted
+        locks = journal._locks
+        records = multilingual.enqueue_article_translations(
+            context["root"], context["queue"], source_run_id="legacy-rewrite-source", article_id=source["article_id"],
+            locales=["en"], lane="i18n-rewrite", source_loader=lambda *args: calls.append(args) or source,
+            publisher_state_root=context["state_root"], publisher_journal=journal,
+        )
+        assert journal._scope_active and journal._locks is locks
+    print(json.dumps({"native_article_id": "TOPIC-FIRST", "translation_article_id": source["article_id"],
+                      "native_url": "/en/articles/astrology/astrology-0001", "translation_url": "/en" + canonical,
+                      "body_loader_calls": len(calls), "returned_records": len(records),
+                      "queue_states": len(list((context["queue"] / "runs").glob("*.json"))), "provider_used": False}))
+    assert calls == []
+    assert records == []
+    assert {path: path.read_bytes() for path in before} == before
+    assert len(list((context["queue"] / "runs").glob("*.json"))) == 1
+    assert not (context["queue"] / "translation-runs").exists()
+
+
+@pytest.mark.parametrize(("canonical", "locale"), [
+    ("/articles/astrology/astrology-0002", "en"),
+    ("/articles/astrology/astrology-0001", "ja"),
+])
+def test_other_translation_url_or_locale_can_continue(owner_context: dict, canonical: str, locale: str) -> None:
+    context = owner_context
+    source, before = _cross_article_native_owner(context, canonical)
+    calls = []
+    records = multilingual.enqueue_article_translations(
+        context["root"], context["queue"], source_run_id="legacy-rewrite-source", article_id=source["article_id"],
+        locales=[locale], lane="i18n-rewrite", source_loader=lambda *args: calls.append(args) or source,
+        publisher_state_root=context["state_root"],
+    )
+    assert len(calls) == 1
+    assert [record["locale"] for record in records] == [locale]
+    assert len(list((context["queue"] / "runs").glob("*.json"))) == 2
+    assert {path: path.read_bytes() for path in before} == before
