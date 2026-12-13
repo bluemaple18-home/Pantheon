@@ -3940,6 +3940,10 @@ def _hydrate_create_publication_policy(
     route = _article_route({**target, **({"locale": locale} if locale != "zh-TW" else {})})
     if not route:
         raise CandidateValidationError("create target cannot determine canonical route")
+    disclosure = CREATE_EVIDENCE_DISCLOSURE
+    if locale != "zh-TW":
+        from scripts import agy_multilingual_pipeline as multilingual
+        disclosure = multilingual.LOCALE_EDITORIAL_CONTRACTS[locale]["disclosure"]
     contract = {
         "policyVersion": policy["policy_version"],
         "canonical": f"{policy['site_origin']}{route}",
@@ -3952,8 +3956,7 @@ def _hydrate_create_publication_policy(
         "evidence": {
             "mode": "cultural_reflection",
             "sources": [],
-            "disclosure": ("This article offers cultural reflection, not a diagnosis or a prediction of individual outcomes."
-                           if locale == "en" else CREATE_EVIDENCE_DISCLOSURE),
+            "disclosure": disclosure,
         },
         "published": target.get("published"),
         "modified": target.get("updated"),

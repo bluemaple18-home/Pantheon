@@ -14,6 +14,7 @@ from scripts import agy_gemini_coordinator as coordinator
 from scripts import agy_gemini_outbox as outbox
 from scripts import agy_gemini_runner as runner
 from scripts import agy_seo_copy_pipeline as pipeline
+from scripts import agy_multilingual_pipeline as multilingual
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -58,8 +59,53 @@ def _english_payload() -> dict:
     }]}
 
 
+def _fixture_payload(locale: str) -> dict:
+    """同一路徑的母語測試資料，不代表任何正式SEO批准。"""
+    if locale == "en":
+        return _english_payload()
+    profiles = {
+        "ja": {
+            "primaryKeyword": "牡羊座の仕事", "title": "牡羊座の仕事を振り返る：伝え方とチームワークの工夫",
+            "description": "牡羊座の仕事という見方をきっかけに、急な依頼、引き継ぎ、フィードバックへの対応を具体的に振り返ります。占星術は能力の診断や昇進の予測ではありません。",
+            "answer": "牡羊座の仕事という見方は、行動の早さや率直な伝え方を振り返るきっかけになります。実際の会議や引き継ぎの例を確認し、周囲の意見も聞きながら小さな改善を試しましょう。星座だけで適職や将来の結果を決めることはできません。",
+            "secondaryKeywords": ["牡羊座のチームワーク", "仕事の振り返り"],
+            "tags": ["Pantheon", "牡羊座", "仕事", "チームワーク", "占星術", "伝え方", "振り返り", "引き継ぎ", "フィードバック"],
+            "faq": [("星座で向いている仕事が決まりますか？", "決まりません。経験、興味、生活上の条件と仕事の内容を比べることが先です。星座の説明は、確かめられる質問を考えるための材料として使います。"), ("厳しい指摘を受けたらどうすればよいですか？", "最近の具体例を一つ聞き、理解した内容を自分の言葉で確かめます。次の仕事で試す行動を一つ決め、その結果を相手と振り返ります。"), ("意見の違いは星座のせいですか？", "作業量、役割の認識、情報不足など、ほかの理由も考えられます。占星術の説明に当てはめる前に、実際の状況を確認してください。")],
+            "sections": [
+                ("急な依頼を受ける前に確認する", ["牡羊座の仕事という見方は、急ぎの依頼への対応を振り返るきっかけになります。", "会議中に追加作業を頼まれたら、今の仕事のどれを後ろに回すのかを上司と確認します。", "内容と期限を書き残し、その場の勢いだけで返事をしないようにします。"]),
+                ("引き継ぎの情報を見える形にする", ["別の時間帯で働く同僚に作業を渡すときは、未解決の質問を一覧にします。", "それぞれの質問を誰が確認するのかを記し、合意した連絡先に共有します。", "相手が資料を開けるかも確かめると、速さだけを優先した行き違いを減らせます。"]),
+                ("フィードバックを具体例で聞く", ["報告が急ぎすぎていると言われたら、最近の例を一つ挙げてもらいます。", "送った文章と相手の受け取り方を比べ、理解した内容を自分の言葉で確認します。", "過去の判断をすべて説明するより、次の週報で変える点を一つ決めます。"]),
+                ("静かな同僚にも考える時間を残す", ["打ち合わせでは、最初の案を書いてから気になる点を一人ずつ聞きます。", "その場で答えを求めず、確認の期限を決めて返事を待つ方法もあります。", "声の大きい一人がすぐ賛成しても、全員が納得しているとは限りません。"]),
+                ("実際の仕事の記録と比べる", ["うまくいかなかった週は、別々の二つの仕事について残した記録を読みます。", "自分がしたこと、周囲から見えたこと、その後変わったことを分けて書きます。", "信頼できる同僚にも見てもらい、条件の違いを見落としていないか確かめます。"]),
+                ("占星術を振り返りの問いにとどめる", ["星座の説明は文化的な見方であり、能力を測る検査や昇進の予測ではありません。", "別の星座に親しむ人も、同じ会議の行き違いに直面することがあります。", "提案が役立つかは、星座の説明に合うかではなく、実際の伝わり方で判断します。"]),
+            ],
+        },
+        "ko": {
+            "primaryKeyword": "양자리 직장 생활", "title": "양자리 직장 생활 돌아보기: 소통과 협업을 조정하는 방법",
+            "description": "양자리 직장 생활이라는 관점으로 급한 요청, 인수인계, 피드백 상황을 구체적으로 살펴봅니다. 별자리 해석은 능력 진단이나 승진 예측이 아니며 실제 업무 조건을 대신하지 않습니다.",
+            "answer": "양자리 직장 생활이라는 관점은 빠른 실행과 솔직한 표현을 돌아보는 질문이 될 수 있습니다. 실제 회의와 인수인계 사례를 확인하고 동료의 의견을 들으며 작은 변화를 시험해 보세요. 별자리만으로 적성이나 경력의 결과를 결정할 수는 없습니다.",
+            "secondaryKeywords": ["양자리 협업", "직장 소통 돌아보기"],
+            "tags": ["Pantheon", "양자리", "직장", "협업", "점성술", "소통", "피드백", "인수인계", "자기성찰"],
+            "faq": [("별자리로 적합한 직업을 정할 수 있나요?", "그럴 수 없습니다. 경험과 관심사, 생활 조건을 직무의 실제 요구와 비교하는 일이 먼저입니다. 별자리 설명은 확인할 수 있는 질문을 만드는 참고 자료로만 활용하세요."), ("비판적인 피드백을 받으면 어떻게 하나요?", "최근의 구체적인 사례를 하나 요청하고 이해한 내용을 자신의 말로 확인합니다. 다음 업무에서 바꿀 행동을 하나 정한 뒤 적절한 시점에 결과를 함께 살펴보세요."), ("의견 충돌을 별자리로 설명해도 되나요?", "업무량이나 역할에 대한 이해, 정보 부족 같은 다른 이유도 있습니다. 별자리 설명에 맞추기 전에 실제 상황과 서로의 기대를 먼저 확인하는 편이 좋습니다.")],
+            "sections": [
+                ("급한 요청에 답하기 전에 확인하기", ["양자리 직장 생활이라는 관점은 급한 요청에 어떻게 반응했는지 돌아보는 계기가 됩니다.", "회의 중 추가 업무를 부탁받으면 기존 일정 중 무엇을 미뤄야 하는지 담당자와 확인합니다.", "요청 내용과 마감일을 기록한 다음 즉시 답해야 한다는 압박에서 잠시 거리를 두세요."]),
+                ("인수인계 정보를 보이게 정리하기", ["다른 시간대에서 일하는 동료에게 업무를 넘길 때는 아직 풀리지 않은 질문을 목록으로 만듭니다.", "각 질문을 누가 확인할지 적고 합의한 연락 채널에 자료를 공유합니다.", "상대가 자료를 열 수 있는지도 확인하면 빠르게 넘기기만 해서 생기는 지연을 줄일 수 있습니다."]),
+                ("피드백을 구체적인 사례로 듣기", ["업무 보고가 성급하다는 말을 들으면 최근의 사례를 하나 요청합니다.", "자신이 보낸 문장과 상대가 이해한 내용을 비교하고 핵심을 자신의 말로 다시 확인합니다.", "이전 판단을 모두 방어하기보다 다음 주간 보고에서 바꿀 점을 하나 선택해 보세요."]),
+                ("조용한 동료에게도 생각할 시간 주기", ["회의에서는 첫 제안을 글로 정리한 뒤 각 동료에게 우려하는 점을 물어봅니다.", "그 자리에서 답을 요구하지 않고 검토할 시간을 정해 의견을 기다릴 수도 있습니다.", "한 사람이 바로 찬성했다고 해서 모두가 동의한 것은 아니라는 점을 기억하세요."]),
+                ("실제 업무 기록과 비교하기", ["어려운 한 주를 보냈다면 서로 다른 두 업무의 기록을 읽으며 상황을 돌아봅니다.", "자신이 한 행동과 다른 사람이 관찰한 점, 그 뒤 달라진 결과를 나누어 적어 보세요.", "신뢰하는 동료에게도 내용을 보여 주고 실제 조건을 빠뜨리지 않았는지 확인합니다."]),
+                ("별자리 해석을 성찰의 질문으로 쓰기", ["별자리 설명은 문화적 관점이며 능력 검사나 승진에 대한 예측이 아닙니다.", "다른 별자리에 공감하는 사람도 같은 회의 문제나 소통의 어려움을 겪을 수 있습니다.", "제안의 가치는 별자리 설명을 확인해 주는지보다 실제 대화에 도움이 되는지로 판단하세요."]),
+            ],
+        },
+    }
+    profile = profiles[locale]
+    article = {key: value for key, value in profile.items() if key not in {"sections", "faq"}}
+    article.update(slot="article-01", faq=[{"question": question, "answer": answer} for question, answer in profile["faq"]],
+                   bodySections=[{"heading": heading, "paragraphs": paragraphs} for heading, paragraphs in profile["sections"]])
+    return {"articles": [article]}
+
+
 @pytest.fixture
-def native_vertical_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def native_vertical_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, locale: str) -> Path:
     """私有Git及本機bare origin；draft資料只在fixture成為approved path。"""
     monkeypatch.setenv("UV_NO_SYNC", "1")
     monkeypatch.setenv("UV_OFFLINE", "1")
@@ -78,7 +124,12 @@ def native_vertical_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Pat
     draft = json.loads((PROJECT_ROOT / MATRIX_ROOT / "draft/content-matrix-v2.json").read_text())
     row = next(row for row in draft["rows"] if row["id"] == ROW_ID)
     assert row["primaryKeyword"] == "Aries career" and row["entity"] == "Aries"
-    directory = actor / MATRIX_ROOT
+    if locale != "en":
+        article = _fixture_payload(locale)["articles"][0]
+        row.update(primaryKeyword=article["primaryKeyword"], title=article["title"],
+                   entity={"ja": "牡羊座", "ko": "양자리"}[locale],
+                   intent=article["description"])
+    directory = actor / MATRIX_ROOT.with_name(locale)
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "cluster_plan.md").write_text(
         f'| P1 | {ROW_ID} | {row["primaryKeyword"]} | {row["title"]} | informational |\n', encoding="utf-8")
@@ -95,12 +146,17 @@ def native_vertical_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Pat
     return actor
 
 
-def test_en_native_create_writer_reviewer_publisher_and_locale_render(
-    native_vertical_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("locale", ["en", "ja", "ko"])
+def test_native_create_writer_reviewer_publisher_and_locale_render(
+    native_vertical_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, locale: str,
 ) -> None:
     actor = native_vertical_repo
     queue, state_root = tmp_path / "queue", tmp_path / "publisher-state"
     provider_roles = []
+    payload = _fixture_payload(locale)
+    article = payload["articles"][0]
+    language_name = multilingual.LOCALE_LABELS[locale]
+    keyword = article["primaryKeyword"]
     with publisher._isolated_transaction_worktree(actor, state_root) as root:
         monkeypatch.setattr(pipeline, "CREATE_INPUT_REPO_ROOT", root)
         inventory = pipeline._registry_inventory(root)
@@ -108,13 +164,13 @@ def test_en_native_create_writer_reviewer_publisher_and_locale_render(
         assert not any(record["article_id"] == ROW_ID for record in publisher._locale_published_slot_metadata(root))
         commit = _git(root, "rev-parse", "HEAD")
         assert commit == _git(root, "rev-parse", "origin/main")
-        source = pipeline.build_locale_matrix_source(root, "en", commit)
+        source = pipeline.build_locale_matrix_source(root, locale, commit)
         brief_path = pipeline.prepare_matrix_runs(
-            root, "lm05-en-native", output_root=tmp_path / "runs", limit=1,
+            root, f"lm05-{locale}-native", output_root=tmp_path / "runs", limit=1,
             matrix_source=source, inventory_snapshot=inventory, as_of_date=publisher.datetime.now(publisher.CONTINUOUS_TIMEZONE).date(),
         )[0]
         brief = json.loads(brief_path.read_text())
-        assert brief["mode"] == "create" and brief["source"]["locale"] == "en"
+        assert brief["mode"] == "create" and brief["source"]["locale"] == locale
         assert brief["articles"][0]["target"]["id"] == ROW_ID
         assert "source" not in brief["articles"][0]
         journal = publisher.MutationJournal(root, publisher.run_git)
@@ -128,12 +184,18 @@ def test_en_native_create_writer_reviewer_publisher_and_locale_render(
                 provider_roles.append(role)
                 language = pipeline.public_model_brief(brief)["writingPolicy"]["language"]
                 _event(role + "_provider_boundary", policy_language=language, model=model,
-                       prompt_has_keyword="Aries career" in prompt)
-                assert language == "English", "native en create must send an English writing contract"
-                assert '\"language\": \"English\"' in prompt and "Aries career" in prompt
+                       prompt_has_keyword=keyword in prompt)
+                assert language == language_name, "native create must send its target-language writing contract"
+                assert json.dumps(language_name, ensure_ascii=False) in prompt and keyword in prompt
                 assert '\"mode\": \"translate_existing\"' not in prompt
                 if role == "writer":
-                    return _english_payload()
+                    return payload
+                candidate_match = re.search(r"public candidate:\n(.+)\npublic deterministic findings:", prompt, re.S)
+                assert candidate_match is not None
+                public_candidate = json.loads(candidate_match[1])
+                disclosure = public_candidate["articles"][0]["publicationPolicy"]["evidence"]["disclosure"]
+                _event("reviewer_policy", locale=locale, disclosure=disclosure)
+                assert multilingual._metadata_matches_target_language(locale, disclosure)
                 assert "繁體中文、英文殘字" not in prompt
                 assert "中文字為初稿目標" not in prompt
                 return {"articles": [{"slot": "article-01", "verdict": "APPROVE", "findings": [],
@@ -160,7 +222,7 @@ def test_en_native_create_writer_reviewer_publisher_and_locale_render(
                quarantine=publisher._load_ledger(state_root)["quarantined_runs"])
         assert result["status"] == "PUBLISHED" and result["run_ids"] == [state["run_id"]]
         target = brief["articles"][0]["target"]
-        path = "/en/articles/astrology/" + target["urlSlug"]
+        path = f"/{locale}/articles/astrology/" + target["urlSlug"]
         assert not re.fullmatch(r"astrology-\d{4}", target["urlSlug"])
         script = """
 import { listArticleRecords } from './app/web/static/article-registry.js';
@@ -173,17 +235,18 @@ console.log(JSON.stringify({ originals: listArticleRecords().filter(r => r.id ==
 """.replace("PATH_VALUE", json.dumps(path)).replace("ROW_VALUE", json.dumps(ROW_ID)).replace("ORIGIN_VALUE", json.dumps(ORIGIN))
         rendered = json.loads(pipeline._run_registry_node_script(root, script).stdout)
         assert rendered["originals"] == []
-        assert len(rendered["locales"]) == 1 and rendered["locales"][0]["locale"] == "en"
+        assert len(rendered["locales"]) == 1 and rendered["locales"][0]["locale"] == locale
         for view in (rendered["direct"], rendered["context"]):
+            assert view["locale"] == view["htmlLang"] == view["inLanguage"] == locale
             assert view["canonicalPath"] == path
-            assert view["answer"] == _english_payload()["articles"][0]["answer"]
-            assert view["bodySections"] == _english_payload()["articles"][0]["bodySections"]
+            assert view["answer"] == article["answer"]
+            assert view["bodySections"] == article["bodySections"]
             assert not any(link.get("locale") == "zh-Hant" for link in view.get("languageLinks", []))
         generated_html = root / "app/web/seo" / path.strip("/") / "index.html"
         markup = generated_html.read_text(encoding="utf-8")
-        assert re.search(r'<html\b[^>]*\blang="en"', markup)
+        assert re.search(rf'<html\b[^>]*\blang="{locale}"', markup)
         assert f'https://www.mysticpantheon.com{path}' in markup
-        assert _english_payload()["articles"][0]["answer"] in markup
+        assert article["answer"] in markup
         assert not (root / "app/web/seo/articles/astrology" / target["urlSlug"] / "index.html").exists()
         assert f"https://www.mysticpantheon.com{path}" in (root / "app/web/sitemap.xml").read_text(encoding="utf-8")
         assert len(list((queue / "runs").glob("*.json"))) == 1
@@ -194,5 +257,5 @@ console.log(JSON.stringify({ originals: listArticleRecords().filter(r => r.id ==
             assert admitted
             assert publisher._seed_pending_translations(root, queue, state_root, publisher_journal=journal) == []
         assert len(list((queue / "runs").glob("*.json"))) == 1
-        _event("direct_and_context_render", canonical=path, english_body=True, fake_chinese_page=False,
+        _event("direct_and_context_render", canonical=path, locale=locale, target_language_body=True, fake_chinese_page=False,
                provider_calls=provider_roles, extra_translation_runs=0)

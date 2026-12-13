@@ -41,18 +41,21 @@ TRANSLATION_REPLACEMENT_REASONS = frozenset({
 LOCALE_LABELS = {"en": "English", "ja": "日本語", "ko": "한국어"}
 LOCALE_EDITORIAL_CONTRACTS = {
     "en": {
+        "disclosure": "This article offers cultural reflection, not a diagnosis or a prediction of individual outcomes.",
         "voice": "Write as an original English web editor: direct, clear, calm, and useful. Use active voice and natural subject-verb order.",
         "syntax": "Lead with the answer, use short scannable headings, vary sentence length, and address the reader as 'you' only when it helps.",
         "search": "Derive the query phrasing from the current source facts. Use natural English question and noun-phrase patterns without keyword stuffing.",
         "avoid": "Do not preserve Chinese sentence order, parallelism, section boundaries, or repeated negative constructions. Avoid calques, generic AI polish, inflated adjectives, decorative metaphors, and formulaic conclusions.",
     },
     "ja": {
+        "disclosure": "この記事は文化的な見方をもとに振り返りの問いを整理したものです。個人の能力を診断したり、将来の結果を予測したりするものではありません。",
         "voice": "日本のWebメディア向けに、自然で落ち着いた「です・ます調」で書く。説明は丁寧にするが、回りくどくしない。",
         "syntax": "日本語として自然な主題提示と省略を使い、長い修飾語を分ける。見出しと段落は読者の疑問順に再構成する。",
         "search": "現在のsource factsから検索意図を導き、日本語で実際に入力される助詞省略や疑問形を自然に使う。キーワードを詰め込まない。",
         "avoid": "中国語の語順、対句、段落構成を写さない。「〜することができます」「〜において」「〜を提供します」などの翻訳調を連発しない。文体を混在させない。",
     },
     "ko": {
+        "disclosure": "이 글은 문화적 관점을 바탕으로 성찰할 질문을 정리한 내용입니다. 개인의 능력을 진단하거나 미래의 결과를 예측하는 자료가 아닙니다.",
         "voice": "한국 웹 콘텐츠에 맞는 자연스럽고 신뢰감 있는 설명체로 쓴다. 설명은 합니다체를 기본으로 하고, 행동 제안에서만 자연스럽게 권유형을 쓴다.",
         "syntax": "핵심 답을 먼저 제시하고, 긴 관형절과 명사 나열을 줄인다. 한국어 독자의 질문 흐름에 따라 제목과 문단 순서를 새로 구성한다.",
         "search": "현재 source facts에서 검색 의도를 도출하고, 한국어 검색에서 자연스러운 명사구와 질문형을 문맥에 맞게 사용한다. 키워드를 나열하지 않는다.",
