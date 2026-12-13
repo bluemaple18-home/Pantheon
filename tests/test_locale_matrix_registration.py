@@ -1,0 +1,192 @@
+from __future__ import annotations
+
+import hashlib
+import json
+from copy import deepcopy
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from scripts import agy_content_publisher as publisher
+from scripts import agy_gemini_coordinator as coordinator
+from scripts import agy_gemini_runner as runner
+from scripts import agy_seo_copy_pipeline as pipeline
+from scripts.agy_gemini_outbox import create_external_request
+from test_locale_matrix_snapshot import snapshot_repo, _commit, _write_sources
+
+
+@pytest.fixture
+def registered_pair(snapshot_repo: tuple[Path, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
+    """兩個真 Git 核准祖先快照皆有效，只替換同 run 的輸入。"""
+    root, sha_a = snapshot_repo
+    monkeypatch.setattr(pipeline, "CREATE_INPUT_REPO_ROOT", root, raising=False)
+    source_a = pipeline.build_locale_matrix_source(root, "en", sha_a)
+    _write_sources(root, "en", "approved B")
+    sha_b = _commit(root, "approved fixture B")
+    source_b = pipeline.build_locale_matrix_source(root, "en", sha_b)
+    briefs = []
+    for index, source in enumerate((source_a, source_b)):
+        assert pipeline.load_pinned_locale_matrix_rows(root, source)
+        paths = pipeline.prepare_matrix_runs(
+            root, f"fixture-{index}", output_root=tmp_path / f"prepared-{index}",
+            limit=1, matrix_source=source, inventory_snapshot=[], as_of_date=date(2026, 12, 13),
+        )
+        brief = json.loads(paths[0].read_text())
+        brief["run_id"] = "registered-same-run"
+        pipeline.validate_new_brief(brief)
+        briefs.append(brief)
+    run_dir, queue = tmp_path / "runs" / briefs[0]["run_id"], tmp_path / "queue"
+    pipeline.write_json(run_dir / "brief.json", briefs[0])
+    state = coordinator.register_run(run_dir, queue)
+    return {"root": root, "run_dir": run_dir, "queue": queue, "a": briefs[0], "b": briefs[1], "state": state}
+
+
+def test_real_git_a_to_b_reentry_refuses_and_preserves_a(registered_pair: dict) -> None:
+    item = registered_pair
+    path = coordinator._state_path(item["a"]["run_id"], item["queue"])
+    before = path.read_bytes()
+    assert coordinator._identity_envelope_from_brief(item["a"]) == coordinator._identity_envelope_from_brief(item["b"])
+    pipeline.write_json(item["run_dir"] / "brief.json", item["b"])
+    with pytest.raises(ValueError, match="create input"):
+        coordinator.register_run(item["run_dir"], item["queue"])
+    assert path.read_bytes() == before
+    assert item["state"]["create_input"] == {
+        "schema_version": 1, "source": item["a"]["source"], "brief_sha256": pipeline.article_sha256(item["a"]),
+    }
+    assert item["state"]["identity_envelope"]["schema_version"] == 1
+    assert "result" not in item["state"]
+
+
+def test_new_state_missing_pin_is_rejected_without_backfill(registered_pair: dict) -> None:
+    item = registered_pair
+    path = coordinator._state_path(item["a"]["run_id"], item["queue"])
+    state = deepcopy(item["state"])
+    state.pop("create_input")
+    pipeline.write_json(path, state)
+    before = path.read_bytes()
+    with pytest.raises(ValueError, match="create input"):
+        coordinator.register_run(item["run_dir"], item["queue"])
+    assert path.read_bytes() == before
+
+
+def test_reservation_activation_uses_same_input_binding(registered_pair: dict, tmp_path: Path) -> None:
+    item = registered_pair
+    brief = deepcopy(item["a"])
+    brief["run_id"] = "reserved-run"
+    staging = tmp_path / "staging" / brief["run_id"]
+    target = tmp_path / "activated" / brief["run_id"]
+    target.parent.mkdir()
+    pipeline.write_json(staging / "brief.json", brief)
+    coordinator._reserve_run_identity(brief["run_id"], target, item["queue"], "correlation", "token")
+    state = coordinator._activate_run_reservation(brief["run_id"], staging, target, item["queue"], "correlation", "token")
+    assert state["create_input"] == pipeline.create_input_from_brief(brief)
+    replacement = deepcopy(item["b"])
+    replacement["run_id"] = brief["run_id"]
+    pipeline.write_json(target / "brief.json", replacement)
+    with pytest.raises(ValueError, match="create input"):
+        coordinator.register_run(target, item["queue"])
+
+
+class _NeverClient:
+    def __init__(self, queue: Path):
+        self.queue_root = queue
+        self.calls = 0
+
+    def generate_json(self, *_args, **_kwargs):
+        self.calls += 1
+        raise AssertionError("替換 brief 不得送出模型請求")
+
+
+def test_direct_sender_cannot_skip_registration_check(registered_pair: dict) -> None:
+    item = registered_pair
+    pipeline.write_json(item["run_dir"] / "brief.json", item["b"])
+    client = _NeverClient(item["queue"])
+    with pytest.raises(ValueError, match="create input"):
+        pipeline.run_writer_reviewer(item["run_dir"], client, max_repairs=0)
+    assert client.calls == 0
+
+
+def test_coordinator_tick_checks_actual_brief_before_sender(registered_pair: dict) -> None:
+    item = registered_pair
+    pipeline.write_json(item["run_dir"] / "brief.json", item["b"])
+    called = []
+    def tick(*args):
+        called.append(args)
+        raise AssertionError("不得呼叫 sender")
+    assert coordinator._advance(item["queue"], item["state"], tick) == "failed"
+    assert called == []
+
+
+def test_runner_checks_pin_before_provider_attempt(registered_pair: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    item = registered_pair
+    monkeypatch.delenv("AGY_GEMINI_V4_BROKER", raising=False)
+    jobs = item["queue"] / "lanes" / "new"
+    schema = {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"], "additionalProperties": False}
+    create_external_request(
+        jobs, namespace=hashlib.sha256(item["a"]["run_id"].encode()).hexdigest()[:24],
+        role="writer", model="gemini-3.5-flash-lite", prompt=pipeline._writer_prompt(item["a"]), response_schema=schema,
+    )
+    pipeline.write_json(item["run_dir"] / "brief.json", item["b"])
+    calls = []
+    def generate(*args):
+        calls.append(args)
+        return {"ok": True}
+    result = runner.process_once(jobs, generate_json=generate, lane="new")
+    assert result["status"] == "failed"
+    assert calls == []
+
+
+def test_publisher_cannot_freeze_replacement_as_new_baseline(registered_pair: dict, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    item = registered_pair
+    state = deepcopy(item["state"])
+    state["status"] = "complete"
+    state["result"] = {"candidate": str(item["run_dir"] / "candidate.json")}
+    candidate = {"schema_version": 1, "run_id": state["run_id"], "mode": "create", "articles": [item["a"]["articles"][0]["target"]]}
+    review = {"run_id": state["run_id"], "articles": []}
+    path = coordinator._state_path(state["run_id"], item["queue"])
+    pipeline.write_json(path, state)
+    pipeline.write_json(item["run_dir"] / "candidate.json", candidate)
+    pipeline.write_json(item["run_dir"] / "review.json", review)
+    pipeline.write_json(item["run_dir"] / "brief.json", item["b"])
+    monkeypatch.setattr(publisher, "_selected_run_files", lambda *_args, **_kwargs: [path])
+    monkeypatch.setattr(publisher, "_validate_formal_runtime", lambda *_args: None)
+    def git(_root, _args, _input=None):
+        return "f" * 40
+    with pytest.raises(publisher.PublishBlocked, match="create input"):
+        publisher._freeze_publish_revalidation(item["root"], item["queue"], tmp_path / "state", [(state, candidate, review)], "f" * 40, "create", git)
+
+
+def test_new_prompt_cannot_downgrade_through_existing_legacy_namespace(registered_pair: dict) -> None:
+    item = registered_pair
+    state = deepcopy(item["state"])
+    state.pop("create_input")
+    legacy = deepcopy(item["a"])
+    legacy["source"] = {"type": "matrix", "paths": [pipeline.MATRIX_PLAN.as_posix(), pipeline.MATRIX_V2_PLAN.as_posix()]}
+    pipeline.write_json(item["run_dir"] / "brief.json", legacy)
+    pipeline.write_json(coordinator._state_path(state["run_id"], item["queue"]), state)
+    request = {"namespace": hashlib.sha256(state["run_id"].encode()).hexdigest()[:24],
+               "role": "writer", "prompt": pipeline._writer_prompt(item["a"])}
+    with pytest.raises(ValueError, match="create input"):
+        runner._validate_create_dispatch(item["queue"] / "lanes" / "new", request)
+    request["prompt"] = pipeline._writer_prompt(legacy)
+    runner._validate_create_dispatch(item["queue"] / "lanes" / "new", request)
+
+
+@pytest.mark.parametrize("queued", ["a", "b"])
+def test_runner_accepts_original_prompt_and_rejects_stale_other_snapshot(registered_pair: dict, monkeypatch: pytest.MonkeyPatch, queued: str) -> None:
+    item = registered_pair
+    monkeypatch.delenv("AGY_GEMINI_V4_BROKER", raising=False)
+    jobs = item["queue"] / "lanes" / "new"
+    schema = {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"], "additionalProperties": False}
+    create_external_request(
+        jobs, namespace=hashlib.sha256(item["a"]["run_id"].encode()).hexdigest()[:24],
+        role="writer", model="gemini-3.5-flash-lite", prompt=pipeline._writer_prompt(item[queued]), response_schema=schema,
+    )
+    calls = []
+    def generate(*args):
+        calls.append(args)
+        return {"ok": True}
+    result = runner.process_once(jobs, generate_json=generate, lane="new")
+    assert result["status"] == ("processed" if queued == "a" else "failed")
+    assert len(calls) == (1 if queued == "a" else 0)

@@ -1753,6 +1753,43 @@ def _check_response_result_bytes(result: object) -> None:
         raise GeminiApiFailure("API_RESPONSE_INVALID", response_bytes_exceeded=True)
 
 
+def _validate_create_dispatch(queue_root: Path, request: dict[str, Any]) -> None:
+    """送模前核對既有 state pin 與實際公開輸入，不建立新 broker。"""
+    from scripts import agy_seo_copy_pipeline as pipeline
+
+    root = _translation_queue_root(queue_root)
+    state_path = root / "runs" / f"{request['namespace']}.json"
+    public = None
+    for marker in ("public brief:\n", "public brief（本次唯一文章素材）:\n"):
+        offset = request["prompt"].find(marker)
+        if offset >= 0:
+            try:
+                public, _ = json.JSONDecoder().raw_decode(request["prompt"][offset + len(marker):])
+            except (TypeError, ValueError):
+                pass
+            break
+    if not state_path.is_file():
+        if isinstance(public, dict) and public.get("inputContract") == "locale_matrix":
+            raise ValueError("registered create input state is missing before dispatch")
+        return
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    if isinstance(public, dict) and public.get("inputContract") == "locale_matrix" and "create_input" not in state:
+        raise ValueError("registered create input is missing for new-contract prompt")
+    run_dir = Path(str(state.get("run_dir") or ""))
+    if not (run_dir / "brief.json").is_file() and "create_input" not in state:
+        return
+    brief = json.loads((run_dir / "brief.json").read_text(encoding="utf-8"))
+    binding = pipeline.check_create_run_input(run_dir, root, brief)
+    if isinstance(public, dict) and public.get("inputContract") == "locale_matrix" and binding is None:
+        raise ValueError("registered create input is missing for new-contract prompt")
+    if binding is not None and request["role"] == "writer":
+        allowed = [pipeline.public_model_brief(brief), *(
+            pipeline.public_model_brief({**brief, "articles": [article]}) for article in brief["articles"]
+        )]
+        if public not in allowed:
+            raise ValueError("registered create input differs from queued Writer prompt")
+
+
 def process_once(
     queue_root: Path,
     *,
@@ -1825,6 +1862,7 @@ def process_once(
                     label="translation dispatch request",
                 )
                 validate_external_request(request)
+                _validate_create_dispatch(queue_root, request)
                 if request["job_id"] != job_id:
                     raise ValueError("request job id differs from queue filename")
                 if _translation_dispatch_lane(queue_root, lane, request) is not None:
@@ -1877,6 +1915,7 @@ def process_once(
                 archive_path = queue_root / "archive" / f"{job_id}.json"
                 request = json.loads(processing_path.read_text(encoding="utf-8"))
                 validate_external_request(request)
+                _validate_create_dispatch(queue_root, request)
                 raise ValueError("production request selection remained invalid")
             with production_slot_admission(
                 production_state_path,
@@ -1905,6 +1944,7 @@ def process_once(
             archive_path = queue_root / "archive" / f"{job_id}.json"
             request = json.loads(processing_path.read_text(encoding="utf-8"))
             validate_external_request(request)
+            _validate_create_dispatch(queue_root, request)
             if request["job_id"] != job_id:
                 raise ValueError("request job id differs from queue filename")
             if job_id != selected_job_id or request["model"] != selected_model:
@@ -1958,6 +1998,7 @@ def process_once(
             archive_path = queue_root / "archive" / f"{job_id}.json"
             request = json.loads(processing_path.read_text(encoding="utf-8"))
             validate_external_request(request)
+            _validate_create_dispatch(queue_root, request)
             if request["job_id"] != job_id:
                 raise ValueError("request job id differs from queue filename")
 

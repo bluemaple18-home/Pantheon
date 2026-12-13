@@ -1487,6 +1487,7 @@ def _publication_records(
     phase: str, candidates: list[dict[str, Any]], *, version: str,
     commit_sha: str, base_sha: str, changed: list[str], article_count: int,
     published_at: str, pushed: bool, policy_version: str | None = None,
+    create_inputs: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """正常發布與補帳共用的 canonical 身份欄位；翻譯交接另外記錄。"""
     id_key = "id" if phase == "create" else "article_id"
@@ -1510,6 +1511,11 @@ def _publication_records(
         "validator_result": "PASS", "failure_codes": [],
         "input_hash": hashlib.sha256(pipeline.compact_json_bytes(candidates)).hexdigest(),
     }
+    if create_inputs:
+        evidence["create_inputs"] = json.loads(pipeline.compact_json_bytes(create_inputs))
+        for entry in entries:
+            if entry["run_id"] in create_inputs:
+                entry["create_input"] = json.loads(pipeline.compact_json_bytes(create_inputs[entry["run_id"]]))
     return entries, evidence
 
 
@@ -1546,10 +1552,15 @@ def _reconciliation_records(
                 raise PublishBlocked("reconciliation queue run identity is ambiguous")
             states[run_id] = path
     candidates = []
+    create_inputs: dict[str, dict[str, Any]] = {}
     for run_id in run_ids:
         if run_id not in states:
             raise PublishBlocked("reconciliation source unavailable: queue run missing")
-        _, candidate, review = _load_completed_run(states[run_id])
+        state, candidate, review = _load_completed_run(states[run_id])
+        if phase == "create":
+            binding = _validated_create_publication_input(repo_root, state, candidate)
+            if binding is not None:
+                create_inputs[run_id] = binding
         if candidate.get("mode") != {"create": "create", "rewrite": "rewrite_existing_body"}[phase] or not _review_is_clean_approve(review):
             raise PublishBlocked("reconciliation candidate mode or review differs")
         candidates.append(candidate)
@@ -1630,7 +1641,7 @@ def _reconciliation_records(
         phase, candidates, version=version, commit_sha=sha, base_sha=base_sha,
         changed=changed, article_count=len(inventory), pushed=True,
         published_at=git(repo_root, ["show", "-s", "--format=%cI", sha], None),
-        policy_version=policies.pop(),
+        policy_version=policies.pop(), create_inputs=create_inputs,
     )
     # 舊版本沒有保存歷史 backlog／seed 結果；不以現在的 queue 偽造當時狀態。
     evidence["reconciliation_source"] = "committed_release_and_retained_queue"
@@ -1734,6 +1745,8 @@ def _reconcile_unresolved_push_locked(
         matches = [item for item in ledger[ledger_key] if item.get("run_id") == entry["run_id"]]
         if len(matches) > 1 or (matches and any(matches[0].get(key) != entry[key] for key in ("run_id", "version", "commit_sha", "article_ids"))):
             raise PublishBlocked("reconciliation existing ledger identity differs")
+        if matches and matches[0].get("create_input") != entry.get("create_input"):
+            raise PublishBlocked("reconciliation existing ledger create input differs")
         if matches and (not matches[0].get("published_at") or matches[0].get("translation_seed_status") not in {"pending", "seeded"}):
             raise PublishBlocked("reconciliation existing ledger contract is incomplete")
         if not matches:
@@ -1743,6 +1756,8 @@ def _reconcile_unresolved_push_locked(
     if evidence_exists and not isinstance(evidence, dict):
         raise PublishBlocked("reconciliation existing publish evidence must be an object")
     identity_keys = ("schema_version", "status", "base_sha", "commit_sha", "version", "run_ids", "article_ids", "public_article_count", "pushed", "policy_version", "validator_result", "failure_codes", "input_hash")
+    if evidence is not None and evidence.get("create_inputs") != expected.get("create_inputs"):
+        raise PublishBlocked("reconciliation existing evidence create input differs")
     if evidence is not None and any(evidence.get(key) != expected[key] for key in identity_keys):
         raise PublishBlocked("reconciliation existing publish evidence identity differs")
     if evidence is not None and (not isinstance(evidence.get("changed"), list) or any(not isinstance(name, str) or not name or Path(name).is_absolute() or ".." in Path(name).parts for name in evidence["changed"]) or not isinstance(evidence.get("seeded_translation_runs"), list)):
@@ -3908,6 +3923,27 @@ def _load_completed_run(state_path: Path) -> tuple[dict[str, Any], dict[str, Any
     return state, candidate, review
 
 
+
+def _validated_create_publication_input(
+    repo_root: Path, state: dict[str, Any], candidate: dict[str, Any],
+) -> dict[str, Any] | None:
+    """凍結與補帳共用 retained brief／首次 state pin，不以最新資料重建歷史。"""
+    try:
+        path = Path(str(state["run_dir"])) / "brief.json"
+        brief = _read_json(path) if path.is_file() else {}
+        binding = pipeline.validate_registered_create_input(state, brief, repo_root=repo_root)
+        if binding is not None:
+            targets = {article["target"]["id"]: article["target"] for article in brief["articles"]}
+            if (len(candidate["articles"]) != len(targets)
+                    or any(article.get("id") not in targets
+                           or any(article.get(key) != value for key, value in targets[article["id"]].items())
+                           for article in candidate["articles"])):
+                raise ValueError("create input target differs from candidate")
+        return binding
+    except (OSError, KeyError, TypeError, ValueError) as error:
+        raise PublishBlocked(f"create input validation failed: {error}") from error
+
+
 def _record_invalid_candidate_policy_rejection(
     state_root: Path,
     phase: str,
@@ -5233,6 +5269,8 @@ def _freeze_publish_revalidation(
         state = _read_json(state_path)
         item = expected[str(state["run_id"])]
         run_dir = Path(str(state["run_dir"]))
+        if phase == "create":
+            _validated_create_publication_input(repo_root, state, item[1])
         candidate_path = Path(str((state.get("result") or {}).get("candidate") or run_dir / "candidate.json"))
         if phase == "translation":
             selected_state, brief, candidate, review = item
@@ -5272,6 +5310,8 @@ def _freeze_publish_revalidation(
             if any((path.exists() if digest is None else not path.is_file() or _file_sha256(path) != digest)
                    for path, digest in hashes.items()):
                 raise PublishBlocked("candidate input authority drifted")
+            if phase == "create":
+                _validated_create_publication_input(repo_root, item[0], item[1])
             if staged is not None and (multilingual.load_approved_edited_candidate_stage(run_dir) != staged
                                        or ledger_projection(item) != projection):
                 raise PublishBlocked("translation stage or replacement ownership drifted")
@@ -5838,6 +5878,7 @@ def publish_ready_runs(
             "create", [candidate for _, candidate, _ in ready], version=version,
             commit_sha=commit_sha, base_sha=base_sha, changed=changed,
             article_count=article_count, published_at=_now(), pushed=push,
+            create_inputs={state["run_id"]: state["create_input"] for state, _, _ in ready if "create_input" in state},
         )
         write_handoff_json = _atomic_write_json if len(ready) > 1 else _write_json
         ledger["published_runs"].extend(entries)

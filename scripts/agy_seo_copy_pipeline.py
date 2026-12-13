@@ -279,6 +279,7 @@ def validate_gemini_api_model_capabilities(
     }
 GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 RUN_ROOT = Path(".work/gsc-copy")
+CREATE_INPUT_REPO_ROOT = Path(__file__).resolve().parents[1]
 MATRIX_PLAN = Path("artifacts/fortune_council/content_seo_execution/evidence/scale_clusters/cluster_plan.md")
 MATRIX_V2_PLAN = Path(
     "artifacts/fortune_council/content_seo_execution/evidence/content_matrix_v2/content-matrix-v2.json"
@@ -1128,6 +1129,80 @@ def write_json(path: Path, payload: object) -> None:
 
 def article_sha256(article: dict[str, Any]) -> str:
     return hashlib.sha256(compact_json_bytes(article)).hexdigest()
+
+
+
+def create_input_from_brief(brief: dict[str, Any]) -> dict[str, Any] | None:
+    """新制來源與整份 brief 雜湊共存於 state，不把 state 放回 brief。"""
+    if brief.get("mode") != "create":
+        return None
+    source = brief.get("source")
+    if not isinstance(source, dict) or source.get("type") != "locale_matrix":
+        if isinstance(source, dict) and (
+            "commit_sha" in source or "blobs" in source or source.get("locale") not in (None, "zh-TW")
+        ):
+            raise ValueError("new create input source marker is missing")
+        return None
+    validate_new_brief(brief)
+    return {"schema_version": 1, "source": json.loads(compact_json_bytes(source)),
+            "brief_sha256": article_sha256(brief)}
+
+
+def validate_create_input(state: dict[str, Any], brief: dict[str, Any]) -> dict[str, Any] | None:
+    """沿首次登記值比對；新制缺 pin 不回填，也不得降為舊制。"""
+    expected = create_input_from_brief(brief)
+    if expected is None and "create_input" not in state:
+        return None
+    if expected is None or state.get("create_input") != expected:
+        raise ValueError("registered create input differs from first binding or is missing")
+    return expected
+
+
+
+def validate_locale_matrix_brief(repo_root: Path, brief: dict[str, Any]) -> None:
+    """確認新制 brief 消費同一固定來源列；target 保留首次生成值，不重配。"""
+    rows = {row["id"]: row for row in load_pinned_locale_matrix_rows(repo_root, brief["source"])}
+    target_fields = {"id", "section", "product", "slug", "serial", "urlSlug", "published", "updated", "primaryKeyword"}
+    for article in brief["articles"]:
+        row, target = article.get("matrix"), article.get("target")
+        if (not isinstance(row, dict) or row != rows.get(row.get("id"))
+                or not isinstance(target, dict) or set(target) != target_fields
+                or target["id"] != row["id"] or target["primaryKeyword"] != row["primaryKeyword"]):
+            raise ValueError("create input row or target differs from pinned matrix")
+
+
+def validate_registered_create_input(
+    state: dict[str, Any], brief: dict[str, Any], *, repo_root: Path | None = None,
+) -> dict[str, Any] | None:
+    """送出或發布前沿首次 state 綁定驗來源；舊 zh-TW 不補造 pin。"""
+    binding = validate_create_input(state, brief)
+    if binding is not None:
+        if state.get("run_id") != brief.get("run_id"):
+            raise ValueError("registered create input run identity differs")
+        validate_locale_matrix_brief(repo_root or CREATE_INPUT_REPO_ROOT, brief)
+    return binding
+
+
+def check_create_run_input(run_dir: Path, queue_root: Path | None, brief: dict[str, Any]) -> dict[str, Any] | None:
+    """直接 sender 也須讀回既有登記 state，不以目前 brief 建立新基準。"""
+    new_input = create_input_from_brief(brief)
+    if queue_root is None:
+        if new_input is not None:
+            raise ValueError("registered create input requires its queue root")
+        return None
+    root = queue_root.parent.parent if queue_root.parent.name == "lanes" else queue_root
+    namespace = hashlib.sha256(str(brief["run_id"]).encode("utf-8")).hexdigest()[:24]
+    path = root / "runs" / f"{namespace}.json"
+    if not path.is_file():
+        if new_input is not None:
+            raise ValueError("registered create input state is missing")
+        return None
+    state = json.loads(path.read_text(encoding="utf-8"))
+    if new_input is not None or "create_input" in state:
+        if state.get("run_dir") != str(run_dir.resolve()):
+            raise ValueError("registered create input directory differs")
+        return validate_registered_create_input(state, brief)
+    return None
 
 
 def body_sha256(body_sections: list[dict[str, Any]]) -> str:
@@ -2168,7 +2243,10 @@ def _matrix_rows(plan_text: str) -> list[dict[str, str]]:
 
 
 def _structured_matrix_rows(path: Path) -> list[dict[str, str]]:
-    payload = json.loads(path.read_text(encoding="utf-8"))
+    return _structured_matrix_payload_rows(json.loads(path.read_text(encoding="utf-8")))
+
+
+def _structured_matrix_payload_rows(payload: dict[str, Any]) -> list[dict[str, str]]:
     if payload.get("schemaVersion") != "content-matrix-v2.0":
         raise ValueError("content matrix v2 schema differs from contract")
     raw_rows = payload.get("rows")
@@ -2193,28 +2271,92 @@ def _structured_matrix_rows(path: Path) -> list[dict[str, str]]:
 
 
 
+def _locale_matrix_paths(locale: str, *, allow_draft: bool = False) -> tuple[Path, Path]:
+    """語系與模式只導向既定兩個路徑，不接受 caller 自訂位置。"""
+    if locale not in ("zh-TW", "en", "ja", "ko"):
+        raise ValueError(f"unsupported locale matrix locale: {locale}")
+    if locale == "zh-TW":
+        if allow_draft:
+            raise ValueError("zh-TW has no separate draft matrix paths")
+        return MATRIX_PLAN, MATRIX_V2_PLAN
+    directory = Path("artifacts/fortune_council/content_seo_execution/evidence/locale_matrices") / locale
+    if allow_draft:
+        directory /= "draft"
+    return directory / "cluster_plan.md", directory / "content-matrix-v2.json"
+
+
 def resolve_locale_matrix_rows(
     repo_root: Path, locale: str, *, allow_draft: bool = False,
 ) -> list[dict[str, str]]:
     """從語系核定路徑唯讀合併矩陣；草案模式僅供報告，不代表發文授權。"""
-    if locale not in {"zh-TW", "en", "ja", "ko"}:
-        raise ValueError(f"unsupported matrix locale: {locale}")
     root = repo_root.resolve()
-    if locale == "zh-TW":
-        if allow_draft:
-            raise ValueError("zh-TW has no separate draft matrix paths")
-        legacy_path, structured_path = root / MATRIX_PLAN, root / MATRIX_V2_PLAN
-    else:
-        directory = root / "artifacts/fortune_council/content_seo_execution/evidence/locale_matrices" / locale
-        if allow_draft:
-            directory /= "draft"
-        legacy_path = directory / "cluster_plan.md"
-        structured_path = directory / "content-matrix-v2.json"
+    legacy_path, structured_path = (root / path for path in _locale_matrix_paths(locale, allow_draft=allow_draft))
     for path in (legacy_path, structured_path):
         if path.resolve() != path:
             raise ValueError(f"matrix path must stay at its approved locale/mode location: {path}")
     legacy_rows = _matrix_rows(legacy_path.read_text(encoding="utf-8"))
     v2_rows = _structured_matrix_rows(structured_path)
+    return list({row["id"]: row for row in [*legacy_rows, *v2_rows]}.values())
+
+
+def _locale_matrix_git(repo_root: Path, *arguments: str) -> str:
+    """隔離 ambient Git 設定，限時讀本地物件；缺物件不取回，仍傳既有 lease。"""
+    environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    environment.update(
+        GIT_NO_REPLACE_OBJECTS="1", GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0",
+        GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_SYSTEM=os.devnull, GIT_CONFIG_GLOBAL=os.devnull,
+        GIT_OPTIONAL_LOCKS="0",
+    )
+    try:
+        return subprocess.run(
+            ["git", "--no-pager", "--no-replace-objects", "-c", f"core.hooksPath={os.devnull}",
+             "-c", "core.fsmonitor=false", "-c", "credential.helper=", *arguments],
+            cwd=repo_root, check=True, capture_output=True, text=True, timeout=30,
+            **formal_runtime.runtime_work_child_transport(environment),
+        ).stdout
+    except (OSError, subprocess.SubprocessError) as error:
+        raise ValueError("locale matrix Git object or approved ref is unavailable") from error
+
+
+def build_locale_matrix_source(repo_root: Path, locale: str, commit_sha: str) -> dict[str, Any]:
+    """固定 origin/main 祖先 commit 的核定來源 tuple，不把 draft 視為核准。"""
+    paths = [path.as_posix() for path in _locale_matrix_paths(locale)]
+    if not isinstance(commit_sha, str) or re.fullmatch(r"[0-9a-f]{40}", commit_sha) is None:
+        raise ValueError("locale matrix commit must be an exact SHA40")
+    if _locale_matrix_git(repo_root, "cat-file", "-t", commit_sha).strip() != "commit":
+        raise ValueError("locale matrix source SHA must name a commit object")
+    main_sha = _locale_matrix_git(repo_root, "rev-parse", "--verify", "refs/remotes/origin/main^{commit}").strip()
+    try:
+        _locale_matrix_git(repo_root, "merge-base", "--is-ancestor", commit_sha, main_sha)
+    except ValueError as error:
+        raise ValueError("locale matrix commit must be an origin/main ancestor") from error
+    blobs: dict[str, str] = {}
+    for path in paths:
+        entry = _locale_matrix_git(repo_root, "ls-tree", "-z", commit_sha, "--", path)
+        metadata, separator, name = entry.rstrip("\0").partition("\t")
+        parts = metadata.split()
+        if (not separator or name != path or len(parts) != 3
+                or parts[0] not in {"100644", "100755"} or parts[1] != "blob"
+                or re.fullmatch(r"[0-9a-f]{40}", parts[2]) is None):
+            raise ValueError(f"locale matrix approved path must name a regular Git blob: {path}")
+        blobs[path] = parts[2]
+    return {"type": "locale_matrix", "locale": locale, "commit_sha": commit_sha,
+            "paths": paths, "blobs": blobs}
+
+
+def load_pinned_locale_matrix_rows(repo_root: Path, source: dict[str, Any]) -> list[dict[str, str]]:
+    """重驗同一來源 tuple，僅解析固定 Git blob，完全不讀矩陣工作樹。"""
+    if (type(source) is not dict or set(source) != {"type", "locale", "commit_sha", "paths", "blobs"}
+            or source.get("type") != "locale_matrix"):
+        raise ValueError("locale matrix source fields differ from contract")
+    expected = build_locale_matrix_source(repo_root, source["locale"], source["commit_sha"])
+    if source != expected:
+        raise ValueError("locale matrix source paths or blobs differ from approved commit")
+    legacy_path, structured_path = source["paths"]
+    legacy_rows = _matrix_rows(_locale_matrix_git(repo_root, "cat-file", "blob", source["blobs"][legacy_path]))
+    v2_rows = _structured_matrix_payload_rows(json.loads(
+        _locale_matrix_git(repo_root, "cat-file", "blob", source["blobs"][structured_path])
+    ))
     return list({row["id"]: row for row in [*legacy_rows, *v2_rows]}.values())
 
 
@@ -2356,14 +2498,24 @@ def compact_publication_policy() -> dict[str, Any]:
     }
 
 
-def _matrix_targets(repo_root: Path, backlog: list[dict[str, str]]) -> dict[str, dict[str, str]]:
-    inventory = _registry_inventory(repo_root)
+def _matrix_targets(
+    repo_root: Path, backlog: list[dict[str, str]], *,
+    inventory_snapshot: list[dict[str, Any]] | None = None, as_of_date: date | str | None = None,
+) -> dict[str, dict[str, str]]:
+    """固定模式須同時提供 inventory 與日期；無參數保留舊行為。"""
+    if (inventory_snapshot is None) != (as_of_date is None):
+        raise ValueError("fixed targets require inventory_snapshot and as_of_date together")
+    if inventory_snapshot is not None and not isinstance(inventory_snapshot, list):
+        raise ValueError("fixed inventory_snapshot must be a list")
+    inventory = _registry_inventory(repo_root) if inventory_snapshot is None else inventory_snapshot
     maxima: dict[str, int] = {}
     for record in inventory:
         match = re.search(r"/articles/([^/]+)/\1-(\d{4})$", str(record.get("path") or ""))
         if match:
             maxima[match.group(1)] = max(maxima.get(match.group(1), 0), int(match.group(2)))
-    today = date.today().isoformat()
+    today = date.today().isoformat() if as_of_date is None else date.fromisoformat(
+        as_of_date.isoformat() if isinstance(as_of_date, date) else as_of_date
+    ).isoformat()
     targets: dict[str, dict[str, str]] = {}
     for row in backlog:
         article_id = row["id"]
@@ -2391,6 +2543,20 @@ def _matrix_targets(repo_root: Path, backlog: list[dict[str, str]]) -> dict[str,
     return targets
 
 
+def _pinned_matrix_targets(
+    repo_root: Path, matrix_source: dict[str, Any], *,
+    inventory_snapshot: list[dict[str, Any]] | None, as_of_date: date | str | None,
+) -> tuple[list[dict[str, str]], dict[str, dict[str, str]]]:
+    """兩個隔離 admission 共用完整固定 backlog 配號，再各自選取文章。"""
+    if inventory_snapshot is None or as_of_date is None:
+        raise ValueError("pinned matrix prepare requires fixed inventory_snapshot and as_of_date")
+    rows = load_pinned_locale_matrix_rows(repo_root, matrix_source)
+    backlog = [row for row in rows if not _row_is_present(row, inventory_snapshot)]
+    return backlog, _matrix_targets(
+        repo_root, backlog, inventory_snapshot=inventory_snapshot, as_of_date=as_of_date,
+    )
+
+
 def prepare_matrix_runs(
     repo_root: Path,
     run_prefix: str,
@@ -2399,16 +2565,32 @@ def prepare_matrix_runs(
     exclude_ids: set[str] | None = None,
     max_articles_per_run: int = MAX_RUN_ARTICLES,
     exact_run_id: str | None = None,
+    *, matrix_source: dict[str, Any] | None = None,
+    inventory_snapshot: list[dict[str, Any]] | None = None, as_of_date: date | str | None = None,
 ) -> list[Path]:
     if not 1 <= max_articles_per_run <= MAX_RUN_ARTICLES:
         raise ValueError(f"max_articles_per_run must be between 1 and {MAX_RUN_ARTICLES}")
     if exact_run_id is not None and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", exact_run_id) is None:
         raise ValueError("exact run id format is invalid")
     output_root = output_root or repo_root / RUN_ROOT
+    if matrix_source is not None and exact_run_id is None and (output_root / f"{run_prefix}-01").exists():
+        raise ValueError("pinned run is already prepared; reuse its retained brief")
     if exact_run_id is not None and (output_root / exact_run_id).exists():
         raise ValueError("exact run identity is already in use")
-    full_backlog = build_matrix_backlog(repo_root)
-    targets = _matrix_targets(repo_root, full_backlog)
+    if matrix_source is None:
+        full_backlog = build_matrix_backlog(repo_root)
+        source = {"type": "matrix", "paths": [MATRIX_PLAN.as_posix(), MATRIX_V2_PLAN.as_posix()]}
+        if inventory_snapshot is None and as_of_date is None:
+            targets = _matrix_targets(repo_root, full_backlog)
+        else:
+            targets = _matrix_targets(
+                repo_root, full_backlog, inventory_snapshot=inventory_snapshot, as_of_date=as_of_date,
+            )
+    else:
+        full_backlog, targets = _pinned_matrix_targets(
+            repo_root, matrix_source, inventory_snapshot=inventory_snapshot, as_of_date=as_of_date,
+        )
+        source = json.loads(compact_json_bytes(matrix_source))
     excluded = exclude_ids or set()
     backlog = [row for row in full_backlog if str(row["id"]) not in excluded]
     if limit is not None:
@@ -2425,7 +2607,7 @@ def prepare_matrix_runs(
             "schema_version": SCHEMA_VERSION,
             "run_id": run_id,
             "mode": "create",
-            "source": {"type": "matrix", "paths": [MATRIX_PLAN.as_posix(), MATRIX_V2_PLAN.as_posix()]},
+            "source": source,
             "articles": candidate_batch,
         }
         if current_batch and (
@@ -2441,6 +2623,11 @@ def prepare_matrix_runs(
     if exact_run_id is not None and len(batches) != 1:
         raise ValueError("exact run identity must resolve to exactly one run")
 
+    if matrix_source is not None:
+        for index in range(1, len(batches) + 1):
+            run_id = exact_run_id or f"{run_prefix}-{index:02d}"
+            if (output_root / run_id).exists():
+                raise ValueError("pinned run is already prepared; reuse its retained brief")
     paths = []
     for index, articles in enumerate(batches, start=1):
         run_id = exact_run_id or f"{run_prefix}-{index:02d}"
@@ -2448,7 +2635,7 @@ def prepare_matrix_runs(
             "schema_version": SCHEMA_VERSION,
             "run_id": run_id,
             "mode": "create",
-            "source": {"type": "matrix", "paths": [MATRIX_PLAN.as_posix(), MATRIX_V2_PLAN.as_posix()]},
+            "source": source,
             "articles": articles,
         }
         validate_new_brief(brief)
@@ -3419,9 +3606,11 @@ def public_model_brief(brief: dict[str, Any]) -> dict[str, Any]:
     """只輸出預計公開的文字素材；repo metadata 與成效數字留在本機。"""
     mode = str(brief.get("mode"))
     if mode == "create":
+        pinned = isinstance(brief.get("source"), dict) and brief["source"].get("type") == "locale_matrix"
         return {
             "mode": "create",
-            "writingPolicy": compact_publication_policy(),
+            **({"inputContract": "locale_matrix"} if pinned else {}),
+            "writingPolicy": brief["articles"][0]["policy"] if pinned else compact_publication_policy(),
             "articles": [
                 {
                     "slot": _slot(index),
@@ -5043,6 +5232,9 @@ def run_writer_reviewer(run_dir: Path, client: GeminiClient, max_repairs: int = 
     mode = str(brief.get("mode"))
     if mode == "create":
         validate_new_brief(brief)
+        check_create_run_input(
+            run_dir, getattr(client, "legacy_queue_root", None) or getattr(client, "queue_root", None), brief,
+        )
     elif mode == "optimize":
         validate_optimize_brief(brief)
     else:

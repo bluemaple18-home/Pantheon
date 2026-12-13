@@ -810,6 +810,9 @@ def _activate_run_reservation(
             if brief.get("run_id") != run_id or staging_run_dir.name != run_id:
                 raise ValueError("exact run identity closure failed")
             identity_envelope = _identity_envelope_from_brief(brief)
+            create_input = pipeline.create_input_from_brief(brief)
+            if create_input is not None:
+                pipeline.validate_locale_matrix_brief(pipeline.CREATE_INPUT_REPO_ROOT, brief)
             if "create_redraft" in brief:
                 create_redraft._validate_reserved_lineage(queue_root, brief)
             if run_dir.exists():
@@ -829,6 +832,8 @@ def _activate_run_reservation(
                 "updated_at": now,
                 "identity_envelope": identity_envelope,
             }
+            if create_input is not None:
+                state["create_input"] = create_input
             if "create_redraft" in brief:
                 state["create_redraft"] = brief["create_redraft"]
             transition_path.unlink()
@@ -894,36 +899,42 @@ def register_run(
             },
         )
     path = _state_path(str(brief["run_id"]), queue_root.resolve())
-    if path.exists():
-        state = json.loads(path.read_text(encoding="utf-8"))
-        if state.get("run_dir") != str(resolved) or state.get("run_id") != brief["run_id"]:
-            raise ValueError("registered run identity collision")
-        if _validate_identity_envelope(state.get("identity_envelope")) != identity_envelope:
-            raise ValueError("registered run identity envelope mismatch")
+    with _run_identity_lock(str(brief["run_id"]), queue_root):
+        if path.exists():
+            state = json.loads(path.read_text(encoding="utf-8"))
+            if state.get("run_dir") != str(resolved) or state.get("run_id") != brief["run_id"]:
+                raise ValueError("registered run identity collision")
+            if _validate_identity_envelope(state.get("identity_envelope")) != identity_envelope:
+                raise ValueError("registered run identity envelope mismatch")
+            pipeline.validate_registered_create_input(state, brief)
+            return state
+        now = _now()
+        effective_correlation_id = correlation_id or secrets.token_hex(16)
+        if not effective_correlation_id or effective_correlation_id.strip() != effective_correlation_id:
+            raise ValueError("correlation id is required")
+        state = {
+            "schema_version": 1,
+            "run_id": brief["run_id"],
+            "run_dir": str(resolved),
+            "status": "active",
+            "correlation_id": effective_correlation_id,
+            "registered_at": now,
+            "updated_at": now,
+            "identity_envelope": identity_envelope,
+        }
+        mode = str(identity_envelope["mode"])
+        lane = str(identity_envelope["lane"])
+        state["routing_schema_version"] = ROUTING_SCHEMA_VERSION
+        state["mode"] = mode
+        state["lane"] = lane
+        create_input = pipeline.create_input_from_brief(brief)
+        if create_input is not None:
+            pipeline.validate_locale_matrix_brief(pipeline.CREATE_INPUT_REPO_ROOT, brief)
+            state["create_input"] = create_input
+        if "create_redraft" in brief:
+            state["create_redraft"] = brief["create_redraft"]
+        atomic_write_json(path, state)
         return state
-    now = _now()
-    effective_correlation_id = correlation_id or secrets.token_hex(16)
-    if not effective_correlation_id or effective_correlation_id.strip() != effective_correlation_id:
-        raise ValueError("correlation id is required")
-    state = {
-        "schema_version": 1,
-        "run_id": brief["run_id"],
-        "run_dir": str(resolved),
-        "status": "active",
-        "correlation_id": effective_correlation_id,
-        "registered_at": now,
-        "updated_at": now,
-        "identity_envelope": identity_envelope,
-    }
-    mode = str(identity_envelope["mode"])
-    lane = str(identity_envelope["lane"])
-    state["routing_schema_version"] = ROUTING_SCHEMA_VERSION
-    state["mode"] = mode
-    state["lane"] = lane
-    if "create_redraft" in brief:
-        state["create_redraft"] = brief["create_redraft"]
-    atomic_write_json(path, state)
-    return state
 
 
 def read_run_state(run_dir: Path, queue_root: Path) -> dict[str, Any]:
@@ -2896,6 +2907,8 @@ def _advance(
 ) -> str:
     try:
         run_path = Path(str(state["run_dir"]))
+        if "create_input" in state or (run_path / "brief.json").is_file():
+            pipeline.validate_registered_create_input(state, _brief(run_path))
         effective_job_root = job_queue_root or queue_root
         if (
             not (run_path / "brief.json").is_file()
@@ -3071,6 +3084,7 @@ def _active_run_integrity_block(
                     observed_envelope = _identity_envelope_from_brief(brief)
                 if observed_envelope != envelope:
                     raise ValueError("active run registry identity is invalid")
+            pipeline.validate_create_input(state, brief)
         except (OSError, UnicodeError, json.JSONDecodeError, ValueError):
             return _active_run_integrity_block_summary(run_id, len(states))
     return None
@@ -5619,30 +5633,39 @@ def _create_run_adapter_new_brief(
     repo_root: Path,
     item: Mapping[str, str],
     run_id: str,
+    *, matrix_source: dict[str, Any] | None = None,
+    inventory_snapshot: list[dict[str, Any]] | None = None, as_of_date: Any = None,
 ) -> dict[str, Any]:
-    authority = {
-        str(row.get("id") or ""): row
-        for row in [
-            *pipeline._matrix_rows((repo_root / pipeline.MATRIX_PLAN).read_text(encoding="utf-8")),
-            *pipeline._structured_matrix_rows(repo_root / pipeline.MATRIX_V2_PLAN),
-        ]
-    }
-    row = authority.get(item["article_id"])
-    if row is None:
-        raise ValueError("create-run adapter new article is not in matrix authority")
-    target = pipeline._matrix_targets(repo_root, [row])[item["article_id"]]
+    if matrix_source is not None:
+        if matrix_source.get("locale") != item.get("locale"):
+            raise ValueError("locale matrix adapter locale differs from source")
+        rows, targets = pipeline._pinned_matrix_targets(
+            repo_root, matrix_source, inventory_snapshot=inventory_snapshot, as_of_date=as_of_date,
+        )
+        row = next((row for row in rows if row["id"] == item["article_id"]), None)
+        if row is None:
+            raise ValueError("locale matrix article is absent or already present in fixed inventory")
+        target = targets[item["article_id"]]
+        source = json.loads(pipeline.compact_json_bytes(matrix_source))
+    else:
+        authority = {
+            str(row.get("id") or ""): row
+            for row in [
+                *pipeline._matrix_rows((repo_root / pipeline.MATRIX_PLAN).read_text(encoding="utf-8")),
+                *pipeline._structured_matrix_rows(repo_root / pipeline.MATRIX_V2_PLAN),
+            ]
+        }
+        row = authority.get(item["article_id"])
+        if row is None:
+            raise ValueError("create-run adapter new article is not in matrix authority")
+        target = pipeline._matrix_targets(repo_root, [row])[item["article_id"]]
+        source = {"type": "matrix", "paths": [pipeline.MATRIX_PLAN.as_posix(), pipeline.MATRIX_V2_PLAN.as_posix()]}
     brief = {
         "schema_version": pipeline.SCHEMA_VERSION,
         "run_id": run_id,
         "mode": "create",
         "campaign_version": item["campaign_version"],
-        "source": {
-            "type": "matrix",
-            "paths": [
-                pipeline.MATRIX_PLAN.as_posix(),
-                pipeline.MATRIX_V2_PLAN.as_posix(),
-            ],
-        },
+        "source": source,
         "articles": [
             {
                 "matrix": row,

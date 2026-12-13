@@ -14,6 +14,8 @@ legacy 沿 priority/id/primaryKeyword/title/intent；V2 沿既有 family/entityT
 
 published inventory：zh-TW 取 article-registry.js 的 listArticleRecords/getArticlePath；其他語系取 article-locales.js 的 listArticleLocaleRecords，沿 articleId/sourcePath 對照，localizedArticlePath 只計算既有 URL。固定版本觀察共 1,320 原文章、en 347／ja 238／ko 331 records，未見重複 slot/URL 或缺原 articleId。中文已存在不能代表外語已存在，也不自動證明 hreflang 等價。
 
+1,939 是不重複 row ID 的 coverage 數，不是已證明語意互不重複的概念數。沿既有 keyword filter 另找到 107 筆「ID 不同、用語可能相近」的候選，寬泛詞也可能命中多篇無關意圖，不能自動選一篇作對照或當 duplicate 結論。詳細候選留 .work/locale-matrix-20261213/LM-01-alias-candidates.json；有歧義 row 保留待資料 review，不新增 mapping registry，也不阻擋其他明確可用 row。
+
 live root registry 的有界觀察僅為在途候選，沒有驗 processing/stage/pending-seed/replacement 全鏈或取得共同鎖，不能授權 slot 空位；LM-03 必須重核。一次性詳細報告留 .work/locale-matrix-20261213/LM-01-candidate-report.json，不作產品讀取來源。
 
 ## SEO 與交接限制
