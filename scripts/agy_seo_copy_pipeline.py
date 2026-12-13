@@ -2192,6 +2192,32 @@ def _structured_matrix_rows(path: Path) -> list[dict[str, str]]:
     return rows
 
 
+
+def resolve_locale_matrix_rows(
+    repo_root: Path, locale: str, *, allow_draft: bool = False,
+) -> list[dict[str, str]]:
+    """從語系核定路徑唯讀合併矩陣；草案模式僅供報告，不代表發文授權。"""
+    if locale not in {"zh-TW", "en", "ja", "ko"}:
+        raise ValueError(f"unsupported matrix locale: {locale}")
+    root = repo_root.resolve()
+    if locale == "zh-TW":
+        if allow_draft:
+            raise ValueError("zh-TW has no separate draft matrix paths")
+        legacy_path, structured_path = root / MATRIX_PLAN, root / MATRIX_V2_PLAN
+    else:
+        directory = root / "artifacts/fortune_council/content_seo_execution/evidence/locale_matrices" / locale
+        if allow_draft:
+            directory /= "draft"
+        legacy_path = directory / "cluster_plan.md"
+        structured_path = directory / "content-matrix-v2.json"
+    for path in (legacy_path, structured_path):
+        if path.resolve() != path:
+            raise ValueError(f"matrix path must stay at its approved locale/mode location: {path}")
+    legacy_rows = _matrix_rows(legacy_path.read_text(encoding="utf-8"))
+    v2_rows = _structured_matrix_rows(structured_path)
+    return list({row["id"]: row for row in [*legacy_rows, *v2_rows]}.values())
+
+
 def _run_registry_node_script(repo_root: Path, script: str) -> subprocess.CompletedProcess[str]:
     command = ["node", "--input-type=module", "-e", script]
     lease_kwargs = formal_runtime.runtime_work_child_transport()
