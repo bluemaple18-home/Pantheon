@@ -52,11 +52,12 @@ def expected_cards():
     script = r'''
 import {listArticleRecords, getArticlePath, getProductThemeRecord} from './app/web/static/article-registry.js';
 import {pickLatestArticles} from './app/web/static/articles.js';
+import {listArticleLocaleRecords} from './app/web/static/article-locales.js';
 import {readFileSync} from 'node:fs';
 const source = readFileSync('./app/web/static/articles.js', 'utf8');
 const snippets = JSON.parse(source.split('const SEARCH_SNIPPETS = ')[1].split(';')[0].replace(/,\s*}/g, '}'));
-console.log(JSON.stringify(pickLatestArticles(listArticleRecords()).map(a => ({
- path: getArticlePath(a), product: a.product, themeGlyph: getProductThemeRecord(a.product).glyph,
+console.log(JSON.stringify(pickLatestArticles([...listArticleRecords(), ...listArticleLocaleRecords().filter(r => r.origin === 'native')]).map(a => ({
+ path: a.origin === 'native' ? a.canonicalPath : getArticlePath(a), product: a.product, themeGlyph: getProductThemeRecord(a.product).glyph,
  serial: a.serial, productLabel: getProductThemeRecord(a.product).label,
  primaryKeyword: a.primaryKeyword, title: a.title, description: snippets[a.slug] || a.description,
 }))));
@@ -70,7 +71,7 @@ def test_initial_html_has_twelve_clickable_cards():
     assert response.status_code == 200
     cards = Cards(response.text).cards
     assert len(cards) == 12
-    assert all(c["path"].startswith("/articles/") and c["title"] for c in cards)
+    assert all(re.fullmatch(r"/(?:en/|ja/|ko/)?articles/[^/]+/[^/]+", c["path"]) and c["title"] for c in cards)
 
 
 def test_initial_cards_match_original_registry_selection():
@@ -159,6 +160,8 @@ export function createArticleContentBatch() {
         from urllib.parse import quote
         script = script.replace("'./app/web/static/article-registry.js'", "'data:text/javascript," + quote(stub_registry) + "'")
         script = script.replace("'./app/web/static/article-meta.js'", "'data:text/javascript," + quote(stub_meta) + "'")
+        # 此測例原本只輸入originals；隔離真locale模組，避免fixture已發布native滲入。
+        script = script.replace("'./app/web/static/article-locales.js'", "'data:text/javascript,export const listArticleLocaleRecords = () => [];'" )
         script = "globalThis.__articles = " + json.dumps(articles) + ";\n" + script
         script += "\nconsole.error(JSON.stringify({batches:globalThis.__batches, builds:globalThis.__builds}));"
         result = real_run([*command[:-1], script], **kwargs)

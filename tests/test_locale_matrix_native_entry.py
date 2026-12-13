@@ -200,3 +200,24 @@ def test_cycle_sweep_forwards_locale_and_emits_existing_writer_request(
     assert request["role"] == "writer" and '"language": "English"' in request["prompt"]
     state = json.loads(next((queue / "runs").glob("*.json")).read_text())
     assert state["create_input"]["source"]["locale"] == "en"
+
+
+@pytest.mark.parametrize("locale", ["en"])
+def test_default_chinese_seed_keeps_its_quota_after_native(
+    native_vertical_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, locale: str,
+) -> None:
+    """M2原反例：只隔離無關campaign，真取題／metadata／helper預設均保留。"""
+    actor = native_vertical_repo
+    monkeypatch.setattr(pipeline, "CREATE_INPUT_REPO_ROOT", actor)
+    monkeypatch.setattr(coordinator.create_redraft, "load_campaign", lambda _: None)
+    baseline = coordinator.seed_new_matrix_runs(actor, tmp_path / "baseline-queue", tmp_path / "baseline-runs", min_active_runs=1)
+    queue, runs = tmp_path / "mixed-queue", tmp_path / "mixed-runs"
+    native = coordinator.seed_new_matrix_runs(actor, queue, runs, locales=["en"],
+        publisher_state_root=tmp_path / "publisher-state", min_active_runs=1)
+    after = coordinator.seed_new_matrix_runs(actor, queue, runs, min_active_runs=1)
+    print(json.dumps({"baseline": baseline, "native": native, "default_chinese": after, "provider_used": False}))
+    assert baseline["created"] == native["created"] == after["created"] == 1
+    assert coordinator._active_count_by_mode(queue, "create") == 2
+    assert coordinator._active_count_by_mode(queue, "create", locale="en") == 1
+    assert coordinator._active_count_by_mode(queue, "create", locale="zh-TW") == 1
+    assert coordinator.seed_new_matrix_runs(actor, queue, runs, min_active_runs=1)["created"] == 0

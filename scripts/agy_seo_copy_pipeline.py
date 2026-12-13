@@ -52,6 +52,7 @@ def feed_article_metadata(repo_root: Path) -> list[dict[str, Any]]:
     """只查 Feed 消費的公開欄位，不建構全站正文。"""
     script = """
 import { listArticleRecords, getArticlePath, getArticleSectionRecord } from './app/web/static/article-registry.js';
+import { listArticleLocaleRecords } from './app/web/static/article-locales.js';
 const items = listArticleRecords().map((article) => ({
   route: getArticlePath(article),
   title: article.title || '',
@@ -59,6 +60,11 @@ const items = listArticleRecords().map((article) => ({
   published: article.published || '',
   product_label: getArticleSectionRecord(article.section)?.label || article.articleCategory || article.product || '文章',
 }));
+for (const record of listArticleLocaleRecords().filter(r => r.origin === 'native')) {
+  items.push({route: record.canonicalPath, title: record.title || '',
+    description: record.description || '', published: record.published || '', locale: record.locale,
+    product_label: getArticleSectionRecord(record.section)?.label || record.product || '文章'});
+}
 console.log(JSON.stringify(items));
 """
     result = subprocess.run(
@@ -71,7 +77,8 @@ console.log(JSON.stringify(items));
     )
     records = json.loads(result.stdout)
     for record in records:
-        record["description"] = citability_description(record["description"])
+        record["description"] = (record["description"] if record.get("locale") in {"en", "ja", "ko"}
+                                 else citability_description(record["description"]))
     return records
 
 
@@ -3994,7 +4001,7 @@ def _hydrate_create_publication_policy(
     disclosure = CREATE_EVIDENCE_DISCLOSURE
     if locale != "zh-TW":
         from scripts import agy_multilingual_pipeline as multilingual
-        disclosure = multilingual.LOCALE_EDITORIAL_CONTRACTS[locale]["disclosure"]
+        disclosure = multilingual.LOCALE_PUBLICATION_DISCLOSURES[locale]
     contract = {
         "policyVersion": policy["policy_version"],
         "canonical": f"{policy['site_origin']}{route}",
@@ -4195,7 +4202,15 @@ def _create_repair_directives(
 ) -> str:
     codes = {str(finding.get("code")) for finding in findings}
     directives = []
-    if codes & {
+    locale = candidate["articles"][0].get("locale", "zh-TW") if candidate else "zh-TW"
+    if locale in {"en", "ja", "ko"} and codes & {
+        "description_boundary", "description_context_and_limit", "description_length", "missing_boundary",
+    }:
+        directives.append(
+            f"description 必須以 {locale} 的自然母語完整重寫為一個string，具體說明情境與適用限制；"
+            "遵守本次writingPolicy與response schema，不使用中文parts格式，不由本機附加固定中文句或標點"
+        )
+    elif codes & {
         "description_boundary",
         "description_context_and_limit",
         "description_length",
@@ -4319,6 +4334,7 @@ def _create_repair_fields(
         "title_keyword": {"title"},
         "title_length": {"title"},
         "title_primary_intent": {"title"},
+        "target_language": {"title", "description", "answer", "bodySections"},
     }
     repair_fields: set[str] = set()
     searchable = {
@@ -4345,6 +4361,11 @@ def _create_repair_fields(
                 for field, text in searchable.items()
                 if _verifiable_claim_markers(text)
             }
+        elif code == "no_outcome_guarantee" and article.get("locale") == "en":
+            matched = {field for field, text in searchable.items() if re.search(
+                r"\b(?:guaranteed success|guarantees? (?:wealth|promotion|success)|replace (?:medical|legal|financial) advice)\b",
+                text, re.I,
+            )}
         elif code in {
             "banned_phrase",
             "generic_ai_phrase",
@@ -4500,7 +4521,7 @@ def _hydrate_create_repair_body_sections(value: object) -> object:
 
 
 def external_create_repair_schema(
-    contract: dict[str, tuple[str, ...]],
+    contract: dict[str, tuple[str, ...]], *, locale: str = "zh-TW",
 ) -> dict[str, Any]:
     full = _article_json_schema()
     fields = sorted({field for values in contract.values() for field in values})
@@ -4512,7 +4533,7 @@ def external_create_repair_schema(
             **{
                 field: (
                     _external_create_repair_description_schema()
-                    if field == "description"
+                    if field == "description" and locale == "zh-TW"
                     else _provider_shape_schema(full["properties"][field])
                 )
                 for field in fields
@@ -4563,11 +4584,11 @@ def hydrate_create_repair(
                 f"external create repair fields differ from contract for {slot}"
             )
         for field in expected_fields:
+            native = article.get("locale") in {"en", "ja", "ko"}
             article[field] = (
-                _hydrate_create_repair_description(generated[field])
-                if field == "description"
-                else _hydrate_create_repair_body_sections(generated[field])
-                if field == "bodySections"
+                _ensure_string(generated[field], "description") if field == "description" and native
+                else _hydrate_create_repair_description(generated[field]) if field == "description"
+                else _hydrate_create_repair_body_sections(generated[field]) if field == "bodySections" and not native
                 else generated[field]
             )
     validate_candidate(repaired, enforce_policy=enforce_policy)
@@ -5301,7 +5322,7 @@ def reconstruct_create_outputs(
         prompt = _schema_repair_prompt(
             _writer_prompt(brief, candidate, findings, contract), current_schema_repair, diagnostics, hints,
         )
-        schema = external_create_repair_schema(contract) if contract is not None else external_candidate_schema("create")
+        schema = external_create_repair_schema(contract, **({"locale": brief["source"]["locale"]} if brief.get("source", {}).get("locale") in {"en", "ja", "ko"} else {})) if contract is not None else external_candidate_schema("create")
         # 外部身分或 prompt/schema 錯誤必須直接拒絕，不能冒充合法 schema repair。
         try:
             raw = external(number, "writer", prompt, schema)
@@ -5392,7 +5413,7 @@ def run_writer_reviewer(run_dir: Path, client: GeminiClient, max_repairs: int = 
             writer_prompt, current_schema_repair, schema_repair_diagnostics, schema_length_hints,
         )
         writer_schema = (
-            external_create_repair_schema(create_repair_contract)
+            external_create_repair_schema(create_repair_contract, **({"locale": brief["source"]["locale"]} if brief.get("source", {}).get("locale") in {"en", "ja", "ko"} else {}))
             if create_repair_contract is not None
             else external_candidate_schema(mode)
         )
@@ -7157,7 +7178,9 @@ def apply_approved_candidates(repo_root: Path, run_id: str, candidates: list[dic
                 raise ValueError(f"native locale policy blocked: {findings[0]['code']}")
             records.append({**article, "runId": run_id, "articleId": article_id,
                             "origin": "native", "canonicalPath": route})
-        return multilingual._write_locale_records(repo_root, run_id, records)
+        paths = multilingual._write_locale_records(repo_root, run_id, records)
+        slug, _ = _safe_identifier(run_id)
+        return [*paths, *_bump_article_cache_queries(repo_root, f"agy-{slug}")]
     reference_articles = load_publication_reference_corpus(repo_root)
     for article in approved:
         findings = required_policy_findings(

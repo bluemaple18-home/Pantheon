@@ -1,6 +1,6 @@
 from app.api.routes import router
 from app.core.config import settings
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -471,6 +471,15 @@ def create_app() -> FastAPI:
     @app.get("/articles/{product}/{slug}", include_in_schema=False)
     def article_page(product: str, slug: str) -> HTMLResponse:
         return render_article_shell(f"/articles/{product}/{slug}")
+
+    @app.get("/{locale}/articles/{product}/{slug}", include_in_schema=False)
+    def localized_article_page(locale: str, product: str, slug: str) -> FileResponse:
+        """沿已生成的語系文章HTML提供同一公開路徑，不虛構中文頁。"""
+        root = (WEB_DIR / "seo").resolve()
+        target = (root / locale / "articles" / product / slug / "index.html").resolve()
+        if locale not in {"en", "ja", "ko"} or not target.is_relative_to(root) or not target.is_file():
+            raise HTTPException(status_code=404)
+        return FileResponse(target)
 
     @app.get("/topics/{topic}", include_in_schema=False)
     def topic_page(topic: str) -> HTMLResponse:

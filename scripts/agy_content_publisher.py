@@ -1600,24 +1600,37 @@ def _reconciliation_records(
     else:
         for candidate in candidates:
             slug, identifier = pipeline._safe_identifier(candidate["run_id"])
-            name = f"app/web/static/article-expansion-agy-{slug}.js"
-            records = [{key: value for key, value in article.items() if key != "bodySections"} for article in candidate["articles"]]
-            bodies = {str(article["slug"]): article["bodySections"] for article in candidate["articles"]}
-            expected = (
-                "// AGY 核准文章批次；由 scripts/agy_seo_copy_pipeline.py 產生。\n\n"
-                f"export const AGY_{identifier}_ARTICLE_RECORDS = {json.dumps(records, ensure_ascii=False, indent=2)};\n\n"
-                f"export const AGY_{identifier}_ARTICLE_BODY_LIBRARY = {json.dumps(bodies, ensure_ascii=False, indent=2)};\n"
-            )
+            native = candidate["articles"][0].get("locale") in {"en", "ja", "ko"}
+            if native:
+                name = f"app/web/static/article-locale-{slug}.js"
+                records = [{**article, "runId": candidate["run_id"], "articleId": article["id"],
+                            "origin": "native", "canonicalPath": pipeline._article_route(article)}
+                           for article in candidate["articles"]]
+                expected = multilingual._locale_module_text(candidate["run_id"], records)
+            else:
+                name = f"app/web/static/article-expansion-agy-{slug}.js"
+                records = [{key: value for key, value in article.items() if key != "bodySections"} for article in candidate["articles"]]
+                bodies = {str(article["slug"]): article["bodySections"] for article in candidate["articles"]}
+                expected = (
+                    "// AGY 核准文章批次；由 scripts/agy_seo_copy_pipeline.py 產生。\n\n"
+                    f"export const AGY_{identifier}_ARTICLE_RECORDS = {json.dumps(records, ensure_ascii=False, indent=2)};\n\n"
+                    f"export const AGY_{identifier}_ARTICLE_BODY_LIBRARY = {json.dumps(bodies, ensure_ascii=False, indent=2)};\n"
+                )
             if name not in changed or committed(name).strip() != expected.strip():
                 raise PublishBlocked("reconciliation committed candidate payload differs")
     with _committed_article_view(repo_root, sha, git) as released:
         inventory = pipeline._existing_rewrite_inventory(released)
+        native_inventory = {(row["locale"], row["articleId"]): {
+            "record": row, "currentBody": row["bodySections"], "canonicalPath": row["canonicalPath"],
+        } for row in multilingual._locale_inventory(released) if row.get("origin") == "native"}
     article_ids = []
+    identities = set()
     for candidate in candidates:
         for article in candidate["articles"]:
             article_id = article["id" if phase == "create" else "article_id"]
-            current = inventory.get(article_id)
-            if article_id in article_ids or current is None or current["currentBody"] != article["bodySections"] or current["record"].get("publicationPolicy") != article["publicationPolicy"]:
+            identity = (str(article.get("locale") or "zh-TW"), article_id)
+            current = native_inventory.get(identity) if identity[0] != "zh-TW" else inventory.get(article_id)
+            if identity in identities or current is None or current["currentBody"] != article["bodySections"] or current["record"].get("publicationPolicy") != article["publicationPolicy"]:
                 raise PublishBlocked("reconciliation active release candidate differs")
             if phase == "create":
                 record = current["record"]
@@ -1629,11 +1642,12 @@ def _reconciliation_records(
                     or original_tags != article["tags"]
                     or not isinstance(active_tags, list)
                     or any(tag not in active_tags for tag in article["tags"])
-                    or current.get("canonicalPath") != _article_path(article)):
+                    or current.get("canonicalPath") != pipeline._article_route(article)):
                     raise PublishBlocked("reconciliation active create identity or canonical path differs")
             if phase == "rewrite" and _rewrite_identity_for_inventory_item(current) != article["identity"]:
                 raise PublishBlocked("reconciliation active release identity differs")
             article_ids.append(article_id)
+            identities.add(identity)
     count = re.findall(r"公開文章總數：(\d+)", section)
     if count != [str(len(inventory))]:
         raise PublishBlocked("reconciliation committed article count differs")
@@ -4004,7 +4018,7 @@ def locale_slot_owners(
         if unrelated(ids, row.get("locale"), row.get("url")):
             continue
         if (not ids[0] or not row.get("url")
-                or (row.get("locale") != "zh-TW" and row.get("source_path") != row.get("original_path"))):
+                or (row.get("origin") != "native" and row.get("locale") != "zh-TW" and row.get("source_path") != row.get("original_path"))):
             raise PublishBlocked("locale slot related published identity is unknown")
         add("published_native" if row.get("origin") == "native" else "published", ids, row.get("locale"), None, row.get("url"))
 
@@ -4214,7 +4228,7 @@ def _article_path(article: dict[str, Any]) -> str:
 
 
 def _assert_batch_unique(candidates: list[dict[str, Any]]) -> None:
-    ids: set[str] = set()
+    ids: set[tuple[str, str]] = set()
     paths: set[str] = set()
     paragraph_owners: dict[str, str] = {}
     articles: list[dict[str, Any]] = []
@@ -4222,12 +4236,13 @@ def _assert_batch_unique(candidates: list[dict[str, Any]]) -> None:
         for article in candidate["articles"]:
             articles.append(article)
             article_id = str(article["id"])
-            path = _article_path(article)
-            if article_id in ids:
+            identity = (str(article.get("locale") or "zh-TW"), article_id)
+            path = pipeline._article_route(article)
+            if identity in ids:
                 raise PublishBlocked(f"duplicate article id in publish batch: {article_id}")
             if path in paths:
                 raise PublishBlocked(f"duplicate article path in publish batch: {path}")
-            ids.add(article_id)
+            ids.add(identity)
             paths.add(path)
             for section in article["bodySections"]:
                 for paragraph in section["paragraphs"]:
@@ -4310,8 +4325,8 @@ def _validate_redraft_publication(
             or _read_json(attempt / "review.json") != review):
         raise PublishBlocked("create redraft attempt output differs")
     today = datetime.now(CONTINUOUS_TIMEZONE).date().isoformat()
-    if any(article.get("published") != today or article.get("updated") != today
-           for article in candidate["articles"]):
+    if not native and any(article.get("published") != today or article.get("updated") != today
+                          for article in candidate["articles"]):
         raise PublishBlocked("create redraft first publication date requires a fresh review")
     namespace = hashlib.sha256(run_id.encode()).hexdigest()[:24]
     model_routes = pipeline.model_route_config_from_environment().routes
@@ -5304,19 +5319,28 @@ def _sync_web_test_release_fixture(repo_root: Path, *, cache_token: str, article
     test_path = repo_root / "tests/test_web.py"
     text = test_path.read_text(encoding="utf-8")
     text = re.sub(r'ARTICLE_CACHE_TOKEN = "[^"]+"', f'ARTICLE_CACHE_TOKEN = "{cache_token}"', text, count=1)
-    paths = [_article_path(article) for article in articles]
-    marker = "DAILY_PUBLIC_ARTICLE_PATHS = [\n"
-    start = text.index(marker) + len(marker)
-    closing = re.search(r"^]\r?$", text[start:], flags=re.MULTILINE)
-    if closing is None:
-        raise PublishBlocked("DAILY_PUBLIC_ARTICLE_PATHS closing bracket not found")
-    end = start + closing.start()
-    block = text[start:end]
-    for path in paths:
-        line = f'    "{path}",\n'
-        if line not in block:
-            block += line
-    text = text[:start] + block + text[end:]
+    # 母語頁使用自身route；舊中文公開文章契約不混入外語頁。
+    groups = {
+        "DAILY_PUBLIC_ARTICLE_PATHS": [pipeline._article_route(article) for article in articles
+                                       if article.get("locale") not in {"en", "ja", "ko"}],
+        "NATIVE_PUBLIC_ARTICLE_PATHS": [pipeline._article_route(article) for article in articles
+                                        if article.get("locale") in {"en", "ja", "ko"}],
+    }
+    for name, paths in groups.items():
+        if not paths:
+            continue
+        marker = f"{name} = [\n"
+        start = text.index(marker) + len(marker)
+        closing = re.search(r"^]\r?$", text[start:], flags=re.MULTILINE)
+        if closing is None:
+            raise PublishBlocked(f"{name} closing bracket not found")
+        end = start + closing.start()
+        block = text[start:end]
+        for path in paths:
+            line = f'    "{path}",\n'
+            if line not in block:
+                block += line
+        text = text[:start] + block + text[end:]
     test_path.write_text(text, encoding="utf-8")
     return test_path
 
@@ -6077,7 +6101,7 @@ def publish_ready_runs(
             lambda: _run_prerender(
                 repo_root,
                 required_article_modes={
-                    str(article["id"]): "create"
+                    pipeline._article_route(article): "create"
                     for article in approved_articles
                 },
             )

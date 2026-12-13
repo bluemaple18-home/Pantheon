@@ -509,7 +509,7 @@ def render_article_specific_shell(article: dict[str, Any]) -> str:
         "@type": "Article",
         "headline": article["title"],
         "description": article["description"],
-        "inLanguage": "zh-Hant-TW",
+        "inLanguage": article.get("inLanguage", "zh-Hant-TW"),
         "url": article["canonical"],
         "mainEntityOfPage": article["canonical"],
         "image": f"{SITE_ORIGIN}/static/pantheon-orb-alpha-poster.webp",
@@ -686,7 +686,7 @@ def prerender_artifact_findings(
 
 def build_policy_v2_audit(articles: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     inventory = PRERENDER_ARTICLES if articles is None else articles
-    ids = [str(article["id"]) for article in inventory]
+    ids = [(str(article.get("locale") or "zh-TW"), str(article["id"])) for article in inventory]
     routes = [str(article["route"]) for article in inventory]
     id_counts = Counter(ids)
     route_counts = Counter(routes)
@@ -721,12 +721,12 @@ def build_policy_v2_audit(articles: list[dict[str, Any]] | None = None) -> dict[
                     f"initial HTML artifact 缺檔：{article['target']}",
                 )
             )
-        if id_counts[article_id] > 1:
+        if id_counts[(str(article.get("locale") or "zh-TW"), article_id)] > 1:
             findings.append(
                 pipeline._policy_finding(
                     article_id,
                     "unique_identity",
-                    f"article id 在 inventory 重複 {id_counts[article_id]} 次",
+                    f"article id 在同語系 inventory 重複 {id_counts[(str(article.get('locale') or 'zh-TW'), article_id)]} 次",
                 )
             )
         route = str(article["route"])
@@ -855,13 +855,16 @@ def prerender(
         output_path.parent.mkdir(parents=True, exist_ok=True)
         if page["content_type"] == "Article":
             markup = render_article_specific_shell(page)
-            if page["id"] in required_ids:
-                seen_required_ids.add(str(page["id"]))
+            # 新caller用完整route；舊ID只指原中文頁，不把模式套到同ID外語頁。
+            key = (str(page["route"]) if str(page["route"]) in required_ids else
+                   str(page["id"]) if page.get("locale", "zh-TW") == "zh-TW" and str(page["id"]) in required_ids else None)
+            if key is not None:
+                seen_required_ids.add(key)
                 findings = pipeline.required_policy_findings(
                     prerender_artifact_findings(
                         page,
                         markup,
-                        mode=modes[str(page["id"])],
+                        mode=modes[key],
                     )
                 )
                 if findings:
@@ -951,7 +954,7 @@ def main() -> None:
         ):
             raise ValueError(
                 "--required-article-mode must use "
-                "ARTICLE_ID=create|rewrite_existing_body"
+                "ARTICLE_ID_OR_ROUTE=create|rewrite_existing_body"
             )
         required_modes[article_id] = mode
     try:

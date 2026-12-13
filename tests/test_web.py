@@ -47,6 +47,9 @@ from scripts.update_articles_hub_dates import render_articles_hub_dates
 
 ARTICLE_CACHE_TOKEN = "agy-redraft-new-v1-a466b898bf4123a241737362"
 
+NATIVE_PUBLIC_ARTICLE_PATHS = [
+]
+
 INITIAL_FIRST_30_ARTICLE_PATHS = [
     "/articles/personality/personality-0001",
     "/articles/personality/personality-0002",
@@ -1653,7 +1656,7 @@ def test_expansion_50d_articles_expose_current_publish_date() -> None:
 def test_cloudflare_pages_wildcard_rewrite_uses_prerendered_article_shells() -> None:
     redirects = Path("app/web/_redirects").read_text()
 
-    assert len(PRERENDER_ARTICLES) == len(PUBLIC_ARTICLE_PATHS)
+    assert len(PRERENDER_ARTICLES) == len(PUBLIC_ARTICLE_PATHS) + len(NATIVE_PUBLIC_ARTICLE_PATHS)
     assert redirects.count(ARTICLE_PRERENDER_REWRITE) == 1
     for route, target in PRERENDER_ROUTES.items():
         prerendered = Path("app/web") / target
@@ -1799,7 +1802,13 @@ def test_cloudflare_pages_wildcard_rewrite_uses_prerendered_topic_hubs() -> None
 
 def test_prerender_article_descriptions_meet_citability_length_gate() -> None:
     for article in PRERENDER_ARTICLES:
-        assert 50 <= len(article["description"]) <= 160, article["route"]
+        if article.get("locale") in {"en", "ja", "ko"}:
+            from scripts import agy_multilingual_pipeline as multilingual
+            assert article["description"] and multilingual._metadata_matches_target_language(
+                article["locale"], article["description"],
+            ), article["route"]
+        else:
+            assert 50 <= len(article["description"]) <= 160, article["route"]
 
 
 def test_policy_v2_prerender_initial_html_contains_specific_answer_body_faq_and_author() -> None:
@@ -2143,7 +2152,7 @@ def test_article_breadcrumb_uses_product_and_slug_from_url() -> None:
     assert "getArticleRecord(route.product, route.slug)" in article_meta_js
     assert "parseArticleLocalePath(pathname)" in article_meta_js
     assert "getArticleLocaleRecord(article.id, locale)" in article_meta_js
-    assert "buildArticleLanguageLinks(article.id, sourcePath)" in article_meta_js
+    assert "buildArticleLanguageLinks(article.id, sourcePath, locale)" in article_meta_js
     assert "localizedArticlePath(sourcePath, locale)" in article_meta_js
     assert "DEFAULT_ARTICLE_PUBLISHED_DATE = \"2026-07-10\"" in article_meta_js
     assert "DEFAULT_ARTICLE_UPDATED_DATE = \"2026-07-12\"" in article_meta_js
@@ -4022,7 +4031,7 @@ def test_foundation_ai_and_feed_endpoints_are_served() -> None:
     feed = client.get("/feed/")
     feed_xml = client.get("/feed.xml")
     feed_file = Path("app/web/feed.xml").read_text()
-    feed_links = re.findall(r"<link>(https://www\.mysticpantheon\.com/articles/[^<]+)</link>", feed_file)
+    feed_links = re.findall(r"<link>(https://www\.mysticpantheon\.com/(?:en/|ja/|ko/)?articles/[^<]+)</link>", feed_file)
     expected_feed_links = [f"https://www.mysticpantheon.com{article['route']}" for article in PRERENDER_ARTICLES]
 
     assert llms.status_code == 200
@@ -4578,3 +4587,19 @@ def test_translation_versioned_raw_entry_keeps_chinese_ssr_stable(tmp_path, _fan
         assert token.encode() not in rendered[-1]
     assert rendered[0] == rendered[1]
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize("path", NATIVE_PUBLIC_ARTICLE_PATHS)
+def test_native_public_article_has_target_language_and_canonical(path: str) -> None:
+    """既有發布fixture注入已接受的母語route；中文契約仍沿原清單。"""
+    response = TestClient(app).get(path)
+    assert response.status_code == 200
+    locale = path.split("/")[1]
+    assert re.search(rf'<html\b[^>]*\blang="{locale}"', response.text)
+    data = json.loads(re.search(
+        r'<script type="application/ld\+json" id="article-jsonld">(.*?)</script>',
+        response.text, re.S,
+    ).group(1))
+    assert data["inLanguage"] == locale
+    assert data["url"] == f"https://www.mysticpantheon.com{path}"
+    assert re.search(r"<h2\b", response.text)

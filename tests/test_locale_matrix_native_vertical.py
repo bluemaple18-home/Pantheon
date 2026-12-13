@@ -116,7 +116,7 @@ def native_vertical_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, locale
                    env={**os.environ, "GIT_LFS_SKIP_SMUDGE": "1"})
     _git(actor, "checkout", "-B", "main")
     for relative in {*publisher.TRANSACTION_RUNTIME_PATHS,
-                     "scripts/agy_gemini_runner.py", "main.py", "app/web/static/article-locales.js",
+                     "scripts/agy_gemini_runner.py", "main.py", "tests/test_web.py", "tests/test_article_hub_load.py", "app/web/static/article-locales.js",
                      "app/web/static/article-meta.js", "app/web/static/article-registry.js"}:
         destination = actor / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -216,7 +216,7 @@ def test_native_create_writer_reviewer_publisher_and_locale_render(
                     _event("deterministic_rejection", findings=json.loads(artifact.read_text()))
             assert status == "complete"
             assert provider_roles == ["writer", "reviewer"]
-        result = publisher.publish_ready_runs(root, queue, state_root, push=False, run_tests=False,
+        result = publisher.publish_ready_runs(root, queue, state_root, push=False, run_tests=(locale == "en"),
                                                release_gate=False)
         _event("publisher", status=result["status"], published=result.get("published"), external_push=False,
                quarantine=publisher._load_ledger(state_root)["quarantined_runs"])
@@ -247,6 +247,10 @@ console.log(JSON.stringify({ originals: listArticleRecords().filter(r => r.id ==
         assert re.search(rf'<html\b[^>]*\blang="{locale}"', markup)
         assert f'https://www.mysticpantheon.com{path}' in markup
         assert article["answer"] in markup
+        article_jsonld = json.loads(re.search(
+            r'<script type="application/ld\+json" id="article-jsonld">(.*?)</script>', markup, re.S,
+        ).group(1))
+        assert article_jsonld["inLanguage"] == locale
         assert not (root / "app/web/seo/articles/astrology" / target["urlSlug"] / "index.html").exists()
         assert f"https://www.mysticpantheon.com{path}" in (root / "app/web/sitemap.xml").read_text(encoding="utf-8")
         hub_markup = (root / "app/web/articles.html").read_text(encoding="utf-8")

@@ -6235,8 +6235,8 @@ def _seed_exact_new_matrix_run(
         reservation_token,
     )
     try:
-        active_create_before = _active_count_by_mode(queue_root, "create", **({"locale": locale} if locale else {}))
-        excluded_ids = _registered_article_ids_by_mode(queue_root, "create", **({"locale": locale} if locale else {}))
+        active_create_before = _active_count_by_mode(queue_root, "create", locale=locale or "zh-TW")
+        excluded_ids = _registered_article_ids_by_mode(queue_root, "create", locale=locale or "zh-TW")
         if campaign is not None:
             excluded_ids.update(item["article_id"] for key in ("ready", "held") for item in campaign[key])
         paths = pipeline.prepare_matrix_runs(
@@ -6395,12 +6395,12 @@ def seed_new_matrix_runs(
     if campaign is not None:
         # 先只讀驗明，避免既有相容性掃描回填本輪須保留的歷史原件。
         create_redraft._registry(queue_root)
-    active_create = _active_count_by_mode(queue_root, "create")
+    active_create = _active_count_by_mode(queue_root, "create", locale="zh-TW")
     if active_create >= min_active_runs:
         return {"status": "active_floor_met", "created": 0, "created_run_ids": [], "active_create": active_create}
 
     created: list[str] = []
-    excluded_ids = _registered_article_ids_by_mode(queue_root, "create")
+    excluded_ids = _registered_article_ids_by_mode(queue_root, "create", locale="zh-TW")
     if campaign is not None:
         excluded_ids.update(item["article_id"] for key in ("ready", "held") for item in campaign[key])
     for _ in range(min(1, max_new_runs, min_active_runs - active_create)):
