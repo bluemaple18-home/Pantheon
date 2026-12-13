@@ -230,7 +230,8 @@ def test_clear_second_native_slot_continues_after_first_native_owner(owner_conte
 
 def test_different_topic_cannot_reuse_native_url_from_older_inventory(owner_context: dict) -> None:
     context = owner_context
-    _register_native(context, "first")
+    first_path, _ = _register_native(context, "first")
+    first_target = json.loads(first_path.read_text())["articles"][0]["target"]
     legacy, structured = (context["root"] / path for path in _paths("en"))
     legacy.write_text("", encoding="utf-8")
     payload = json.loads(structured.read_text())
@@ -245,6 +246,10 @@ def test_different_topic_cannot_reuse_native_url_from_older_inventory(owner_cont
     brief = json.loads(path.read_text())
     assert brief["articles"][0]["target"]["id"] == "TOPIC-SECOND"
     assert brief["articles"][0]["target"]["serial"] == "astrology-0001"
+    # Row-ID slug已使serial重用不等於URL重用；明示同URL後仍須被原guard拒絕。
+    brief["articles"][0]["target"]["urlSlug"] = first_target["urlSlug"]
+    assert publisher._article_path(brief["articles"][0]["target"]) == publisher._article_path(first_target)
+    pipeline.write_json(path, brief)
     pipeline.validate_locale_matrix_brief(context["root"], brief)
     with pytest.raises(ValueError, match="already has an owner|URL reservation"):
         coordinator.register_run(path.parent, context["queue"], publisher_state_root=context["state_root"])

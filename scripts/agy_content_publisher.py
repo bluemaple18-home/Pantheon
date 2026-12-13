@@ -4028,6 +4028,17 @@ def locale_slot_owners(
             return ("" if fact_locale == "zh-TW" else f"/{fact_locale}") + paths.pop()
         return None
 
+    def published_url(source_id: str, fact_locale: str | None) -> str | None:
+        # Native沒有中文來源；沿本次既有metadata逐篇核同(locale,id)的canonical。
+        if fact_locale in ("en", "ja", "ko"):
+            matches = [row for row in published if row.get("article_id") == source_id and row.get("locale") == fact_locale]
+            if (len(matches) != 1 or matches[0].get("origin") != "native"
+                    or not isinstance(matches[0].get("url"), str)
+                    or not matches[0]["url"].startswith(f"/{fact_locale}/")):
+                return None
+            return matches[0]["url"]
+        return source_url([source_id], fact_locale)
+
     def remember(ids: list[str], fact_locale: str | None, run_id: str, url: str | None = None) -> None:
         named.append({"ids": ids, "locale": fact_locale, "run_id": run_id,
                       "namespace": hashlib.sha256(run_id.encode()).hexdigest()[:24], "url": url})
@@ -4051,21 +4062,25 @@ def locale_slot_owners(
     for bucket in ("published_runs", "rewrite_released_runs"):
         for row in ledger[bucket]:
             ids, run_id = row.get("article_ids"), row.get("run_id")
-            if not isinstance(ids, list) or not isinstance(run_id, str):
+            if (not isinstance(ids, list) or not ids or any(not isinstance(value, str) or not value for value in ids)
+                    or not isinstance(run_id, str)):
                 raise PublishBlocked("locale slot ledger article identity is unknown")
             binding = row.get("create_input")
             fact_locale = (binding.get("source") or {}).get("locale") if isinstance(binding, dict) else "zh-TW"
             if bucket == "published_runs":
-                remember(ids, fact_locale, run_id, source_url(ids, fact_locale))
-                add("published_ledger", ids, fact_locale, run_id, source_url(ids, fact_locale))
+                for source_id in ids:
+                    url = published_url(source_id, fact_locale)
+                    remember([source_id], fact_locale, run_id, url)
+                    add("published_ledger", [source_id], fact_locale, run_id, url)
             for source_id in ids:
                 for seed_locale in ("en", "ja", "ko"):
                     translation_id = multilingual.translation_run_id(run_id, source_id, seed_locale)
                     if translation_id in row.get("translation_run_ids", []):
                         remember([source_id], seed_locale, translation_id, source_url([source_id], seed_locale))
             if row.get("translation_seed_status") == "pending" or row.get("translation_seed_errors"):
-                for seed_locale in ("en", "ja", "ko"):
-                    add("pending_seed", ids, seed_locale, run_id, source_url(ids, seed_locale))
+                for source_id in ids:
+                    for seed_locale in ("en", "ja", "ko"):
+                        add("pending_seed", [source_id], seed_locale, run_id, source_url([source_id], seed_locale))
     for row in ledger["translation_published_runs"]:
         ids, fact_locale = [row.get("article_id")], row.get("locale")
         if unrelated(ids, fact_locale, source_url(ids, fact_locale)):

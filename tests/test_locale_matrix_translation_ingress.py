@@ -219,7 +219,7 @@ def _cross_article_native_owner(context: dict, canonical: str) -> tuple[dict, di
     state_path = coordinator._state_path(state["run_id"], context["queue"])
     target = json.loads(brief_path.read_text())["articles"][0]["target"]
     assert target["id"] != article_id
-    assert "/en" + publisher._article_path(target) == "/en/articles/astrology/astrology-0001"
+    assert "/en" + publisher._article_path(target) == "/en/articles/astrology/topic-first"
     source = _source()
     source["article_id"], source["canonical_path"] = article_id, canonical
     before = {path: path.read_bytes() for path in (brief_path, state_path)}
@@ -228,7 +228,7 @@ def _cross_article_native_owner(context: dict, canonical: str) -> tuple[dict, di
 
 def test_different_article_native_keeps_same_translation_url_before_body(owner_context: dict) -> None:
     context = owner_context
-    canonical = "/articles/astrology/astrology-0001"
+    canonical = "/articles/astrology/topic-first"
     source, before = _cross_article_native_owner(context, canonical)
     calls = []
     journal = publisher.MutationJournal(context["root"], publisher.run_git)
@@ -242,7 +242,7 @@ def test_different_article_native_keeps_same_translation_url_before_body(owner_c
         )
         assert journal._scope_active and journal._locks is locks
     print(json.dumps({"native_article_id": "TOPIC-FIRST", "translation_article_id": source["article_id"],
-                      "native_url": "/en/articles/astrology/astrology-0001", "translation_url": "/en" + canonical,
+                      "native_url": "/en/articles/astrology/topic-first", "translation_url": "/en" + canonical,
                       "body_loader_calls": len(calls), "returned_records": len(records),
                       "queue_states": len(list((context["queue"] / "runs").glob("*.json"))), "provider_used": False}))
     assert calls == []
@@ -254,7 +254,7 @@ def test_different_article_native_keeps_same_translation_url_before_body(owner_c
 
 @pytest.mark.parametrize(("canonical", "locale"), [
     ("/articles/astrology/astrology-0002", "en"),
-    ("/articles/astrology/astrology-0001", "ja"),
+    ("/articles/astrology/topic-first", "ja"),
 ])
 def test_other_translation_url_or_locale_can_continue(owner_context: dict, canonical: str, locale: str) -> None:
     context = owner_context

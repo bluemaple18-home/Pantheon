@@ -2022,7 +2022,9 @@ def test_prerender_articles_have_non_visible_internal_link_clusters() -> None:
         assert len(links) >= 6, route
         assert any(link["href"] == f"/articles/{article['product_hub']}" for link in links), route
         assert len(same_category_links) >= min(3, article_counts_by_category[category] - 1), route
-        assert all(link["href"] == "/articles" or link["href"].startswith("/articles/") for link in links), route
+        # 同state第二篇native也會成為真related link；僅額外接受已生成的文章route。
+        assert all(link["href"] == "/articles" or link["href"].startswith("/articles/")
+                   or link["href"] in valid_article_routes for link in links), route
 
     sample_html = Path("app/web/seo/articles/tarot/tarot-0075/index.html").read_text()
     assert 'data-prerender-internal-links' in sample_html
