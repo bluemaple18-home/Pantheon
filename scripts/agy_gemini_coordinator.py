@@ -4943,6 +4943,7 @@ def replay_campaign_editorial_workset_through_translation(
                 locales=[locale],
                 lane=str(plan["lane"]),
                 source_loader=source_loader,
+                publisher_state_root=state_root,
             )
             if [record["run_id"] for record in records] != [plan["brief"]["run_id"]]:
                 raise ValueError("translation enqueue identity drift")

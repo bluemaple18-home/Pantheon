@@ -1138,6 +1138,8 @@ def enqueue_article_translations(
     lane: str,
     source_loader: SourceLoader = load_source_article,
     atomic_brief: bool = False,
+    publisher_state_root: Path | None = None,
+    publisher_journal: Any | None = None,
 ) -> list[dict[str, str]]:
     """為已發布新文或成功改寫舊文建立英、日、韓三個互不阻塞的翻譯 run。"""
     if not source_run_id.strip() or not article_id.strip():
@@ -1151,59 +1153,88 @@ def enqueue_article_translations(
         raise ValueError("translation locales must be non-empty, unique, and supported")
     identity_envelope = translation_identity_envelope(article_id, lane)
     queue_root = queue_root.resolve()
-    records: list[dict[str, str]] = []
-    for locale in selected_locales:
-        run_id = translation_run_id(source_run_id, article_id, locale)
-        run_dir = queue_root / "translation-runs" / run_id
-        state_path = queue_root / "runs" / f"{hashlib.sha256(run_id.encode('utf-8')).hexdigest()[:24]}.json"
-        resolved_run_dir = run_dir.resolve()
-        if state_path.exists():
-            state = json.loads(state_path.read_text(encoding="utf-8"))
-            if state.get("run_id") != run_id or state.get("run_dir") != str(resolved_run_dir):
-                raise ValueError("translation run identity collision")
-            brief_path = run_dir / "brief.json"
-            if not brief_path.is_file():
-                raise ValueError("registered translation run brief is missing")
-            existing_brief = read_translation_brief_payload(brief_path)
-            existing_brief = _normalize_registered_translation_brief(
-                existing_brief,
-                run_dir,
-                trusted_state=state,
-            )
-            current_source = source_loader(repo_root, article_id)
-            if existing_brief["articles"][0]["source_sha256"] != source_sha256(current_source):
-                raise ValueError("registered translation run source drift")
-            if (
-                state.get("lane") != lane
-                or state.get("identity_envelope") != identity_envelope
-            ):
-                raise ValueError("registered translation run identity envelope drift")
-        else:
-            prepare_translation_run(
-                repo_root,
-                run_id,
-                article_id,
-                [locale],
-                queue_root / "translation-runs",
-                source_loader=source_loader,
-                **({"atomic_brief": True} if atomic_brief else {}),
-            )
-            now = datetime.now().astimezone().isoformat(timespec="seconds")
-            _atomic_write_json(
-                state_path,
-                {
-                    "schema_version": SCHEMA_VERSION,
-                    "run_id": run_id,
-                    "run_dir": str(resolved_run_dir),
-                    "status": "active",
-                    "lane": lane,
-                    "identity_envelope": identity_envelope,
-                    "registered_at": now,
-                    "updated_at": now,
-                },
-            )
-        records.append({"run_id": run_id, "locale": locale, "run_dir": str(resolved_run_dir)})
-    return records
+    # 正常 Publisher 借原同物件；直接入口須明示控制根，不由 queue parent 推導。
+    from scripts import agy_content_publisher as publisher
+
+    if publisher_state_root is None and publisher_journal is not None:
+        publisher_state_root = publisher_journal._state_root
+    if publisher_state_root is None and os.environ.get("PANTHEON_FORMAL_RUNTIME") == "1":
+        publisher_state_root = Path(os.environ["PANTHEON_RUNTIME_PUBLISHER_STATE_ROOT"])
+    if publisher_state_root is None or not publisher_state_root.is_absolute():
+        raise ValueError("translation owner admission requires explicit publisher_state_root")
+    state_root = publisher_state_root.resolve()
+    publisher._validate_formal_runtime(repo_root, queue_root, state_root)
+    journal = publisher_journal or publisher.MutationJournal(repo_root, publisher.run_git)
+    if journal.repo_root.resolve() != repo_root.resolve():
+        raise ValueError("translation owner journal repository differs")
+    with journal.state_scope(state_root, blocking=True) as admitted:
+        if not admitted:
+            raise ValueError("translation owner admission is busy")
+        # isolated prepare 可已釋 fd；借同一 journal 的既有 acquire，重驗到寫入不中斷。
+        journal._acquire_state(blocking=True)
+        records: list[dict[str, str]] = []
+        admission_errors: list[str] = []
+        for locale in selected_locales:
+            try:
+                owners = publisher.locale_slot_owners(repo_root, queue_root, state_root, article_id, locale)
+            except (publisher.PublishBlocked, ValueError) as error:
+                admission_errors.append(f"{locale}: {error}")
+                continue
+            if any(owner["kind"] in {"queued_native", "queued_native_url", "published_ledger"} for owner in owners):
+                continue
+            run_id = translation_run_id(source_run_id, article_id, locale)
+            run_dir = queue_root / "translation-runs" / run_id
+            state_path = queue_root / "runs" / f"{hashlib.sha256(run_id.encode('utf-8')).hexdigest()[:24]}.json"
+            resolved_run_dir = run_dir.resolve()
+            if state_path.exists():
+                state = json.loads(state_path.read_text(encoding="utf-8"))
+                if state.get("run_id") != run_id or state.get("run_dir") != str(resolved_run_dir):
+                    raise ValueError("translation run identity collision")
+                brief_path = run_dir / "brief.json"
+                if not brief_path.is_file():
+                    raise ValueError("registered translation run brief is missing")
+                existing_brief = read_translation_brief_payload(brief_path)
+                existing_brief = _normalize_registered_translation_brief(
+                    existing_brief,
+                    run_dir,
+                    trusted_state=state,
+                )
+                current_source = source_loader(repo_root, article_id)
+                if existing_brief["articles"][0]["source_sha256"] != source_sha256(current_source):
+                    raise ValueError("registered translation run source drift")
+                if (
+                    state.get("lane") != lane
+                    or state.get("identity_envelope") != identity_envelope
+                ):
+                    raise ValueError("registered translation run identity envelope drift")
+            else:
+                prepare_translation_run(
+                    repo_root,
+                    run_id,
+                    article_id,
+                    [locale],
+                    queue_root / "translation-runs",
+                    source_loader=source_loader,
+                    **({"atomic_brief": True} if atomic_brief else {}),
+                )
+                now = datetime.now().astimezone().isoformat(timespec="seconds")
+                _atomic_write_json(
+                    state_path,
+                    {
+                        "schema_version": SCHEMA_VERSION,
+                        "run_id": run_id,
+                        "run_dir": str(resolved_run_dir),
+                        "status": "active",
+                        "lane": lane,
+                        "identity_envelope": identity_envelope,
+                        "registered_at": now,
+                        "updated_at": now,
+                    },
+                )
+            records.append({"run_id": run_id, "locale": locale, "run_dir": str(resolved_run_dir)})
+        if admission_errors:
+            raise ValueError("translation owner admission is unknown: " + "; ".join(admission_errors))
+        return records
 
 
 def enqueue_translation_replacement(

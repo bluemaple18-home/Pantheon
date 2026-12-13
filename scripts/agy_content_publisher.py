@@ -4676,6 +4676,7 @@ def prepare_exact_fresh_ja_translation_run(
     state_root: Path,
     source_run_id: str | None,
     article_id: str | None,
+    *, publisher_journal: MutationJournal | None = None,
 ) -> dict[str, str]:
     """以既有 queue contract 建立一個 fresh JA run，並回傳唯一可重算的 run ID。"""
     if type(source_run_id) is not str or EXACT_RUN_ID_PATTERN.fullmatch(source_run_id) is None:
@@ -4696,6 +4697,7 @@ def prepare_exact_fresh_ja_translation_run(
         article_id=article_id,
         locales=["ja"],
         lane="i18n-new",
+        publisher_state_root=state_root, publisher_journal=publisher_journal,
     )
     if len(records) != 1 or records[0].get("locale") != "ja":
         raise PublishBlocked("exact fresh JA queue registration was not singular")
@@ -5214,6 +5216,7 @@ def _rewrite_release_article_ids(queue_root: Path, run_id: str) -> list[str]:
 
 def _seed_pending_translations(
     repo_root: Path, queue_root: Path, state_root: Path, atomic_ledger: bool = False,
+    *, publisher_journal: MutationJournal | None = None,
 ) -> list[str]:
     """獨立交接每個已發布來源；錯誤留 pending，I/O 故障不可偽裝成功。"""
     ledger = _load_ledger(state_root)
@@ -5243,6 +5246,7 @@ def _seed_pending_translations(
                 translation_runs.extend(multilingual.enqueue_article_translations(
                     repo_root, queue_root, source_run_id=str(item["run_id"]),
                     article_id=str(article_id), lane=lane,
+                    publisher_state_root=state_root, publisher_journal=publisher_journal,
                     **({"atomic_brief": True} if atomic_ledger else {}),
                 ))
             except (ValueError, KeyError, TypeError, subprocess.CalledProcessError) as error:
@@ -5959,7 +5963,7 @@ def publish_ready_runs(
         recovered_translation_runs = (
             []
             if batch_day is not None or dry_run or selected_run_ids is not None or not seed_translations
-            else _seed_pending_translations(repo_root, queue_root, state_root, max_runs > 1)
+            else _seed_pending_translations(repo_root, queue_root, state_root, max_runs > 1, publisher_journal=journal)
         )
         ready = collect_ready_runs(
             queue_root,
@@ -6099,7 +6103,7 @@ def publish_ready_runs(
             if selected_run_ids is not None or not seed_translations
             else [
                 *recovered_translation_runs,
-                *_seed_pending_translations(repo_root, queue_root, state_root, len(ready) > 1),
+                *_seed_pending_translations(repo_root, queue_root, state_root, len(ready) > 1, publisher_journal=journal),
             ]
         )
         evidence["seeded_translation_runs"] = seeded_translation_runs
@@ -6256,7 +6260,7 @@ def publish_ready_rewrite_runs(
         ledger["rewrite_released_runs"].extend(entries)
         _write_json(_ledger_path(state_root), ledger)
         seeded_translation_runs = ([] if selected_run_ids is not None else
-                                   _seed_pending_translations(repo_root, queue_root, state_root))
+                                   _seed_pending_translations(repo_root, queue_root, state_root, publisher_journal=journal))
         evidence.update({
             "legacy_cutoff_count": LEGACY_ARTICLE_COUNT_CUTOFF,
             "legacy_rewrite_backlog": backlog_summary,
@@ -6651,7 +6655,7 @@ def _select_continuous_run(
             start = (CONTINUOUS_LANES.index(cursor["last_attempted_lane"]) + 1) % len(CONTINUOUS_LANES)
         if record_attempt:
             # 單篇 exact 發布略過翻譯交接，由正常週期沿同一鎖補交既有來源。
-            _seed_pending_translations(repo_root, queue_root, state_root, atomic_ledger=True)
+            _seed_pending_translations(repo_root, queue_root, state_root, atomic_ledger=True, publisher_journal=journal)
         for offset in range(len(CONTINUOUS_LANES)):
             lane = CONTINUOUS_LANES[(start + offset) % len(CONTINUOUS_LANES)]
             if record_attempt:

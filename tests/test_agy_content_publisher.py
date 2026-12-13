@@ -2834,7 +2834,7 @@ def test_publish_ready_runs_applies_approved_candidate_without_push(tmp_path: Pa
     monkeypatch.setattr(
         publisher.multilingual,
         "enqueue_article_translations",
-        lambda _repo, _queue, *, source_run_id, article_id, lane: seeded.append((source_run_id, article_id, lane))
+        lambda _repo, _queue, *, source_run_id, article_id, lane, publisher_state_root=None, publisher_journal=None: seeded.append((source_run_id, article_id, lane))
         or [{"run_id": f"{article_id}-en", "locale": "en", "run_dir": "/tmp/en"}],
     )
     git_calls: list[list[str]] = []
@@ -3752,7 +3752,7 @@ def test_publish_ready_rewrite_runs_applies_body_override_without_push(tmp_path:
     monkeypatch.setattr(
         publisher.multilingual,
         "enqueue_article_translations",
-        lambda _repo, _queue, *, source_run_id, article_id, lane: seeded.append((source_run_id, article_id, lane))
+        lambda _repo, _queue, *, source_run_id, article_id, lane, publisher_state_root=None, publisher_journal=None: seeded.append((source_run_id, article_id, lane))
         or [
             {"run_id": f"{article_id}-{locale}", "locale": locale, "run_dir": f"/tmp/{locale}"}
             for locale in ("en", "ja", "ko")
@@ -3836,7 +3836,7 @@ def test_seed_pending_translations_backfills_recovered_rewrite_release(
     monkeypatch.setattr(
         publisher.multilingual,
         "enqueue_article_translations",
-        lambda _repo, _queue, *, source_run_id, article_id, lane: seeded.append((source_run_id, article_id, lane))
+        lambda _repo, _queue, *, source_run_id, article_id, lane, publisher_state_root=None, publisher_journal=None: seeded.append((source_run_id, article_id, lane))
         or [
             {"run_id": f"{article_id}-{locale}", "locale": locale, "run_dir": f"/tmp/{locale}"}
             for locale in ("en", "ja", "ko")
@@ -8637,7 +8637,7 @@ def test_p1_batch_translation_seed_progress_uses_atomic_ledger(tmp_path, monkeyp
     ]
     _write_json(publisher._ledger_path(state), ledger)
     monkeypatch.setattr(publisher.multilingual, "enqueue_article_translations",
-                        lambda _repo, _queue, *, source_run_id, article_id, lane, atomic_brief=False:
+                        lambda _repo, _queue, *, source_run_id, article_id, lane, atomic_brief=False, publisher_state_root=None, publisher_journal=None:
                         [{"run_id": f"i18n-{source_run_id}"}])
     original_write_bytes = Path.write_bytes
     def write_bytes(path, data):

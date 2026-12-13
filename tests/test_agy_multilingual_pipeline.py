@@ -18,6 +18,20 @@ from scripts.agy_gemini_outbox import ExternalJobPending, OutboxGeminiClient
 from scripts.agy_seo_copy_pipeline import article_sha256, build_approval
 
 
+@pytest.fixture
+def translation_owner_context(tmp_path: Path) -> Path:
+    """舊 enqueue 單元情境補明示根與真 Git 鎖，不替換准入或正文驗證。"""
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True, capture_output=True)
+    static = tmp_path / "app/web/static"
+    static.mkdir(parents=True, exist_ok=True)
+    (tmp_path / "package.json").write_text('{"type":"module"}', encoding="utf-8")
+    (static / "article-registry.js").write_text(
+        "export const listArticleRecords = () => []; export const getArticlePath = r => r.path;", encoding="utf-8")
+    (static / "article-locales.js").write_text(
+        "export const listArticleLocaleRecords = () => []; export const localizedArticlePath = (p,l) => '/' + l + p;", encoding="utf-8")
+    return tmp_path / "publisher-state"
+
+
 def source_article() -> dict[str, object]:
     return {
         "article_id": "TEST-001",
@@ -5731,7 +5745,7 @@ def test_apply_translation_fails_closed_when_source_changed(tmp_path: Path) -> N
         )
 
 
-def test_enqueue_article_translations_creates_three_independent_idempotent_runs(tmp_path: Path) -> None:
+def test_enqueue_article_translations_creates_three_independent_idempotent_runs(tmp_path: Path, translation_owner_context) -> None:
     queue_root = tmp_path / "queue"
 
     first = multilingual.enqueue_article_translations(
@@ -5741,6 +5755,7 @@ def test_enqueue_article_translations_creates_three_independent_idempotent_runs(
         article_id="TEST-001",
         lane="i18n-new",
         source_loader=lambda _repo, _article_id: source_article(),
+        publisher_state_root=translation_owner_context,
     )
     second = multilingual.enqueue_article_translations(
         tmp_path,
@@ -5749,6 +5764,7 @@ def test_enqueue_article_translations_creates_three_independent_idempotent_runs(
         article_id="TEST-001",
         lane="i18n-new",
         source_loader=lambda _repo, _article_id: source_article(),
+        publisher_state_root=translation_owner_context,
     )
 
     assert first == second
@@ -5762,7 +5778,7 @@ def test_enqueue_article_translations_creates_three_independent_idempotent_runs(
 
 
 def test_enqueue_article_translations_can_register_only_one_specified_ja_run(
-    tmp_path: Path,
+    tmp_path: Path, translation_owner_context,
 ) -> None:
     queue_root = tmp_path / "queue"
 
@@ -5774,6 +5790,7 @@ def test_enqueue_article_translations_can_register_only_one_specified_ja_run(
         locales=["ja"],
         lane="i18n-new",
         source_loader=lambda _repo, _article_id: source_article(),
+        publisher_state_root=translation_owner_context,
     )
 
     assert len(records) == 1
@@ -5787,7 +5804,7 @@ def test_enqueue_article_translations_can_register_only_one_specified_ja_run(
 
 
 def test_enqueue_article_translations_requires_lane_before_active_state_write(
-    tmp_path: Path,
+    tmp_path: Path, translation_owner_context,
 ) -> None:
     queue_root = tmp_path / "queue"
 
@@ -5799,13 +5816,14 @@ def test_enqueue_article_translations_requires_lane_before_active_state_write(
             article_id="TEST-001",
             locales=["ja"],
             source_loader=lambda _repo, _article_id: source_article(),
+        publisher_state_root=translation_owner_context,
         )
 
     assert not queue_root.exists()
 
 
 def test_enqueue_article_translations_writes_active_identity_envelope(
-    tmp_path: Path,
+    tmp_path: Path, translation_owner_context,
 ) -> None:
     queue_root = tmp_path / "queue"
 
@@ -5817,6 +5835,7 @@ def test_enqueue_article_translations_writes_active_identity_envelope(
         locales=["ja"],
         lane="i18n-new",
         source_loader=lambda _repo, _article_id: source_article(),
+        publisher_state_root=translation_owner_context,
     )
 
     state_path = next((queue_root / "runs").glob("*.json"))
@@ -5830,6 +5849,7 @@ def test_enqueue_article_translations_writes_active_identity_envelope(
         locales=["ja"],
         lane="i18n-new",
         source_loader=lambda _repo, _article_id: source_article(),
+        publisher_state_root=translation_owner_context,
     )
     envelope = state["identity_envelope"]
     expected_identity = {
@@ -5856,7 +5876,7 @@ def test_enqueue_article_translations_writes_active_identity_envelope(
 
 
 def test_legacy_rewrite_source_is_seeded_once_and_terminal_locale_stays_ineligible(
-    tmp_path: Path,
+    tmp_path: Path, translation_owner_context,
 ) -> None:
     queue_root = tmp_path / "queue"
     first = multilingual.enqueue_article_translations(
@@ -5866,6 +5886,7 @@ def test_legacy_rewrite_source_is_seeded_once_and_terminal_locale_stays_ineligib
         article_id="TEST-001",
         lane="i18n-rewrite",
         source_loader=lambda _repo, _article_id: source_article(),
+        publisher_state_root=translation_owner_context,
     )
     korean_run_id = next(
         item["run_id"]
@@ -5889,6 +5910,7 @@ def test_legacy_rewrite_source_is_seeded_once_and_terminal_locale_stays_ineligib
         article_id="TEST-001",
         lane="i18n-rewrite",
         source_loader=lambda _repo, _article_id: source_article(),
+        publisher_state_root=translation_owner_context,
     )
 
     assert first == second
@@ -5898,7 +5920,7 @@ def test_legacy_rewrite_source_is_seeded_once_and_terminal_locale_stays_ineligib
 
 
 def test_enqueue_translation_replacement_is_bounded_and_preserves_source_identity(
-    tmp_path: Path,
+    tmp_path: Path, translation_owner_context,
 ) -> None:
     queue_root = tmp_path / "queue"
     records = multilingual.enqueue_article_translations(
@@ -5908,6 +5930,7 @@ def test_enqueue_translation_replacement_is_bounded_and_preserves_source_identit
         article_id="TEST-001",
         lane="i18n-new",
         source_loader=lambda _repo, _article_id: source_article(),
+        publisher_state_root=translation_owner_context,
     )
     base = next(record for record in records if record["locale"] == "en")
     state_path = next(
@@ -5978,7 +6001,7 @@ def test_enqueue_translation_replacement_is_bounded_and_preserves_source_identit
 
 
 def test_enqueue_translation_replacement_rejects_source_drift_without_mutation(
-    tmp_path: Path,
+    tmp_path: Path, translation_owner_context,
 ) -> None:
     queue_root = tmp_path / "queue"
     records = multilingual.enqueue_article_translations(
@@ -5988,6 +6011,7 @@ def test_enqueue_translation_replacement_rejects_source_drift_without_mutation(
         article_id="TEST-001",
         lane="i18n-new",
         source_loader=lambda _repo, _article_id: source_article(),
+        publisher_state_root=translation_owner_context,
     )
     base = next(record for record in records if record["locale"] == "ja")
     state_path = next(
@@ -6019,7 +6043,7 @@ def test_enqueue_translation_replacement_rejects_source_drift_without_mutation(
     assert not list((queue_root / "translation-runs").glob("*-replacement-01"))
 
 
-def test_enqueue_article_translations_does_not_overwrite_registered_source(tmp_path: Path) -> None:
+def test_enqueue_article_translations_does_not_overwrite_registered_source(tmp_path: Path, translation_owner_context) -> None:
     queue_root = tmp_path / "queue"
     multilingual.enqueue_article_translations(
         tmp_path,
@@ -6028,6 +6052,7 @@ def test_enqueue_article_translations_does_not_overwrite_registered_source(tmp_p
         article_id="TEST-001",
         lane="i18n-new",
         source_loader=lambda _repo, _article_id: source_article(),
+        publisher_state_root=translation_owner_context,
     )
     changed = source_article()
     changed["title"] = "來源文章已更新"
@@ -6040,6 +6065,7 @@ def test_enqueue_article_translations_does_not_overwrite_registered_source(tmp_p
             article_id="TEST-001",
             lane="i18n-new",
             source_loader=lambda _repo, _article_id: changed,
+        publisher_state_root=translation_owner_context,
         )
 
 
@@ -6127,12 +6153,12 @@ def test_effective_policy_projection_keeps_full_snapshot_identity() -> None:
 
 @pytest.mark.parametrize('status', ['active', 'complete'])
 @pytest.mark.parametrize('legacy_lane', [False, True])
-def test_handoff_existing_registered_identity_is_read_only(tmp_path, status, legacy_lane):
+def test_handoff_existing_registered_identity_is_read_only(tmp_path, status, legacy_lane, translation_owner_context):
     source = source_article_with_policy()
     source['publication_policy']['article_policy']['policyVersion'] = 'pantheon-article-publication-v2.0.0'
     def loader(*args):
         return multilingual.validate_source_contract(source)
-    records = multilingual.enqueue_article_translations(tmp_path, tmp_path/'queue', source_run_id='published-01', article_id='TEST-001', lane='i18n-rewrite', source_loader=loader)
+    records = multilingual.enqueue_article_translations(tmp_path, tmp_path/'queue', source_run_id='published-01', article_id='TEST-001', lane='i18n-rewrite', source_loader=loader, publisher_state_root=translation_owner_context)
     for record in records:
         state_path = _translation_state_path(tmp_path/'queue', record['run_id'])
         state = json.loads(state_path.read_text()); state['status'] = status
@@ -6142,11 +6168,11 @@ def test_handoff_existing_registered_identity_is_read_only(tmp_path, status, leg
             brief = json.loads(brief_path.read_text()); brief['lane'] = 'i18n-rewrite'
             multilingual._atomic_write_json(brief_path, brief)
     before = {path: (path.read_bytes(), path.stat().st_mtime_ns) for path in (tmp_path/'queue').rglob('*') if path.is_file()}
-    assert multilingual.enqueue_article_translations(tmp_path, tmp_path/'queue', source_run_id='published-01', article_id='TEST-001', lane='i18n-rewrite', source_loader=loader) == records
+    assert multilingual.enqueue_article_translations(tmp_path, tmp_path/'queue', source_run_id='published-01', article_id='TEST-001', lane='i18n-rewrite', source_loader=loader, publisher_state_root=translation_owner_context) == records
     assert before == {path: (path.read_bytes(), path.stat().st_mtime_ns) for path in (tmp_path/'queue').rglob('*') if path.is_file()}
 
 
-def test_handoff_partial_locale_registry_write_resumes_without_overwriting_brief(tmp_path, monkeypatch):
+def test_handoff_partial_locale_registry_write_resumes_without_overwriting_brief(tmp_path, monkeypatch, translation_owner_context):
     source = source_article_with_policy()
     queue = tmp_path/'queue'
     original = multilingual._atomic_write_json
@@ -6159,9 +6185,9 @@ def test_handoff_partial_locale_registry_write_resumes_without_overwriting_brief
     kwargs = dict(source_run_id='published-01', article_id='TEST-001', lane='i18n-new', source_loader=lambda *_: source)
     with monkeypatch.context() as scope:
         scope.setattr(multilingual, '_atomic_write_json', fail_second)
-        with pytest.raises(OSError): multilingual.enqueue_article_translations(tmp_path, queue, **kwargs)
+        with pytest.raises(OSError): multilingual.enqueue_article_translations(tmp_path, queue, **kwargs, publisher_state_root=translation_owner_context)
     before = {path: (path.read_bytes(), path.stat().st_mtime_ns) for path in queue.rglob('*') if path.is_file()}
-    records = multilingual.enqueue_article_translations(tmp_path, queue, **kwargs)
+    records = multilingual.enqueue_article_translations(tmp_path, queue, **kwargs, publisher_state_root=translation_owner_context)
     assert len(records) == 3
     assert all((path.read_bytes(), path.stat().st_mtime_ns) == value for path, value in before.items())
     assert len(list((queue/'runs').glob('*.json'))) == 3
@@ -6177,7 +6203,7 @@ def test_handoff_orphan_brief_drift_is_not_overwritten(tmp_path):
     assert path.read_bytes() == before
 
 
-def test_batch_handoff_brief_partial_write_keeps_retryable_identity(tmp_path, monkeypatch):
+def test_batch_handoff_brief_partial_write_keeps_retryable_identity(tmp_path, monkeypatch, translation_owner_context):
     source = source_article_with_policy()
     queue = tmp_path / 'queue'
     kwargs = dict(source_run_id='batch-source-01', article_id='TEST-001', lane='i18n-new',
@@ -6193,16 +6219,16 @@ def test_batch_handoff_brief_partial_write_keeps_retryable_identity(tmp_path, mo
         return original_write_bytes(path, data)
 
     monkeypatch.setattr(Path, 'write_bytes', truncate_direct_brief)
-    records = multilingual.enqueue_article_translations(tmp_path, queue, **kwargs)
+    records = multilingual.enqueue_article_translations(tmp_path, queue, **kwargs, publisher_state_root=translation_owner_context)
     assert len(records) == 3
     assert direct_attempts == []
     for record in records:
         brief_path = Path(record['run_dir']) / 'brief.json'
         assert multilingual.read_translation_brief_payload(brief_path)['run_id'] == record['run_id']
-    assert multilingual.enqueue_article_translations(tmp_path, queue, **kwargs) == records
+    assert multilingual.enqueue_article_translations(tmp_path, queue, **kwargs, publisher_state_root=translation_owner_context) == records
 
 
-def test_single_handoff_brief_keeps_legacy_writer(tmp_path, monkeypatch):
+def test_single_handoff_brief_keeps_legacy_writer(tmp_path, monkeypatch, translation_owner_context):
     source = source_article_with_policy()
     writes = []
     original = multilingual.pipeline.write_json
@@ -6216,6 +6242,7 @@ def test_single_handoff_brief_keeps_legacy_writer(tmp_path, monkeypatch):
     records = multilingual.enqueue_article_translations(
         tmp_path, tmp_path / 'queue', source_run_id='single-source-01',
         article_id='TEST-001', lane='i18n-new', source_loader=lambda *_: source,
+        publisher_state_root=translation_owner_context,
     )
     assert len(records) == len(writes) == 3
 

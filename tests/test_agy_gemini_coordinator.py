@@ -437,7 +437,9 @@ def test_campaign_translation_runs_new_and_rewrite_through_real_vertical_chain(
         locales: list[str] | None = None,
         lane: str,
         source_loader=coordinator.multilingual.load_source_article,
+        publisher_state_root: Path | None = None,
     ) -> list[dict[str, str]]:
+        assert publisher_state_root == state_root
         enqueue_lanes.append(lane)
         return original_enqueue(
             repo_root,
@@ -447,6 +449,7 @@ def test_campaign_translation_runs_new_and_rewrite_through_real_vertical_chain(
             locales=locales,
             lane=lane,
             source_loader=source_loader,
+            publisher_state_root=publisher_state_root,
         )
 
     monkeypatch.setattr(
