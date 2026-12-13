@@ -1,0 +1,20 @@
+{
+  "schemaVersion": "content-matrix-v2.0",
+  "total": 1,
+  "rows": [
+    {
+      "category": "astrology",
+      "entity": "Aries",
+      "entityType": "zodiac_sign",
+      "family": "zodiac",
+      "id": "V2-ZODIAC-ARIES-WORK",
+      "intent": "English readers exploring Aries career traits who want concrete ways to reflect on communication, teamwork, and feedback; cultural reflection rather than personality diagnosis or a promise about career outcomes.",
+      "primaryKeyword": "Aries career",
+      "priority": "V2-SINGLE",
+      "product": "astro",
+      "scenario": "work",
+      "section": "astro",
+      "title": "Aries Career: Communication, Teamwork, and Feedback at Work"
+    }
+  ]
+}

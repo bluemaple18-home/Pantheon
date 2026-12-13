@@ -809,7 +809,7 @@ def _activate_run_reservation(
                     raise ValueError("exact staged create input changed before activation")
                 if current_brief.get("run_id") != run_id or staging_run_dir.name != run_id:
                     raise ValueError("exact run identity closure failed")
-                pipeline.validate_locale_matrix_brief(pipeline.CREATE_INPUT_REPO_ROOT, current_brief)
+                pipeline.validate_locale_matrix_brief(owner_journal.repo_root if owner_journal else pipeline.CREATE_INPUT_REPO_ROOT, current_brief)
                 if run_dir.exists():
                     raise ValueError("exact run identity is already in use")
                 _assert_native_owner_available(owner_journal, queue_root, publisher_state_root, current_brief)
@@ -843,7 +843,7 @@ def _activate_run_reservation(
                 identity_envelope = _identity_envelope_from_brief(brief)
                 create_input = pipeline.create_input_from_brief(brief)
                 if create_input is not None:
-                    pipeline.validate_locale_matrix_brief(pipeline.CREATE_INPUT_REPO_ROOT, brief)
+                    pipeline.validate_locale_matrix_brief(owner_journal.repo_root if owner_journal else pipeline.CREATE_INPUT_REPO_ROOT, brief)
                 if "create_redraft" in brief:
                     create_redraft._validate_reserved_lineage(queue_root, brief)
                 if run_dir.exists():
@@ -975,7 +975,7 @@ def register_run(
                     raise ValueError("registered run identity collision")
                 if _validate_identity_envelope(state.get("identity_envelope")) != identity_envelope:
                     raise ValueError("registered run identity envelope mismatch")
-                pipeline.validate_registered_create_input(state, brief)
+                pipeline.validate_registered_create_input(state, brief, repo_root=owner_journal.repo_root if owner_journal else None)
                 return state
             if owner_journal is not None:
                 _assert_native_owner_available(owner_journal, queue_root, publisher_state_root, brief)
@@ -1000,7 +1000,7 @@ def register_run(
             state["lane"] = lane
             create_input = pipeline.create_input_from_brief(brief)
             if create_input is not None:
-                pipeline.validate_locale_matrix_brief(pipeline.CREATE_INPUT_REPO_ROOT, brief)
+                pipeline.validate_locale_matrix_brief(owner_journal.repo_root if owner_journal else pipeline.CREATE_INPUT_REPO_ROOT, brief)
                 state["create_input"] = create_input
             if "create_redraft" in brief:
                 state["create_redraft"] = brief["create_redraft"]
@@ -4166,7 +4166,7 @@ def _create_article_ids_from_brief(brief: dict[str, Any] | None) -> set[str]:
     return article_ids
 
 
-def _registered_article_ids_by_mode(queue_root: Path, mode: str) -> set[str]:
+def _registered_article_ids_by_mode(queue_root: Path, mode: str, *, locale: str | None = None) -> set[str]:
     article_ids: set[str] = set()
     for path in sorted((queue_root / "runs").glob("*.json")) if (queue_root / "runs").exists() else []:
         try:
@@ -4180,12 +4180,16 @@ def _registered_article_ids_by_mode(queue_root: Path, mode: str) -> set[str]:
         envelope = _identity_envelope_for_state(queue_root, path, state)
         if envelope is None:
             continue
+        binding = state.get("create_input")
+        state_locale = (binding.get("source") or {}).get("locale", "zh-TW") if isinstance(binding, dict) else "zh-TW"
+        if locale is not None and state_locale != locale:
+            continue
         if envelope["mode"] == mode:
             article_ids.update(envelope["article_ids"])
     return article_ids
 
 
-def _active_count_by_mode(queue_root: Path, mode: str) -> int:
+def _active_count_by_mode(queue_root: Path, mode: str, *, locale: str | None = None) -> int:
     count = 0
     for path in sorted((queue_root / "runs").glob("*.json")) if (queue_root / "runs").exists() else []:
         try:
@@ -4197,6 +4201,10 @@ def _active_count_by_mode(queue_root: Path, mode: str) -> int:
         envelope = _identity_envelope_for_state(queue_root, path, state)
         if envelope is None:
             raise ValueError("active run identity evidence is unavailable")
+        binding = state.get("create_input")
+        state_locale = (binding.get("source") or {}).get("locale", "zh-TW") if isinstance(binding, dict) else "zh-TW"
+        if locale is not None and state_locale != locale:
+            continue
         if envelope["mode"] == mode:
             count += 1
     return count
@@ -6205,10 +6213,13 @@ def _seed_exact_new_matrix_run(
     run_root: Path,
     exact_run_id: str,
     max_articles_per_run: int,
+    *, matrix_source: dict[str, Any] | None = None, inventory_snapshot: list[dict[str, Any]] | None = None,
+    publisher_state_root: Path | None = None, publisher_journal: publisher.MutationJournal | None = None,
 ) -> dict[str, Any]:
     if EXACT_RUN_ID_PATTERN.fullmatch(exact_run_id) is None:
         raise ValueError("exact run id format is invalid")
-    campaign = create_redraft.load_campaign(repo_root)
+    locale = matrix_source["locale"] if matrix_source is not None else None
+    campaign = create_redraft.load_campaign(repo_root) if locale in (None, "zh-TW") else None
     if campaign is not None:
         create_redraft._registry(queue_root)
     run_dir = run_root / exact_run_id
@@ -6224,8 +6235,8 @@ def _seed_exact_new_matrix_run(
         reservation_token,
     )
     try:
-        active_create_before = _active_count_by_mode(queue_root, "create")
-        excluded_ids = _registered_article_ids_by_mode(queue_root, "create")
+        active_create_before = _active_count_by_mode(queue_root, "create", **({"locale": locale} if locale else {}))
+        excluded_ids = _registered_article_ids_by_mode(queue_root, "create", **({"locale": locale} if locale else {}))
         if campaign is not None:
             excluded_ids.update(item["article_id"] for key in ("ready", "held") for item in campaign[key])
         paths = pipeline.prepare_matrix_runs(
@@ -6236,6 +6247,8 @@ def _seed_exact_new_matrix_run(
             exclude_ids=excluded_ids,
             max_articles_per_run=min(1, max_articles_per_run),
             exact_run_id=exact_run_id,
+            **({"matrix_source": matrix_source, "inventory_snapshot": inventory_snapshot,
+                "as_of_date": datetime.now(publisher.CONTINUOUS_TIMEZONE).date()} if matrix_source is not None else {}),
         )
         if paths != [staging_run_dir / "brief.json"]:
             raise ValueError("exact run identity could not be allocated")
@@ -6246,6 +6259,7 @@ def _seed_exact_new_matrix_run(
             queue_root,
             correlation_id,
             reservation_token,
+            **({"publisher_state_root": publisher_state_root, "publisher_journal": publisher_journal} if matrix_source is not None else {}),
         )
         return {
             "status": "seeded",
@@ -6307,8 +6321,66 @@ def seed_new_matrix_runs(
     max_new_runs: int = DEFAULT_NEW_MATRIX_MAX_NEW_RUNS_PER_CYCLE,
     max_articles_per_run: int = DEFAULT_NEW_MATRIX_MAX_ARTICLES_PER_RUN,
     exact_run_id: str | None = None,
+    locales: Iterable[str] | None = None, publisher_state_root: Path | None = None,
+    publisher_journal: publisher.MutationJournal | None = None,
 ) -> dict[str, Any]:
     """自動從內容矩陣挑未登記的新文，建立 create run 並交給 coordinator。"""
+    if locales is not None:
+        selected_locales = list(locales)
+        if not selected_locales or len(set(selected_locales)) != len(selected_locales):
+            raise ValueError("matrix locales must be non-empty and unique")
+        for locale in selected_locales:
+            pipeline._locale_matrix_paths(locale)
+        if exact_run_id is not None and len(selected_locales) != 1:
+            raise ValueError("exact matrix entry requires one locale")
+        _validate_formal_runtime(queue_root, repo_root)
+        state_root = publisher_state_root or (publisher_journal._state_root if publisher_journal else None)
+        if state_root is None and os.environ.get("PANTHEON_FORMAL_RUNTIME") == "1":
+            state_root = Path(os.environ["PANTHEON_RUNTIME_PUBLISHER_STATE_ROOT"])
+        if state_root is None or not state_root.is_absolute():
+            raise ValueError("locale matrix entry requires explicit publisher_state_root")
+        state_root = state_root.resolve()
+        if min_active_runs <= 0 or max_new_runs <= 0 or max_articles_per_run <= 0:
+            return {"status": "disabled", "created": 0, "created_run_ids": []}
+        created, items = [], []
+        # 原view建立在common journal之前；已有view/journal的caller借同物件。
+        view_scope = nullcontext(publisher_journal.repo_root) if publisher_journal else publisher._isolated_transaction_worktree(repo_root, state_root)
+        with view_scope as view:
+            journal = publisher_journal or publisher.MutationJournal(view, publisher.run_git)
+            with journal.state_scope(state_root, blocking=True) as admitted:
+                if not admitted:
+                    return {"status": "busy", "created": 0, "created_run_ids": []}
+                journal._acquire_state(blocking=True)
+                commit = pipeline._locale_matrix_git(view, "rev-parse", "refs/remotes/origin/main^{commit}").strip()
+                for locale in selected_locales:
+                    if len(created) >= max_new_runs:
+                        items.append({"locale": locale, "status": "cycle_limit", "created": 0})
+                        continue
+                    try:
+                        source = pipeline.build_locale_matrix_source(view, locale, commit)
+                        inventory = pipeline._registry_inventory(view, locale=locale)
+                        active = _active_count_by_mode(queue_root, "create", locale=locale)
+                        if exact_run_id is None and active >= min_active_runs:
+                            items.append({"locale": locale, "status": "active_floor_met", "created": 0})
+                            continue
+                        if exact_run_id is None:
+                            excluded = _registered_article_ids_by_mode(queue_root, "create", locale=locale)
+                            if not any(row["id"] not in excluded and not pipeline._row_is_present(row, inventory)
+                                       for row in pipeline.load_pinned_locale_matrix_rows(view, source)):
+                                items.append({"locale": locale, "status": "backlog_empty", "created": 0})
+                                continue
+                        run_id = exact_run_id or (_next_new_matrix_run_prefix(run_root, queue_root) + "-01")
+                        result = _seed_exact_new_matrix_run(view, queue_root, run_root, run_id, max_articles_per_run,
+                            matrix_source=source, inventory_snapshot=inventory,
+                            publisher_state_root=state_root, publisher_journal=journal)
+                        created.extend(result["created_run_ids"])
+                        items.append({"locale": locale, **result})
+                    except ValueError as error:
+                        if exact_run_id is not None:
+                            raise
+                        items.append({"locale": locale, "status": "unavailable", "created": 0, "error": str(error)})
+        return {"status": "seeded" if created else "idle", "created": len(created),
+                "created_run_ids": created, "locales": items}
     if exact_run_id is not None:
         return _seed_exact_new_matrix_run(
             repo_root,
@@ -6523,6 +6595,7 @@ def cycle_once(
     process: Process = process_once,
     repo_root: Path | None = None,
     new_matrix_sweep: bool = False,
+    new_matrix_locales: Iterable[str] | None = None, publisher_state_root: Path | None = None,
     new_matrix_run_root: Path | None = None,
     new_matrix_min_active_runs: int = DEFAULT_NEW_MATRIX_MIN_ACTIVE_RUNS,
     new_matrix_max_new_runs_per_cycle: int = DEFAULT_NEW_MATRIX_MAX_NEW_RUNS_PER_CYCLE,
@@ -6566,6 +6639,7 @@ def cycle_once(
                 min_active_runs=new_matrix_min_active_runs,
                 max_new_runs=new_matrix_max_new_runs_per_cycle,
                 max_articles_per_run=new_matrix_max_articles_per_run,
+                **({"locales": new_matrix_locales, "publisher_state_root": publisher_state_root} if new_matrix_locales is not None else {}),
             )
 
         legacy_summary: dict[str, Any] | None = None
@@ -7244,6 +7318,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--repo-root", type=Path, default=Path.cwd())
     parser.add_argument("--new-matrix-run-root", type=Path, default=Path(".work/gsc-copy"))
     parser.add_argument("--new-matrix-sweep", action="store_true")
+    parser.add_argument("--new-matrix-locales", action="append", choices=["zh-TW", "en", "ja", "ko"], help="可重複指定語系；未指定沿舊中文取題")
+    parser.add_argument("--publisher-state-root", type=Path)
     parser.add_argument("--new-matrix-min-active-runs", type=int, default=DEFAULT_NEW_MATRIX_MIN_ACTIVE_RUNS)
     parser.add_argument("--new-matrix-max-new-runs-per-cycle", type=int, default=DEFAULT_NEW_MATRIX_MAX_NEW_RUNS_PER_CYCLE)
     parser.add_argument("--new-matrix-max-articles-per-run", type=int, default=DEFAULT_NEW_MATRIX_MAX_ARTICLES_PER_RUN)
@@ -7541,6 +7617,9 @@ def main() -> int:
             queue_root,
             repo_root=args.repo_root,
             new_matrix_sweep=args.new_matrix_sweep,
+            **({"new_matrix_locales": args.new_matrix_locales,
+                "publisher_state_root": args.publisher_state_root.resolve() if args.publisher_state_root else None}
+               if getattr(args, "new_matrix_locales", None) is not None else {}),
             new_matrix_run_root=args.new_matrix_run_root,
             new_matrix_min_active_runs=args.new_matrix_min_active_runs,
             new_matrix_max_new_runs_per_cycle=args.new_matrix_max_new_runs_per_cycle,

@@ -1,0 +1,202 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from scripts import agy_gemini_coordinator as coordinator
+from scripts import agy_seo_copy_pipeline as pipeline
+from test_locale_matrix_native_vertical import native_vertical_repo, _git, ROW_ID
+
+
+@pytest.mark.parametrize("locale", ["en", "ja", "ko"])
+def test_normal_seed_uses_locale_matrix_and_does_not_reseed_active_locale(
+    native_vertical_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, locale: str,
+) -> None:
+    """正常seed入口消費真Git approved fixture；不執行provider或重做垂直鏈。"""
+    actor = native_vertical_repo
+    monkeypatch.setattr(pipeline, "CREATE_INPUT_REPO_ROOT", actor)
+    commit = _git(actor, "rev-parse", "origin/main")
+    source = pipeline.build_locale_matrix_source(actor, locale, commit)
+    assert [row["id"] for row in pipeline.load_pinned_locale_matrix_rows(actor, source)] == [ROW_ID]
+    queue, runs, state_root = tmp_path / "queue", tmp_path / "runs", tmp_path / "publisher-state"
+    result = coordinator.seed_new_matrix_runs(
+        actor, queue, runs, locales=[locale], publisher_state_root=state_root,
+        min_active_runs=1, max_new_runs=1,
+    )
+    assert result["created"] == 1
+    states = list((queue / "runs").glob("*.json"))
+    assert len(states) == 1
+    state = json.loads(states[0].read_text())
+    brief = json.loads((Path(state["run_dir"]) / "brief.json").read_text())
+    assert state["create_input"]["source"] == source
+    assert brief["source"] == source and brief["mode"] == "create"
+    assert brief["articles"][0]["matrix"]["id"] == ROW_ID
+    before = {path: path.read_bytes() for path in (states[0], Path(state["run_dir"]) / "brief.json")}
+    again = coordinator.seed_new_matrix_runs(
+        actor, queue, runs, locales=[locale], publisher_state_root=state_root,
+        min_active_runs=1, max_new_runs=1,
+    )
+    assert again["created"] == 0
+    assert len(list((queue / "runs").glob("*.json"))) == 1
+    assert {path: path.read_bytes() for path in before} == before
+
+
+def _advance_fixture_main(actor: Path) -> str:
+    """只前進私有Git與本機bare origin，不對外push。"""
+    _git(actor, "add", ".")
+    _git(actor, "commit", "-qm", "LM05 normal entry metadata fixture")
+    commit = _git(actor, "rev-parse", "HEAD")
+    origin = Path(_git(actor, "remote", "get-url", "origin"))
+    _git(origin, "fetch", str(actor), "main:main")
+    _git(actor, "fetch", "origin", "main")
+    return commit
+
+
+def _approve_locale_fixture(actor: Path, locale: str) -> None:
+    from test_locale_matrix_native_vertical import MATRIX_ROOT, _fixture_payload
+    row = json.loads((actor / MATRIX_ROOT / "content-matrix-v2.json").read_text())["rows"][0]
+    article = _fixture_payload(locale)["articles"][0]
+    row.update(primaryKeyword=article["primaryKeyword"], title=article["title"], intent=article["description"])
+    directory = actor / MATRIX_ROOT.with_name(locale)
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "cluster_plan.md").write_text(
+        f'| P1 | {ROW_ID} | {row["primaryKeyword"]} | {row["title"]} | informational |\n', encoding="utf-8")
+    (directory / "content-matrix-v2.json").write_text(
+        json.dumps({"schemaVersion": "content-matrix-v2.0", "total": 1, "rows": [row]}), encoding="utf-8")
+
+
+@pytest.mark.parametrize("locale", ["en"])
+@pytest.mark.parametrize("max_new_runs", [1, 2])
+def test_locale_list_keeps_same_row_ids_and_active_quota_separate(
+    native_vertical_repo: Path, tmp_path: Path, locale: str, max_new_runs: int,
+) -> None:
+    actor = native_vertical_repo
+    _approve_locale_fixture(actor, "ja")
+    _advance_fixture_main(actor)
+    queue, runs, state = tmp_path / "queue", tmp_path / "runs", tmp_path / "publisher-state"
+    results = [coordinator.seed_new_matrix_runs(actor, queue, runs, locales=["en", "ja"],
+               publisher_state_root=state, min_active_runs=1, max_new_runs=max_new_runs) for _ in range(3)]
+    assert [result["created"] for result in results] == ([1, 1, 0] if max_new_runs == 1 else [2, 0, 0])
+    states = [json.loads(path.read_text()) for path in (queue / "runs").glob("*.json")]
+    assert {item["create_input"]["source"]["locale"] for item in states} == {"en", "ja"}
+    assert {tuple(item["identity_envelope"]["article_ids"]) for item in states} == {(ROW_ID,)}
+
+
+@pytest.mark.parametrize("locale", ["en"])
+def test_missing_approved_locale_reports_itself_and_ready_locale_continues(
+    native_vertical_repo: Path, tmp_path: Path, locale: str,
+) -> None:
+    result = coordinator.seed_new_matrix_runs(
+        native_vertical_repo, tmp_path / "queue", tmp_path / "runs", locales=["ja", "en"],
+        publisher_state_root=tmp_path / "publisher-state", min_active_runs=1,
+    )
+    assert result["created"] == 1
+    assert result["locales"][0]["locale"] == "ja"
+    assert result["locales"][0]["status"] == "unavailable" and result["locales"][0]["error"]
+    assert result["locales"][1]["locale"] == "en" and result["locales"][1]["created"] == 1
+
+
+@pytest.mark.parametrize("locale", ["en"])
+def test_normal_entry_uses_latest_main_metadata_and_explicit_native_serial(
+    native_vertical_repo: Path, tmp_path: Path, locale: str,
+) -> None:
+    from scripts import agy_multilingual_pipeline as multilingual
+    from test_locale_matrix_native_vertical import MATRIX_ROOT
+    actor = native_vertical_repo
+    old = _git(actor, "rev-parse", "HEAD")
+    matrix_path = actor / MATRIX_ROOT / "content-matrix-v2.json"
+    payload = json.loads(matrix_path.read_text())
+    next_row = {**payload["rows"][0], "id": "LM05-ENTRY-NEXT", "primaryKeyword": "Aries collaboration checklist",
+                "title": "Aries collaboration checklist for work"}
+    payload["rows"].append(next_row)
+    payload["total"] = 2
+    matrix_path.write_text(json.dumps(payload), encoding="utf-8")
+    multilingual._write_locale_records(actor, "existing-native-fixture", [{
+        "runId": "existing-native-fixture", "articleId": ROW_ID, "origin": "native", "locale": "en",
+        "canonicalPath": "/en/articles/astrology/entry-published", "serial": "astrology-9000",
+        "slug": "entry-published", "title": "Published fixture metadata", "primaryKeyword": "Aries career",
+    }])
+    latest = _advance_fixture_main(actor)
+    _git(actor, "checkout", "--detach", old)
+    queue = tmp_path / "queue"
+    result = coordinator.seed_new_matrix_runs(actor, queue, tmp_path / "runs", locales=["en"],
+               publisher_state_root=tmp_path / "publisher-state", min_active_runs=1)
+    assert result["created"] == 1
+    state = json.loads(next((queue / "runs").glob("*.json")).read_text())
+    brief = json.loads((Path(state["run_dir"]) / "brief.json").read_text())
+    assert state["create_input"]["source"]["commit_sha"] == latest
+    assert brief["articles"][0]["target"]["id"] == "LM05-ENTRY-NEXT"
+    assert brief["articles"][0]["target"]["serial"] == "astrology-9001"
+    assert _git(actor, "rev-parse", "HEAD") == old
+
+
+@pytest.mark.parametrize("locale", ["en"])
+def test_exact_entry_borrows_original_view_journal_before_activation(
+    native_vertical_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, locale: str,
+) -> None:
+    from scripts import agy_content_publisher as publisher
+    state_root = tmp_path / "publisher-state"
+    with publisher._isolated_transaction_worktree(native_vertical_repo, state_root) as view:
+        journal = publisher.MutationJournal(view, publisher.run_git)
+        with journal.state_scope(state_root) as admitted:
+            assert admitted
+            held = journal._locks
+            def no_extra_view(*args, **kwargs):
+                pytest.fail("borrowed entry must not open a second view")
+            monkeypatch.setattr(publisher, "_isolated_transaction_worktree", no_extra_view)
+            result = coordinator.seed_new_matrix_runs(view, tmp_path / "queue", tmp_path / "runs", locales=["en"],
+                exact_run_id="native-entry-exact", publisher_journal=journal)
+            assert result["created_run_ids"] == ["native-entry-exact"]
+            assert journal._scope_active and journal._locks is held
+            state = json.loads(coordinator._state_path("native-entry-exact", tmp_path / "queue").read_text())
+            assert state["status"] == "active" and state["create_input"]["source"]["locale"] == "en"
+
+
+@pytest.mark.parametrize("locale", ["en"])
+def test_prepare_matrix_cli_selects_locale_with_stable_output_root(
+    native_vertical_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys, locale: str,
+) -> None:
+    import sys
+    monkeypatch.setattr(sys, "argv", ["agy_seo_copy_pipeline.py", "--repo-root", str(native_vertical_repo),
+        "prepare-matrix", "--locale", "en", "--publisher-state-root", str(tmp_path / "publisher-state"),
+        "--exact-run-id", "cli-en-entry", "--limit", "1"])
+    capsys.readouterr()
+    assert pipeline.main() == 0
+    result = json.loads(capsys.readouterr().out)
+    run = Path(result["runs"][0])
+    assert run.is_dir() and run.is_relative_to(native_vertical_repo)
+    brief = json.loads((run / "brief.json").read_text())
+    assert brief["run_id"] == "cli-en-entry" and brief["source"]["locale"] == "en"
+
+
+@pytest.mark.parametrize("locale", ["en"])
+def test_cycle_sweep_forwards_locale_and_emits_existing_writer_request(
+    native_vertical_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, locale: str,
+) -> None:
+    from scripts import agy_gemini_outbox as outbox
+    actor = native_vertical_repo
+    monkeypatch.setattr(pipeline, "CREATE_INPUT_REPO_ROOT", actor)
+    queue = tmp_path / "queue"
+    import sys
+    monkeypatch.setattr(sys, "argv", ["agy_gemini_coordinator.py", "--repo-root", str(actor),
+        "--queue-root", str(queue), "--publisher-state-root", str(tmp_path / "publisher-state"),
+        "--new-matrix-sweep", "--new-matrix-locales", "en", "cycle"])
+    args = coordinator.parse_args()
+    assert args.new_matrix_locales == ["en"]
+    def no_provider_process(*args, **kwargs):
+        return {"status": "idle"}
+    result = coordinator.cycle_once(
+        queue, repo_root=actor, new_matrix_sweep=args.new_matrix_sweep, new_matrix_locales=args.new_matrix_locales,
+        new_matrix_run_root=tmp_path / "runs", publisher_state_root=tmp_path / "publisher-state",
+        new_matrix_min_active_runs=1, new_only=True, lane_mode=True,
+        tick=outbox.run_pipeline_tick, process=no_provider_process,
+    )
+    assert result["new_matrix_sweep"]["created"] == 1
+    requests = list((queue / "lanes/new/outbox").glob("*.json"))
+    assert len(requests) == 1
+    request = json.loads(requests[0].read_text())
+    assert request["role"] == "writer" and '"language": "English"' in request["prompt"]
+    state = json.loads(next((queue / "runs").glob("*.json")).read_text())
+    assert state["create_input"]["source"]["locale"] == "en"

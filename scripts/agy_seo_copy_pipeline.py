@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
 import hashlib
 import http.client
 import json
@@ -2425,7 +2426,23 @@ def _run_registry_node_script(repo_root: Path, script: str) -> subprocess.Comple
     return subprocess.CompletedProcess(command, return_code, stdout, stderr)
 
 
-def _registry_inventory(repo_root: Path) -> list[dict[str, Any]]:
+def _registry_inventory(repo_root: Path, *, locale: str = "zh-TW") -> list[dict[str, Any]]:
+    """中文保留原投影；外語只取既有locale records必要metadata，不載入正文。"""
+    if locale != "zh-TW":
+        _locale_matrix_paths(locale)
+        script = """
+import { getArticlePath, listArticleRecords } from './app/web/static/article-registry.js';
+import { listArticleLocaleRecords, localizedArticlePath } from './app/web/static/article-locales.js';
+const originals = listArticleRecords();
+console.log(JSON.stringify(listArticleLocaleRecords().filter(r => r.locale === LOCALE_VALUE).map(r => {
+  const original = originals.find(a => a.id === r.articleId && getArticlePath(a) === r.sourcePath);
+  return { id: r.articleId, locale: r.locale, origin: r.origin || 'translation',
+    primaryKeyword: r.primaryKeyword || original?.primaryKeyword || '', title: r.title,
+    path: r.origin === 'native' ? r.canonicalPath : localizedArticlePath(r.sourcePath, r.locale),
+    slug: r.slug || original?.slug || '', serial: r.serial || original?.serial || '' };
+})));
+""".replace("LOCALE_VALUE", json.dumps(locale))
+        return list(json.loads(_run_registry_node_script(repo_root, script).stdout))
     script = """
 import { getArticlePath, listArticleRecords } from './app/web/static/article-registry.js';
 console.log(JSON.stringify(listArticleRecords().map((article) => ({
@@ -2551,6 +2568,12 @@ def _matrix_targets(
     maxima: dict[str, int] = {}
     for record in inventory:
         match = re.search(r"/articles/([^/]+)/\1-(\d{4})$", str(record.get("path") or ""))
+        if inventory_snapshot is not None and record.get("locale") in {"en", "ja", "ko"}:
+            serial_match = re.fullmatch(r"([a-z][a-z0-9-]*)-(\d{4,})", str(record.get("serial") or ""))
+            if record.get("origin") == "native" or match is None:
+                if serial_match is None:
+                    raise ValueError("fixed locale inventory serial is unknown")
+                match = serial_match
         if match:
             maxima[match.group(1)] = max(maxima.get(match.group(1), 0), int(match.group(2)))
     today = date.today().isoformat() if as_of_date is None else date.fromisoformat(
@@ -2612,11 +2635,38 @@ def prepare_matrix_runs(
     exact_run_id: str | None = None,
     *, matrix_source: dict[str, Any] | None = None,
     inventory_snapshot: list[dict[str, Any]] | None = None, as_of_date: date | str | None = None,
+    locale: str | None = None, publisher_state_root: Path | None = None, publisher_journal: Any | None = None,
 ) -> list[Path]:
     if not 1 <= max_articles_per_run <= MAX_RUN_ARTICLES:
         raise ValueError(f"max_articles_per_run must be between 1 and {MAX_RUN_ARTICLES}")
     if exact_run_id is not None and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", exact_run_id) is None:
         raise ValueError("exact run id format is invalid")
+    if locale is not None:
+        if matrix_source is not None:
+            raise ValueError("choose locale entry or an explicit fixed matrix source")
+        _locale_matrix_paths(locale)
+        from scripts import agy_content_publisher as publisher
+        state_root = publisher_state_root or (publisher_journal._state_root if publisher_journal else None)
+        if state_root is None and os.environ.get("PANTHEON_FORMAL_RUNTIME") == "1":
+            state_root = Path(os.environ["PANTHEON_RUNTIME_PUBLISHER_STATE_ROOT"])
+        if state_root is None or not state_root.is_absolute():
+            raise ValueError("locale matrix prepare requires explicit publisher_state_root")
+        state_root = state_root.resolve()
+        # 沿原transaction取得內容view；產物落回明示／既有run root，不隨view回收。
+        view_scope = nullcontext(publisher_journal.repo_root) if publisher_journal else publisher._isolated_transaction_worktree(repo_root, state_root)
+        with view_scope as view:
+            journal = publisher_journal or publisher.MutationJournal(view, publisher.run_git)
+            with journal.state_scope(state_root, blocking=True) as admitted:
+                if not admitted:
+                    raise ValueError("locale matrix prepare is busy")
+                journal._acquire_state(blocking=True)
+                commit = _locale_matrix_git(view, "rev-parse", "refs/remotes/origin/main^{commit}").strip()
+                source = build_locale_matrix_source(view, locale, commit)
+                return prepare_matrix_runs(view, run_prefix, output_root=output_root or repo_root / RUN_ROOT,
+                    limit=limit, exclude_ids=exclude_ids, max_articles_per_run=max_articles_per_run,
+                    exact_run_id=exact_run_id, matrix_source=source,
+                    inventory_snapshot=inventory_snapshot if inventory_snapshot is not None else _registry_inventory(view, locale=locale),
+                    as_of_date=as_of_date or date.today())
     output_root = output_root or repo_root / RUN_ROOT
     if matrix_source is not None and exact_run_id is None and (output_root / f"{run_prefix}-01").exists():
         raise ValueError("pinned run is already prepared; reuse its retained brief")
@@ -2642,7 +2692,8 @@ def prepare_matrix_runs(
         if limit < 1:
             raise ValueError("limit must be positive")
         backlog = backlog[:limit]
-    article_briefs = [{"matrix": row, "target": targets[row["id"]], "policy": compact_publication_policy(source.get("locale", "zh-TW"))} for row in backlog]
+    policy_locale = source.get("locale", "zh-TW")
+    article_briefs = [{"matrix": row, "target": targets[row["id"]], "policy": compact_publication_policy() if policy_locale == "zh-TW" else compact_publication_policy(policy_locale)} for row in backlog]
     batches: list[list[dict[str, Any]]] = []
     current_batch: list[dict[str, Any]] = []
     for article in article_briefs:
@@ -7199,6 +7250,8 @@ def parse_args() -> argparse.Namespace:
     prepare_identity = prepare.add_mutually_exclusive_group(required=True)
     prepare_identity.add_argument("--run-prefix")
     prepare_identity.add_argument("--exact-run-id")
+    prepare.add_argument("--locale", choices=["zh-TW", "en", "ja", "ko"])
+    prepare.add_argument("--publisher-state-root", type=Path)
     prepare.add_argument("--limit", type=int)
     prepare.add_argument("--exclude", action="append", default=[])
     prepare.add_argument("--max-articles-per-run", type=int, default=MAX_RUN_ARTICLES)
@@ -7273,6 +7326,8 @@ def main() -> int:
             exclude_ids=set(args.exclude),
             max_articles_per_run=args.max_articles_per_run,
             exact_run_id=args.exact_run_id,
+            **({"locale": args.locale, "publisher_state_root": args.publisher_state_root.resolve() if args.publisher_state_root else None}
+               if getattr(args, "locale", None) is not None else {}),
         )
         print(json.dumps({"backlog": sum(len(json.loads(path.read_text())["articles"]) for path in paths), "runs": [str(path.parent) for path in paths]}, ensure_ascii=False))
         return 0
