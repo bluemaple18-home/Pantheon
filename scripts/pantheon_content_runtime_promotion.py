@@ -2255,16 +2255,18 @@ def _pg_producer_normal_contract(manifest, label, payload):
         _pg_require(child[:3] == [*prefix, "scripts.agy_gemini_coordinator"],
                     "normal coordinator command mismatch")
         values = {"--repo-root": manifest["actor_root"], "--queue-root": manifest["queue_root"],
-                  "--legacy-state-root": manifest["publisher_state_root"], "--lane-mode": "cycle"}
+                  "--legacy-state-root": manifest["publisher_state_root"]}
         roots = {"--new-matrix-run-root", "--legacy-run-root"}
-        switches = {"--new-matrix-sweep", "--legacy-sweep"}
+        switches = {"--new-matrix-sweep", "--legacy-sweep", "--lane-mode"}
+        _pg_require(child[-1:] == ["cycle"], "normal coordinator terminal subcommand mismatch")
+        parent_end = len(child) - 1
         seen, index = set(), 3
         locales = set()
-        while index < len(child):
+        while index < parent_end:
             flag = child[index]
             if flag == "--new-matrix-locales":
                 index += 1
-                _pg_require(index < len(child) and child[index] in {"zh-TW", "en", "ja", "ko"}
+                _pg_require(index < parent_end and child[index] in {"zh-TW", "en", "ja", "ko"}
                             and child[index] not in locales, "normal coordinator locale invalid or duplicated")
                 locales.add(child[index])
                 index += 1
@@ -2274,7 +2276,7 @@ def _pg_producer_normal_contract(manifest, label, payload):
             seen.add(flag)
             index += 1
             if flag not in switches:
-                _pg_require(index < len(child), "normal coordinator value missing")
+                _pg_require(index < parent_end, "normal coordinator value missing")
                 value = child[index]
                 _pg_require(value == values[flag] if flag in values else
                             Path(value).is_absolute() and Path(value).resolve() == Path(value),

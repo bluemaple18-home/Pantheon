@@ -9596,6 +9596,9 @@ def test_four_lane_activation_success_commits_matching_private_stage(
         arguments = payload["ProgramArguments"]
         observed = [arguments[i + 1] for i, flag in enumerate(arguments) if flag == "--new-matrix-locales"]
         assert observed == matrix_mode.split()
+        parsed = _parse_installed_coordinator_arguments(arguments)
+        assert parsed.command == "cycle" and parsed.lane_mode is True
+        assert parsed.new_matrix_locales == (observed or None)
         from scripts import pantheon_content_runtime_promotion as promotion
         promotion._pg_producer_normal_contract({**manifest, "python_executable": str(Path(sys.executable).resolve())}, payload["Label"], payload)
         for label in runtime_manifest.SERVICE_LABELS:
@@ -14635,6 +14638,9 @@ def test_installer_wires_locale_sweep_into_normal_promotion_contract(tmp_path: P
     payload = plistlib.loads(path.read_bytes())
     arguments = payload["ProgramArguments"]
     assert [arguments[i + 1] for i, flag in enumerate(arguments) if flag == "--new-matrix-locales"] == ["zh-TW", "en"]
+    parsed = _parse_installed_coordinator_arguments(arguments)
+    assert parsed.command == "cycle" and parsed.lane_mode is True
+    assert parsed.new_matrix_locales == ["zh-TW", "en"]
     manifest = runtime_manifest.load_manifest(Path(env["PANTHEON_RUNTIME_MANIFEST_FILE"]))
     promotion._pg_producer_normal_contract(manifest, payload["Label"], payload)
     assert not mutation_log.exists()
@@ -14659,3 +14665,11 @@ def test_installer_rejects_invalid_matrix_locales_before_side_effects(tmp_path: 
     assert result.returncode != 0
     assert "AGY_GEMINI_NEW_MATRIX_LOCALES" in result.stderr
     assert not home.exists() and not mutations.exists() and not allocator.exists()
+
+
+def _parse_installed_coordinator_arguments(arguments: list[str]):
+    """只把真 installer child argv 交原 parser，不執行 main 或業務。"""
+    assert arguments[17:20] == [str(Path(sys.executable).resolve()), "-m", "scripts.agy_gemini_coordinator"]
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(sys, "argv", arguments[19:])
+        return coordinator.parse_args()

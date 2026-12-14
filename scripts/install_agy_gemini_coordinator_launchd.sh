@@ -387,9 +387,13 @@ cp "${TEMPLATE_PLIST}" "${TEMP_PLIST}"
 /usr/libexec/PlistBuddy -c "Set :ProgramArguments:28 ${CONTENT_PUBLISHER_ROOT}" "${TEMP_PLIST}"
 /usr/libexec/PlistBuddy -c "Set :ProgramArguments:30 ${GSC_COPY_ROOT}" "${TEMP_PLIST}"
 if (( ${#NEW_MATRIX_LOCALE_VALUES[@]} > 0 )); then
+  # cycle 是子命令；所有 parent options 須插在它之前，且不影響上方固定 Set 索引。
+  MATRIX_ARGUMENT_INDEX=33
   for MATRIX_LOCALE in "${NEW_MATRIX_LOCALE_VALUES[@]}"; do
-    /usr/libexec/PlistBuddy -c "Add :ProgramArguments: string --new-matrix-locales" "${TEMP_PLIST}"
-    /usr/libexec/PlistBuddy -c "Add :ProgramArguments: string ${MATRIX_LOCALE}" "${TEMP_PLIST}"
+    /usr/libexec/PlistBuddy -c "Add :ProgramArguments:${MATRIX_ARGUMENT_INDEX} string --new-matrix-locales" "${TEMP_PLIST}"
+    MATRIX_ARGUMENT_INDEX=$((MATRIX_ARGUMENT_INDEX + 1))
+    /usr/libexec/PlistBuddy -c "Add :ProgramArguments:${MATRIX_ARGUMENT_INDEX} string ${MATRIX_LOCALE}" "${TEMP_PLIST}"
+    MATRIX_ARGUMENT_INDEX=$((MATRIX_ARGUMENT_INDEX + 1))
   done
 fi
 /usr/libexec/PlistBuddy -c "Set :WorkingDirectory ${REPO_ROOT}" "${TEMP_PLIST}"
