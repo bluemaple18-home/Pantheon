@@ -265,6 +265,9 @@ def next_request(host, unit):
     actor = host.root / 'next-actor'
     (actor / '.git').mkdir(parents=True)
     (actor / 'scripts').mkdir()
+    (actor / 'config').mkdir()
+    (actor / 'config/agy_gemini_model_routes.v1.json').write_bytes(
+        (old_root / 'config/agy_gemini_model_routes.v1.json').read_bytes())
     for module in (runtime, promotion._pg_activation(), promotion._pg_capacity_stop(), promotion._pg_capacity_stop().guard):
         (actor / 'scripts' / Path(module.__file__).name).write_bytes(Path(module.__file__).read_bytes())
     target = runtime.build_manifest(actor_root=actor, identity='next-runtime', generation='next-runtime',
@@ -1036,3 +1039,107 @@ def test_owner_recovery_window_uses_existing_controller_and_keeps_a_deadline(con
     result = promotion.apply_publisher_guard(request, expected_plan_digest=plan['plan_digest'], runner=host.runner)
     assert result['status'] == 'HEALTHY'
     assert all(host.runner.loaded.values())
+
+
+# 歷史收據的掛載編號可跨開機變動；當前交易完整身分仍精確封印。
+def _historical_device_fixture(data_case):
+    root, request, manifest = data_case
+    registry, run, _ = add_run(root, 'historical-device')
+    write(run / 'nested/detail.json', {'body': '保留原正文'})
+    receipt = sealed(request, manifest)
+    with runtime.runtime_shutdown_lease(root / 'state'):
+        preservation.preserve(request, receipt, manifest)
+    def previous_mount(value):
+        if isinstance(value, dict):
+            if 'kind' in value and 'device' in value:
+                value['device'] += 1000
+            for child in value.values():
+                previous_mount(child)
+        elif isinstance(value, list):
+            for child in value:
+                previous_mount(child)
+    previous_mount(receipt)
+    receipt['plan_digest'] = promotion._json_digest(receipt['plan'])
+    promotion._pg_save(request, receipt)
+    row = json.loads(registry.read_bytes())
+    return registry, row, receipt
+
+
+def test_historical_device_reinventory_retains_original_bytes(data_case):
+    root, request, manifest = data_case
+    registry, row, _ = _historical_device_fixture(data_case)
+    paths = (registry, Path(row['runtime_preservation']['original_registry']),
+             Path(row['run_dir']), promotion._pg_receipt_path(request))
+    before = {str(path): preservation.stamp(path) for path in paths}
+    inventory = preservation.inventory(request, manifest)
+    assert inventory['entries'] == []
+    assert inventory['runs'][0]['identity_source'] == 'same_receipt_preservation'
+    assert {str(path): preservation.stamp(path) for path in paths} == before
+    assert all(item['identity']['device'] == root.stat().st_dev for item in inventory['retained'])
+
+
+@pytest.mark.parametrize('field', ['inode', 'mode', 'sha256', 'kind', 'missing-device', 'invalid-device'])
+def test_historical_device_keeps_other_registry_identity_strict(data_case, field):
+    _, request, manifest = data_case
+    registry, row, receipt = _historical_device_fixture(data_case)
+    event = next(e for e in receipt['events'] if e['source'] == str(registry))
+    identity = event['reservation_identity']
+    if field == 'inode':
+        identity[field] += 1
+    elif field == 'mode':
+        identity[field] ^= 0o040
+    elif field == 'sha256':
+        identity[field] = '0' * 64
+    elif field == 'kind':
+        identity[field] = 'directory'
+    elif field == 'missing-device':
+        del identity['device']
+    else:
+        identity['device'] = 'previous-mount'
+    promotion._pg_save(request, receipt)
+    original = registry.read_bytes()
+    with pytest.raises(promotion.PromotionError, match='readback drift'):
+        preservation.inventory(request, manifest)
+    assert registry.read_bytes() == original
+
+
+@pytest.mark.parametrize('change', ['sha256', 'child-name'])
+def test_historical_device_keeps_nested_artifact_strict(data_case, change):
+    _, request, manifest = data_case
+    registry, row, receipt = _historical_device_fixture(data_case)
+    entry = next(e for e in receipt['plan']['inflight_preservation']['entries']
+                 if e['destination'] == row['run_dir'])
+    children = entry['identity']['children']['nested']['children']
+    if change == 'sha256':
+        children['detail.json']['sha256'] = '0' * 64
+    else:
+        children['different.json'] = children.pop('detail.json')
+    receipt['plan_digest'] = promotion._json_digest(receipt['plan'])
+    promotion._pg_save(request, receipt)
+    original = registry.read_bytes()
+    with pytest.raises(promotion.PromotionError, match='artifact drift'):
+        preservation.inventory(request, manifest)
+    assert registry.read_bytes() == original
+
+
+@pytest.mark.parametrize('phase', ['before', 'after'])
+def test_current_transaction_device_stays_strict(data_case, monkeypatch, phase):
+    root, request, manifest = data_case
+    registry, _, _ = add_run(root, 'current-device')
+    receipt = sealed(request, manifest)
+    if phase == 'after':
+        with runtime.runtime_shutdown_lease(root / 'state'):
+            preservation.preserve(request, receipt, manifest)
+    selected = Path(receipt['plan']['inflight_preservation']['entries'][0][
+        'source' if phase == 'before' else 'destination'])
+    real_stamp = preservation.stamp
+    def changed_mount(path):
+        value = real_stamp(path)
+        return {**value, 'device': value['device'] + 1000} if Path(path) == selected else value
+    monkeypatch.setattr(preservation, 'stamp', changed_mount)
+    with pytest.raises(promotion.PromotionError):
+        if phase == 'before':
+            with runtime.runtime_shutdown_lease(root / 'state'):
+                preservation.preserve(request, receipt, manifest)
+        else:
+            preservation.verify(request, receipt)

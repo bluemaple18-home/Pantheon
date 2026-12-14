@@ -48,6 +48,23 @@ def _publication_clear(state):
             'PUBLICATION_RECOVERY_REQUIRED: unresolved publication; preserve original owner inputs')
 
 
+
+def _historical_stamp_matches(observed, recorded):
+    """已讀回的歷史保全比對持久欄位；本次交易仍沿 stamp 全欄位封印。"""
+    if (not isinstance(recorded, dict) or observed.keys() != recorded.keys()
+            or type(recorded.get('device')) is not int or recorded['device'] <= 0):
+        return False
+    expected = {**recorded, 'device': observed['device']}
+    if observed['kind'] == 'directory':
+        children = recorded.get('children')
+        if (not isinstance(children, dict) or observed['children'].keys() != children.keys()
+                or not all(_historical_stamp_matches(value, children[name])
+                           for name, value in observed['children'].items())):
+            return False
+        expected['children'] = observed['children']
+    return observed == expected
+
+
 def _reserved_registry(path, row, receipt_views=None):
     """只承認原 receipt 已讀回的 failed 身分，不建立另一份身分表。"""
     c = _controller()
@@ -86,10 +103,12 @@ def _reserved_registry(path, row, receipt_views=None):
     events = view['events'].get(str(path), [])
     require(len(events) == 1 and events[0].get('outcome') == 'READBACK'
             and events[0].get('registry_reserved') is True
-            and stamp(path) == events[0].get('reservation_identity')
-            and stamp(Path(entry['destination'])) == entry['identity'], 'preserved registry readback drift')
+            and _historical_stamp_matches(stamp(path), events[0].get('reservation_identity'))
+            and _historical_stamp_matches(stamp(Path(entry['destination'])), entry['identity']),
+            'preserved registry readback drift')
     artifacts = view['destinations'].get((row.get('run_dir'), row['run_id']), [])
-    require(len(artifacts) == 1 and stamp(Path(row['run_dir'])) == artifacts[0]['identity'],
+    require(len(artifacts) == 1
+            and _historical_stamp_matches(stamp(Path(row['run_dir'])), artifacts[0]['identity']),
             'preserved run artifact drift')
     if receipt_views is None:
         require(c._pg_activation().file_identity_matches(view['identity']), 'preserved registry receipt drift')
