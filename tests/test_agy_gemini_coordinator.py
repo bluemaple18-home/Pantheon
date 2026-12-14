@@ -9518,6 +9518,7 @@ def test_normal_rollback_final_admission_commit(tmp_path: Path, fault: str) -> N
 
 def test_four_lane_activation_success_commits_matching_private_stage(
     tmp_path: Path,
+    matrix_modes: tuple[str, ...] = ("",),
 ) -> None:
     """APF-004 normal transition 成功 fixture；全程只用 fake launchctl。"""
     repo_root = Path(__file__).resolve().parents[1]
@@ -9527,6 +9528,7 @@ def test_four_lane_activation_success_commits_matching_private_stage(
         pool=pool,
         state=tmp_path / "state.json",
     )
+    env["PANTHEON_USER_HOME_DIR"] = str(fake_home)
     _install_normal_boundary_test_observer(tmp_path, env)
     env["PANTHEON_ACTIVATION_CORRELATION_ID"] = "apf-004-private-green"
     manifest = runtime_manifest.load_manifest(Path(env["PANTHEON_RUNTIME_MANIFEST_FILE"]))
@@ -9572,51 +9574,69 @@ def test_four_lane_activation_success_commits_matching_private_stage(
     )
     launchctl.chmod(0o700)
 
-    staged = subprocess.run(
-        [
-            "/bin/bash",
-            str(repo_root / "scripts/install_agy_gemini_coordinator_launchd.sh"),
-            "--install",
-        ],
-        cwd=tmp_path,
-        env=env,
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    assert staged.returncode == 0, staged.stderr
-    for label in runtime_manifest.SERVICE_LABELS:
-        if label not in {
-            "com.pantheon.agy-content-publisher",
-            "com.pantheon.content-capacity-guard",
-        }:
-            continue
-        _write_aggregate_stage_plist(
-            stage_dir / f"{label}.plist",
-            label=label,
-            manifest=manifest,
+    for phase, matrix_mode in enumerate(matrix_modes):
+        env.pop("AGY_GEMINI_NEW_MATRIX_LOCALES", None)
+        if matrix_mode:
+            env["AGY_GEMINI_NEW_MATRIX_LOCALES"] = matrix_mode
+        staged = subprocess.run(
+            [
+                "/bin/bash",
+                str(repo_root / "scripts/install_agy_gemini_coordinator_launchd.sh"),
+                "--install",
+            ],
+            cwd=tmp_path,
+            env=env,
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        assert staged.returncode == 0, staged.stderr
+        coordinator_plist = stage_dir / "com.pantheon.agy-gemini-coordinator.plist"
+        payload = plistlib.loads(coordinator_plist.read_bytes())
+        arguments = payload["ProgramArguments"]
+        observed = [arguments[i + 1] for i, flag in enumerate(arguments) if flag == "--new-matrix-locales"]
+        assert observed == matrix_mode.split()
+        from scripts import pantheon_content_runtime_promotion as promotion
+        promotion._pg_producer_normal_contract({**manifest, "python_executable": str(Path(sys.executable).resolve())}, payload["Label"], payload)
+        for label in runtime_manifest.SERVICE_LABELS:
+            if label not in {
+                "com.pantheon.agy-content-publisher",
+                "com.pantheon.content-capacity-guard",
+            }:
+                continue
+            _write_aggregate_stage_plist(
+                stage_dir / f"{label}.plist",
+                label=label,
+                manifest=manifest,
+            )
+
+        activated = subprocess.run(
+            [
+                "/bin/bash",
+                str(repo_root / "scripts/install_agy_gemini_coordinator_launchd.sh"),
+                "--activate",
+            ],
+            cwd=tmp_path,
+            env=env,
+            check=False,
+            capture_output=True,
+            text=True,
         )
 
-    activated = subprocess.run(
-        [
-            "/bin/bash",
-            str(repo_root / "scripts/install_agy_gemini_coordinator_launchd.sh"),
-            "--activate",
-        ],
-        cwd=tmp_path,
-        env=env,
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-
-    assert activated.returncode == 0, activated.stderr
-    assert "aggregate activation 已完成" in activated.stdout
-    assert not stage_dir.exists()
-    assert runtime_manifest.validate_barrier(barrier, manifest)["status"] == "PASS"
-    assert sorted(path.name for path in loaded.iterdir()) == sorted(
-        runtime_manifest.SERVICE_LABELS
-    )
+        assert activated.returncode == 0, activated.stderr
+        assert "aggregate activation 已完成" in activated.stdout
+        assert plistlib.loads((stage_dir.parent / "com.pantheon.agy-gemini-coordinator.plist").read_bytes())["ProgramArguments"] == arguments
+        evidence = Path(os.environ.get("LM07_WIRING_EVIDENCE_ROOT", str(tmp_path / "wiring-evidence")))
+        evidence.mkdir(parents=True, exist_ok=True)
+        pipeline.write_json(evidence / f"phase-{phase}.json", {"locales": observed, "argv": arguments,
+            "installer_status": staged.returncode, "activation_status": activated.returncode,
+            "actor_root": str(repo_root), "queue_root": manifest["queue_root"], "state_root": manifest["publisher_state_root"],
+            "user_home": str(fake_home), "scope": "原 normal activation＋fake launchctl；未啟服務 child"})
+        assert not stage_dir.exists()
+        assert runtime_manifest.validate_barrier(barrier, manifest)["status"] == "PASS"
+        assert sorted(path.name for path in loaded.iterdir()) == sorted(
+            runtime_manifest.SERVICE_LABELS
+        )
 
 
 def test_normal_activate_rejects_missing_activation_barrier_before_mutation(
@@ -14594,3 +14614,48 @@ def test_translation_reject_summary_does_not_migrate_registry(
     result = coordinator._translation_review_reject_summary(queue, set(), selected)
     assert result["review_rejected"] == (1 if selected is None else 0)
     assert path.read_bytes() == before
+
+
+def test_installer_wires_locale_sweep_into_normal_promotion_contract(tmp_path: Path) -> None:
+    """私有 stage 的真 installer 輸出必須通過原 producer argv 契約。"""
+    from scripts import pantheon_content_runtime_promotion as promotion
+
+    root = Path(__file__).resolve().parents[1]
+    pool, _ = _write_installer_pool(tmp_path)
+    env, home, mutation_log = _installer_test_env(
+        tmp_path, pool=pool, state=tmp_path / "allocator.json", python_executable=Path(sys.executable).resolve(),
+    )
+    env.update(PANTHEON_USER_HOME_DIR=str(home), AGY_GEMINI_NEW_MATRIX_LOCALES="zh-TW en")
+    completed = subprocess.run(
+        ["/bin/bash", str(root / "scripts/install_agy_gemini_coordinator_launchd.sh"), "--install"],
+        cwd=tmp_path, env=env, capture_output=True, text=True, timeout=60,
+    )
+    assert completed.returncode == 0, completed.stderr
+    path = home / "Library/LaunchAgents/.pantheon-four-lane-stage/com.pantheon.agy-gemini-coordinator.plist"
+    payload = plistlib.loads(path.read_bytes())
+    arguments = payload["ProgramArguments"]
+    assert [arguments[i + 1] for i, flag in enumerate(arguments) if flag == "--new-matrix-locales"] == ["zh-TW", "en"]
+    manifest = runtime_manifest.load_manifest(Path(env["PANTHEON_RUNTIME_MANIFEST_FILE"]))
+    promotion._pg_producer_normal_contract(manifest, payload["Label"], payload)
+    assert not mutation_log.exists()
+    assert not (home / "Library/LaunchAgents/com.pantheon.agy-gemini-coordinator.plist").exists()
+
+
+def test_installer_normal_locale_off_on_off_uses_existing_activation(tmp_path: Path) -> None:
+    """同私有 roots 連續走原 normal activation，省略→中英→省略。"""
+    test_four_lane_activation_success_commits_matching_private_stage(tmp_path, matrix_modes=("", "zh-TW en", ""))
+
+
+@pytest.mark.parametrize("value", ["fr", "en en", "zh-TW,en", "en\nko"])
+def test_installer_rejects_invalid_matrix_locales_before_side_effects(tmp_path: Path, value: str) -> None:
+    """語系輸入錯誤須在 stage、allocator 與服務控制寫入前拒絕。"""
+    root = Path(__file__).resolve().parents[1]
+    pool, _ = _write_installer_pool(tmp_path)
+    allocator = tmp_path / "allocator.json"
+    env, home, mutations = _installer_test_env(tmp_path, pool=pool, state=allocator)
+    env.update(PANTHEON_USER_HOME_DIR=str(home), AGY_GEMINI_NEW_MATRIX_LOCALES=value)
+    result = subprocess.run(["/bin/bash", str(root / "scripts/install_agy_gemini_coordinator_launchd.sh"), "--install"],
+                            cwd=tmp_path, env=env, capture_output=True, text=True, timeout=60)
+    assert result.returncode != 0
+    assert "AGY_GEMINI_NEW_MATRIX_LOCALES" in result.stderr
+    assert not home.exists() and not mutations.exists() and not allocator.exists()

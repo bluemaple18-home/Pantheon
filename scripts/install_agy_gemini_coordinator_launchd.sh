@@ -22,6 +22,8 @@ PRODUCTION_POOL_FILE="${AGY_GEMINI_CREDENTIAL_POOL_FILE:-}"
 REQUESTED_WRITER_MODEL="${AGY_WRITER_MODEL:-}"
 REQUESTED_REVIEWER_MODEL="${AGY_REVIEWER_MODEL:-}"
 NEW_ONLY="${AGY_GEMINI_NEW_ONLY:-0}"
+NEW_MATRIX_LOCALES="${AGY_GEMINI_NEW_MATRIX_LOCALES:-}"
+NEW_MATRIX_LOCALE_VALUES=()
 RATE_LIMIT_COOLDOWN_SECONDS="${AGY_GEMINI_RATE_LIMIT_COOLDOWN_SECONDS:-300}"
 PROVIDER_ADMISSION_CAP="${AGY_GEMINI_DAILY_PROVIDER_ADMISSION_CAP:-1200}"
 REQUESTED_GSC_COPY_ROOT="${PANTHEON_GSC_COPY_ROOT:-}"
@@ -122,6 +124,25 @@ fi
 if [[ "${NEW_ONLY}" == "1" ]]; then
   echo "四軌 recovery 禁止 new-only；請改用獨立 maintenance 入口。" >&2
   exit 1
+fi
+# 省略時保留舊中文取題；明示語系只轉既有 CLI，不另建配置 authority。
+if [[ "${NEW_MATRIX_LOCALES}" == *$'\n'* || "${NEW_MATRIX_LOCALES}" == *$'\r'* ]]; then
+  echo "AGY_GEMINI_NEW_MATRIX_LOCALES 必須為單行空白分隔語系。" >&2
+  exit 1
+fi
+if [[ -n "${NEW_MATRIX_LOCALES}" ]]; then
+  read -r -a NEW_MATRIX_LOCALE_VALUES <<< "${NEW_MATRIX_LOCALES}"
+  SEEN_MATRIX_LOCALES=" "
+  for MATRIX_LOCALE in "${NEW_MATRIX_LOCALE_VALUES[@]}"; do
+    case "${MATRIX_LOCALE}" in zh-TW|en|ja|ko) ;; *)
+      echo "AGY_GEMINI_NEW_MATRIX_LOCALES 含不支援語系。" >&2; exit 1 ;;
+    esac
+    if [[ "${SEEN_MATRIX_LOCALES}" == *" ${MATRIX_LOCALE} "* ]]; then
+      echo "AGY_GEMINI_NEW_MATRIX_LOCALES 不可重複語系。" >&2
+      exit 1
+    fi
+    SEEN_MATRIX_LOCALES+="${MATRIX_LOCALE} "
+  done
 fi
 if [[ -n "${PRODUCTION_POOL_FILE}" && "${PRODUCTION_POOL_FILE}" != /* ]]; then
   echo "Production Gemini credential pool 必須使用 absolute path。" >&2
@@ -365,6 +386,12 @@ cp "${TEMPLATE_PLIST}" "${TEMP_PLIST}"
 /usr/libexec/PlistBuddy -c "Set :ProgramArguments:25 ${GSC_COPY_ROOT}" "${TEMP_PLIST}"
 /usr/libexec/PlistBuddy -c "Set :ProgramArguments:28 ${CONTENT_PUBLISHER_ROOT}" "${TEMP_PLIST}"
 /usr/libexec/PlistBuddy -c "Set :ProgramArguments:30 ${GSC_COPY_ROOT}" "${TEMP_PLIST}"
+if (( ${#NEW_MATRIX_LOCALE_VALUES[@]} > 0 )); then
+  for MATRIX_LOCALE in "${NEW_MATRIX_LOCALE_VALUES[@]}"; do
+    /usr/libexec/PlistBuddy -c "Add :ProgramArguments: string --new-matrix-locales" "${TEMP_PLIST}"
+    /usr/libexec/PlistBuddy -c "Add :ProgramArguments: string ${MATRIX_LOCALE}" "${TEMP_PLIST}"
+  done
+fi
 /usr/libexec/PlistBuddy -c "Set :WorkingDirectory ${REPO_ROOT}" "${TEMP_PLIST}"
 /usr/libexec/PlistBuddy -c "Set :EnvironmentVariables:AGY_GEMINI_CLI ${AGY_CLI_PATH}" "${TEMP_PLIST}"
 /usr/libexec/PlistBuddy -c "Set :EnvironmentVariables:AGY_GEMINI_NEW_ONLY ${NEW_ONLY}" "${TEMP_PLIST}"

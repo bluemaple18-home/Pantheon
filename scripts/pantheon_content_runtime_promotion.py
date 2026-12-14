@@ -2259,8 +2259,16 @@ def _pg_producer_normal_contract(manifest, label, payload):
         roots = {"--new-matrix-run-root", "--legacy-run-root"}
         switches = {"--new-matrix-sweep", "--legacy-sweep"}
         seen, index = set(), 3
+        locales = set()
         while index < len(child):
             flag = child[index]
+            if flag == "--new-matrix-locales":
+                index += 1
+                _pg_require(index < len(child) and child[index] in {"zh-TW", "en", "ja", "ko"}
+                            and child[index] not in locales, "normal coordinator locale invalid or duplicated")
+                locales.add(child[index])
+                index += 1
+                continue
             _pg_require(flag not in seen and flag in (set(values) | roots | switches),
                         "normal coordinator flag forbidden or duplicated")
             seen.add(flag)

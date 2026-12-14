@@ -3037,3 +3037,46 @@ def test_preserve_registered_published_queue_input_without_relocation(tmp_path: 
         assert _snapshot(request) == before
     assert promotion.tree_digest(request.queue_root) == queue_digest
     assert promotion.tree_digest(run_dir) == input_digest
+
+
+def _locale_coordinator_contract_fixture():
+    """只建立原 producer argv 契約輸入，不查控正式服務。"""
+    manifest = {"python_executable": "/synthetic/python", "actor_root": "/synthetic/actor",
+                "queue_root": "/synthetic/queue", "publisher_state_root": "/synthetic/state"}
+    child = [manifest["python_executable"], "-m", "scripts.agy_gemini_coordinator",
+             "--repo-root", manifest["actor_root"], "--queue-root", manifest["queue_root"],
+             "--legacy-state-root", manifest["publisher_state_root"], "--lane-mode", "cycle",
+             "--new-matrix-run-root", "/synthetic/queue/gsc-copy", "--legacy-run-root", "/synthetic/queue/gsc-copy",
+             "--new-matrix-sweep", "--legacy-sweep"]
+    payload = {"ProgramArguments": ["outer-validated-separately"] * 17 + child, "EnvironmentVariables": {}}
+    return manifest, payload
+
+
+@pytest.mark.parametrize("locales", [[], ["zh-TW", "en"], ["en", "zh-TW"], ["ja", "ko"]])
+def test_normal_coordinator_contract_accepts_optional_repeat_locale_values(locales):
+    manifest, payload = _locale_coordinator_contract_fixture()
+    for locale in locales:
+        payload["ProgramArguments"].extend(["--new-matrix-locales", locale])
+    promotion._pg_producer_normal_contract(manifest, "com.pantheon.agy-gemini-coordinator", payload)
+
+
+@pytest.mark.parametrize("extra", [
+    ["--new-matrix-locales"], ["--new-matrix-locales", ""], ["--new-matrix-locales", "fr"],
+    ["--new-matrix-locales", "en,zh-TW"], ["--new-matrix-locales=en"],
+    ["--new-matrix-locales", "en", "--new-matrix-locales", "en"],
+    ["--new-matrix-locales", "en", "--unknown"],
+    ["--new-matrix-locales", "en", "--queue-root", "/different/queue"],
+])
+def test_normal_coordinator_contract_rejects_invalid_locale_argv(extra):
+    manifest, payload = _locale_coordinator_contract_fixture()
+    payload["ProgramArguments"].extend(extra)
+    with pytest.raises(promotion.PromotionError, match="normal coordinator"):
+        promotion._pg_producer_normal_contract(manifest, "com.pantheon.agy-gemini-coordinator", payload)
+
+
+def test_normal_coordinator_locale_option_keeps_required_sweep_contract():
+    manifest, payload = _locale_coordinator_contract_fixture()
+    payload["ProgramArguments"].remove("--new-matrix-sweep")
+    payload["ProgramArguments"].extend(["--new-matrix-locales", "en"])
+    with pytest.raises(promotion.PromotionError, match="normal coordinator flags incomplete"):
+        promotion._pg_producer_normal_contract(manifest, "com.pantheon.agy-gemini-coordinator", payload)
