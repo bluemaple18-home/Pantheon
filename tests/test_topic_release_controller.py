@@ -985,8 +985,8 @@ def test_inventory_rejects_replaced_cached_preservation_receipt(data_case, monke
         preservation.preserve(request, receipt, manifest)
     original = preservation._reserved_registry
     changed = []
-    def replacing(path, row, views=None):
-        result = original(path, row, views)
+    def replacing(path, row, views=None, **kwargs):
+        result = original(path, row, views, **kwargs)
         if not changed:
             changed.append(True)
             target = promotion._pg_receipt_path(request)
@@ -1006,8 +1006,8 @@ def test_verify_rejects_replaced_cached_preservation_receipt(data_case, monkeypa
         preservation.preserve(request, receipt, manifest)
     original = preservation._reserved_registry
     changed = []
-    def replacing(path, row, views=None):
-        result = original(path, row, views)
+    def replacing(path, row, views=None, **kwargs):
+        result = original(path, row, views, **kwargs)
         if not changed:
             changed.append(True)
             promotion._pg_activation()._write_private_json(promotion._pg_receipt_path(request), receipt)
@@ -1065,13 +1065,19 @@ def _historical_device_fixture(data_case):
     return registry, row, receipt
 
 
+def _historical_reinventory(request, manifest):
+    next_request = SimpleNamespace(source_repo=request.source_repo,
+                                   transaction_root=request.transaction_root.with_name('next-tx'))
+    return preservation.inventory(next_request, manifest)
+
+
 def test_historical_device_reinventory_retains_original_bytes(data_case):
     root, request, manifest = data_case
     registry, row, _ = _historical_device_fixture(data_case)
     paths = (registry, Path(row['runtime_preservation']['original_registry']),
              Path(row['run_dir']), promotion._pg_receipt_path(request))
     before = {str(path): preservation.stamp(path) for path in paths}
-    inventory = preservation.inventory(request, manifest)
+    inventory = _historical_reinventory(request, manifest)
     assert inventory['entries'] == []
     assert inventory['runs'][0]['identity_source'] == 'same_receipt_preservation'
     assert {str(path): preservation.stamp(path) for path in paths} == before
@@ -1099,7 +1105,7 @@ def test_historical_device_keeps_other_registry_identity_strict(data_case, field
     promotion._pg_save(request, receipt)
     original = registry.read_bytes()
     with pytest.raises(promotion.PromotionError, match='readback drift'):
-        preservation.inventory(request, manifest)
+        _historical_reinventory(request, manifest)
     assert registry.read_bytes() == original
 
 
@@ -1118,20 +1124,20 @@ def test_historical_device_keeps_nested_artifact_strict(data_case, change):
     promotion._pg_save(request, receipt)
     original = registry.read_bytes()
     with pytest.raises(promotion.PromotionError, match='artifact drift'):
-        preservation.inventory(request, manifest)
+        _historical_reinventory(request, manifest)
     assert registry.read_bytes() == original
 
 
-@pytest.mark.parametrize('phase', ['before', 'after'])
+@pytest.mark.parametrize('phase', ['before', 'after', 'after-source'])
 def test_current_transaction_device_stays_strict(data_case, monkeypatch, phase):
     root, request, manifest = data_case
     registry, _, _ = add_run(root, 'current-device')
     receipt = sealed(request, manifest)
-    if phase == 'after':
+    if phase != 'before':
         with runtime.runtime_shutdown_lease(root / 'state'):
             preservation.preserve(request, receipt, manifest)
     selected = Path(receipt['plan']['inflight_preservation']['entries'][0][
-        'source' if phase == 'before' else 'destination'])
+        'source' if phase in ('before', 'after-source') else 'destination'])
     real_stamp = preservation.stamp
     def changed_mount(path):
         value = real_stamp(path)

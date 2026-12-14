@@ -4,6 +4,7 @@ from __future__ import annotations
 import ctypes
 import hashlib
 import os
+import operator
 from pathlib import Path
 import stat
 
@@ -65,9 +66,10 @@ def _historical_stamp_matches(observed, recorded):
     return observed == expected
 
 
-def _reserved_registry(path, row, receipt_views=None):
+def _reserved_registry(path, row, receipt_views=None, *, historical=False):
     """只承認原 receipt 已讀回的 failed 身分，不建立另一份身分表。"""
     c = _controller()
+    stamp_matches = _historical_stamp_matches if historical else operator.eq
     marker = row.get('runtime_preservation')
     require(isinstance(marker, dict) and set(marker) == {'receipt', 'original_registry', 'original_registry_sha256'},
             'preserved registry authority UNKNOWN')
@@ -103,12 +105,12 @@ def _reserved_registry(path, row, receipt_views=None):
     events = view['events'].get(str(path), [])
     require(len(events) == 1 and events[0].get('outcome') == 'READBACK'
             and events[0].get('registry_reserved') is True
-            and _historical_stamp_matches(stamp(path), events[0].get('reservation_identity'))
-            and _historical_stamp_matches(stamp(Path(entry['destination'])), entry['identity']),
+            and stamp_matches(stamp(path), events[0].get('reservation_identity'))
+            and stamp_matches(stamp(Path(entry['destination'])), entry['identity']),
             'preserved registry readback drift')
     artifacts = view['destinations'].get((row.get('run_dir'), row['run_id']), [])
     require(len(artifacts) == 1
-            and _historical_stamp_matches(stamp(Path(row['run_dir'])), artifacts[0]['identity']),
+            and stamp_matches(stamp(Path(row['run_dir'])), artifacts[0]['identity']),
             'preserved run artifact drift')
     if receipt_views is None:
         require(c._pg_activation().file_identity_matches(view['identity']), 'preserved registry receipt drift')
@@ -164,7 +166,10 @@ def inventory(request, manifest):
             require(path.name == namespace + '.json', 'run registry filename identity mismatch')
             if row.get('runtime_preservation') is not None:
                 require(namespace not in namespaces, 'reserved run unexpectedly published')
-                identity = _reserved_registry(path, row, receipt_views)
+                marker = row['runtime_preservation']
+                historical = (isinstance(marker, dict) and
+                              marker.get('receipt') != str(c._pg_receipt_path(request)))
+                identity = _reserved_registry(path, row, receipt_views, historical=historical)
                 owners.append({'run_id': run_id, 'status': 'failed', 'published': False,
                                'namespace': namespace, 'lane': identity['lane'],
                                'identity_source': 'same_receipt_preservation', 'identity': identity})
