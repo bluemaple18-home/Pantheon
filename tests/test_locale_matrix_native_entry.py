@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import json
+import threading
+from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
 
 from scripts import agy_gemini_coordinator as coordinator
+from scripts import agy_content_publisher as publisher
 from scripts import agy_seo_copy_pipeline as pipeline
 from test_locale_matrix_native_vertical import native_vertical_repo, _git, ROW_ID
 
@@ -221,3 +224,42 @@ def test_default_chinese_seed_keeps_its_quota_after_native(
     assert coordinator._active_count_by_mode(queue, "create", locale="en") == 1
     assert coordinator._active_count_by_mode(queue, "create", locale="zh-TW") == 1
     assert coordinator.seed_new_matrix_runs(actor, queue, runs, min_active_runs=1)["created"] == 0
+
+
+def test_locale_seed_yields_to_publisher_and_retries_after_release(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """原真 flock 忙時取題不排隊；不改queue，下一輪仍沿原入口。"""
+    actor, queue, state = tmp_path / "actor", tmp_path / "queue", tmp_path / "state"
+    actor.mkdir(); queue.mkdir()
+    _git(actor, "init", "-q")
+    monkeypatch.setattr(publisher, "_isolated_transaction_worktree", lambda *a, **k: nullcontext(actor))
+    monkeypatch.setattr(coordinator, "_validate_formal_runtime", lambda *a, **k: None)
+    monkeypatch.setattr(pipeline, "_locale_matrix_git", lambda *a, **k: "a" * 40)
+    monkeypatch.setattr(pipeline, "build_locale_matrix_source", lambda root, locale, commit: {"locale": locale})
+    monkeypatch.setattr(pipeline, "_registry_inventory", lambda *a, **k: [])
+    monkeypatch.setattr(pipeline, "load_pinned_locale_matrix_rows", lambda *a, **k: [])
+    monkeypatch.setattr(coordinator, "_active_count_by_mode", lambda *a, **k: 0)
+    monkeypatch.setattr(coordinator, "_registered_article_ids_by_mode", lambda *a, **k: set())
+    finished = threading.Event()
+    results, errors = [], []
+    def seed():
+        try:
+            results.append(coordinator.seed_new_matrix_runs(actor, queue, tmp_path / "runs",
+                locales=["zh-TW", "en"], publisher_state_root=state))
+        except BaseException as error:
+            errors.append(error)
+        finally:
+            finished.set()
+    with publisher.MutationJournal(actor, publisher.run_git).state_scope(state) as admitted:
+        assert admitted
+        worker = threading.Thread(target=seed, daemon=True)
+        worker.start()
+        yielded_while_publisher_held_lock = finished.wait(1)
+        assert not list(queue.iterdir())
+    worker.join(5)
+    assert not worker.is_alive() and not errors, errors
+    assert yielded_while_publisher_held_lock, "取題不可排隊到Publisher釋鎖才返回"
+    assert results == [{"status": "busy", "created": 0, "created_run_ids": []}]
+    assert not list(queue.iterdir())
+    seed()
+    assert not errors and results[-1]["status"] == "idle"
+    assert [item["status"] for item in results[-1]["locales"]] == ["backlog_empty", "backlog_empty"]

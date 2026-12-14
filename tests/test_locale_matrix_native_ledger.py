@@ -1,5 +1,7 @@
 """已發布native ledger不阻擋下一篇：同一私有actor／queue／state跨週期。"""
 from copy import deepcopy
+from contextlib import nullcontext
+import threading
 import hashlib
 import json
 import os
@@ -139,6 +141,38 @@ def test_same_native_ledger_allows_second_publish_and_unrelated_translation(nati
     with publisher._isolated_transaction_worktree(actor, state_root) as root:
         monkeypatch.setattr(pipeline, "CREATE_INPUT_REPO_ROOT", root)
         journal = publisher.MutationJournal(root, publisher.run_git)
+        # 競爭取題共用原Git/state真flock；只省去另一份內容相同的私有worktree複製。
+        original_view = publisher._isolated_transaction_worktree
+        original_collect = publisher.collect_ready_runs
+        competing_results, compete_next_collect = [], []
+        def view_scope(*args, **kwargs):
+            if threading.current_thread().name == "competing-locale-seed":
+                return nullcontext(root)
+            return original_view(*args, **kwargs)
+        def collect_with_competing_seed(*args, **kwargs):
+            if compete_next_collect:
+                compete_next_collect.pop()
+                finished = threading.Event()
+                errors = []
+                before = {path: path.read_bytes() for path in (queue / "runs").glob("*.json")}
+                def compete():
+                    try:
+                        competing_results.append(coordinator.seed_new_matrix_runs(actor, queue, runs,
+                            locales=["en"], publisher_state_root=state_root))
+                    except BaseException as error:
+                        errors.append(error)
+                    finally:
+                        finished.set()
+                worker = threading.Thread(target=compete, name="competing-locale-seed", daemon=True)
+                worker.start()
+                yielded = finished.wait(2)
+                worker.join(0)
+                assert yielded and not errors, "取題必須在Publisher持鎖時讓位"
+                assert competing_results[-1] == {"status": "busy", "created": 0, "created_run_ids": []}
+                assert {path: path.read_bytes() for path in (queue / "runs").glob("*.json")} == before
+            return original_collect(*args, **kwargs)
+        monkeypatch.setattr(publisher, "_isolated_transaction_worktree", view_scope)
+        monkeypatch.setattr(publisher, "collect_ready_runs", collect_with_competing_seed)
         def seed():
             return coordinator.seed_new_matrix_runs(root, queue, runs, locales=["en"], min_active_runs=2,
                 max_new_runs=1, publisher_state_root=state_root, publisher_journal=journal)
@@ -149,6 +183,7 @@ def test_same_native_ledger_allows_second_publish_and_unrelated_translation(nati
         assert json.loads(a_brief)["articles"][0]["target"]["id"] == ROW_ID
         assert not any(r["id"] == ROW_ID for r in pipeline._registry_inventory(root))
         _complete(queue, a_state, a_payload)
+        compete_next_collect.append(True)
         a_result = publisher.publish_ready_runs(root, queue, state_root, push=False, run_tests=False, release_gate=False)
         assert a_result["status"] == "PUBLISHED"
         a_pin = deepcopy(publisher._load_ledger(state_root)["published_runs"][0]["create_input"])
@@ -160,11 +195,13 @@ def test_same_native_ledger_allows_second_publish_and_unrelated_translation(nati
         b_state = json.loads(coordinator._state_path(second_seed["created_run_ids"][0], queue).read_text())
         assert json.loads((Path(b_state["run_dir"]) / "brief.json").read_text())["articles"][0]["target"]["id"] == SECOND_ID
         _complete(queue, b_state, b_payload)
+        compete_next_collect.append(True)
         b_result = publisher.publish_ready_runs(root, queue, state_root, push=False, run_tests=True, release_gate=False)
         assert b_result["status"] == "PUBLISHED" and b_result["run_ids"] == [b_state["run_id"]]
         _sync_private_origin(root, tmp_path)
         ledger = publisher._load_ledger(state_root)
         assert len(ledger["published_runs"]) == 2
+        assert len(competing_results) == 2 and not compete_next_collect
         assert ledger["published_runs"][0]["create_input"] == a_pin
         assert (Path(a_state["run_dir"]) / "brief.json").read_bytes() == a_brief
         native = [r for r in multilingual._locale_inventory(root) if r.get("origin") == "native"]
@@ -188,5 +225,5 @@ def test_same_native_ledger_allows_second_publish_and_unrelated_translation(nati
             path = runs / template["run_id"] / "brief.json"; pipeline.write_json(path, template)
             with pytest.raises((publisher.PublishBlocked, ValueError), match="locale slot"):
                 coordinator.register_run(path.parent, queue, publisher_state_root=state_root, publisher_journal=journal)
-        _save_phase(evidence, "after-B-and-C", root, queue, state_root, {"status": b_result["status"], "pins": {r["run_id"]: r["create_input"] for r in ledger["published_runs"]}, "urls": [r["canonicalPath"] for r in native], "ledger_count": 2, "translation": translations, "source_loader": "test-owned source_article; admission only", "reoccupy_same_id_and_url": "rejected"})
+        _save_phase(evidence, "after-B-and-C", root, queue, state_root, {"status": b_result["status"], "pins": {r["run_id"]: r["create_input"] for r in ledger["published_runs"]}, "urls": [r["canonicalPath"] for r in native], "ledger_count": 2, "competing_seed": competing_results, "translation": translations, "source_loader": "test-owned source_article; admission only", "reoccupy_same_id_and_url": "rejected"})
         print(json.dumps({"A": a_result["status"], "B": b_result["status"], "ledger_count": 2, "translation_created": len(translations), "evidence": str(evidence)}))

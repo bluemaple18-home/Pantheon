@@ -6347,7 +6347,7 @@ def seed_new_matrix_runs(
         view_scope = nullcontext(publisher_journal.repo_root) if publisher_journal else publisher._isolated_transaction_worktree(repo_root, state_root)
         with view_scope as view:
             journal = publisher_journal or publisher.MutationJournal(view, publisher.run_git)
-            with journal.state_scope(state_root, blocking=True) as admitted:
+            with journal.state_scope(state_root, blocking=False) as admitted:
                 if not admitted:
                     return {"status": "busy", "created": 0, "created_run_ids": []}
                 journal._acquire_state(blocking=True)
