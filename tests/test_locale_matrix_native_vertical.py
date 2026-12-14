@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -142,7 +143,7 @@ def native_vertical_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, locale
                    check=True, capture_output=True, text=True, timeout=30)
     _git(actor, "remote", "set-url", "origin", str(origin))
     _git(actor, "fetch", "origin", "main")
-    (actor / ".venv").symlink_to(Path("/Users/mattkuo/ai-core/.venv"), target_is_directory=True)
+    (actor / ".venv").symlink_to(Path(sys.prefix), target_is_directory=True)
     return actor
 
 

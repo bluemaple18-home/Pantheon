@@ -4112,6 +4112,26 @@ def locale_slot_owners(
         # 單純 run-ID reservation 尚無具名文章，不能占未知未來 topic。
         if state.get("status") == "reserved" and identity is None:
             continue
+        terminal = state.get("dangling_active_terminalization")
+        if (identity is None and state.get("status") == "failed"
+                and state.get("error_type") == "DanglingActiveRunTerminalized"
+                and isinstance(terminal, dict) and isinstance(run_id, str)
+                and isinstance(state.get("run_dir"), str)):
+            from scripts import agy_gemini_coordinator as coordinator
+
+            try:
+                if path == coordinator._state_path(run_id, queue_root):
+                    proof = coordinator.read_dangling_active_terminalization(
+                        queue_root, expected_run_id=run_id,
+                        expected_run_dir=Path(state["run_dir"]),
+                        expected_registry_digest=str(terminal.get("before_digest") or ""),
+                        reason=str(terminal.get("reason") or ""),
+                    )
+                    if proof.get("status") == "already_terminalized":
+                        # 沿原唯讀 proof 略過已封定、無可回復身份的歷史；不回填或改寫。
+                        continue
+            except (OSError, TypeError, ValueError):
+                pass  # 未閉合仍走原 unknown／hints 拒絕規則。
         if not isinstance(identity, dict) or not isinstance(identity.get("article_ids"), list):
             hints = [fact for fact in named if fact["namespace"] == path.stem]
             if hints and all(unrelated(fact["ids"], fact["locale"], fact["url"]) for fact in hints):
