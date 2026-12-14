@@ -45,7 +45,7 @@ from scripts.prerender_article_shells import (
 from scripts.update_articles_hub_dates import render_articles_hub_dates
 
 
-ARTICLE_CACHE_TOKEN = "agy-redraft-new-v1-2ffe941a3d1a03c0d08d5ccb"
+ARTICLE_CACHE_TOKEN = "locale-matrix-v0.3.1820"
 
 NATIVE_PUBLIC_ARTICLE_PATHS = [
 ]

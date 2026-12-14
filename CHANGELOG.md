@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1820] - 2026-12-14
+
+- Release tag：`v0.3.1820`
+- 公開文章總數：1355
+- 發布範圍：沿原Writer/Reviewer/Publisher接通zh-TW/en獨立題庫；ja/ko維持草案。保留防重、歷史與在途保全及相容OFF恢復。
+- 驗證：固定b068aae57元件已通過原Gemini/Astra同版獨立覆核；原P1來源device反例已拒絕；舊歷史保全、原連續發文與Python3.12兩週期容量證據沿用。
+- 證據：LM07-DEVICE-P1同版雙審、2704歷史及5273工作完整唯讀盤點、原網頁105P/1skip與本次快取接點檢查；正式結果以原publisher-guard交易為準。
+
 ## [0.3.1818] - 2026-12-14
 
 - Release tag：`v0.3.1818`
