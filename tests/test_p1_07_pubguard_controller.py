@@ -1668,5 +1668,107 @@ class PublisherGuardControllerUnit(unittest.TestCase):
         self.write_private(path,original)
 
 
+    def test_full_to_full_locale_connection_actual_plan(self):
+        """真 full plan 只新增核定中英pair，不能以parser單測代替此入口。"""
+        self._mixed_previous_full_target_fixture(current_full=True)
+        label = "com.pantheon.agy-gemini-coordinator"
+        old = plistlib.loads((self.launch / f"{label}.plist").read_bytes())
+        path = self.stage / f"{label}.plist"
+        payload = plistlib.loads(path.read_bytes())
+        payload["ProgramArguments"][-1:-1] = ["--new-matrix-locales", "zh-TW", "--new-matrix-locales", "en"]
+        self.write_private(path, plistlib.dumps(payload))
+        print(json.dumps({"scope": "actual full-to-full plan", "previous_child": old["ProgramArguments"][17:],
+                          "target_child": payload["ProgramArguments"][17:]}))
+        planned = controller.plan_publisher_guard(self.request, runner=self.runner)
+        self.assertEqual(planned["status"], "PLANNED")
+
+
+
+    def _full_locale_connection_fixture(self, previous_on=False, target_on=True):
+        """沿原full fixture，只改coordinator既有locale pair，不新增控制模型。"""
+        self._mixed_previous_full_target_fixture(current_full=True)
+        label = "com.pantheon.agy-gemini-coordinator"
+        for directory, enabled in ((self.launch, previous_on), (self.stage, target_on)):
+            path = directory / f"{label}.plist"
+            payload = plistlib.loads(path.read_bytes())
+            if enabled:
+                payload["ProgramArguments"][-1:-1] = ["--new-matrix-locales", "zh-TW", "--new-matrix-locales", "en"]
+            self.write_private(path, plistlib.dumps(payload))
+        return label
+
+    def _assert_full_locale_connection_handoff(self, previous_on, target_on):
+        label = self._full_locale_connection_fixture(previous_on, target_on)
+        old_manifest = self.old_path.read_bytes()
+        queue_bytes = {p: p.read_bytes() for p in self.queue.rglob("*") if p.is_file()}
+        target_bytes = (self.stage / f"{label}.plist").read_bytes()
+        self.prepare()
+        self.assertEqual(self.receipt()["status"], "PREPARED")
+        self.assertEqual(self.apply()["status"], "HEALTHY")
+        self.assertEqual((self.launch / f"{label}.plist").read_bytes(), target_bytes)
+        self.assertEqual(self.old_path.read_bytes(), old_manifest)
+        self.assertEqual({p: p.read_bytes() for p in self.queue.rglob("*") if p.is_file()}, queue_bytes)
+        self.assertTrue(all(self.runner.loaded.values()))
+        self.assertFalse(self.runner.disabled)
+        self.assertEqual(manifest.validate_barrier(self.barrier, self.new)["status"], "PASS")
+        self.assert_released()
+        print(json.dumps({"scope": "原full plan/prepare/apply；Git/launchd為既有unit runner",
+                          "previous_locales": ["zh-TW", "en"] if previous_on else None,
+                          "target_locales": ["zh-TW", "en"] if target_on else None,
+                          "status": self.receipt()["status"]}))
+
+    def test_full_to_full_locale_connection_enables_through_apply(self):
+        self._assert_full_locale_connection_handoff(False, True)
+
+    def test_full_to_full_locale_connection_disables_through_apply(self):
+        self._assert_full_locale_connection_handoff(True, False)
+
+    def test_full_to_full_locale_connection_keeps_other_drift_rejected(self):
+        label = self._full_locale_connection_fixture()
+        originals = {path: path.read_bytes() for directory in (self.launch, self.stage) for path in directory.glob("*.plist")}
+        variants = ("wrong_order", "duplicate", "unknown", "only_en", "reversed", "ja", "matrix_root",
+                    "batch", "env", "model", "provider", "other_producer")
+        for variant in variants:
+            with self.subTest(variant=variant):
+                try:
+                    path = self.stage / f"{label}.plist"
+                    payload = plistlib.loads(path.read_bytes())
+                    args = payload["ProgramArguments"]
+                    if variant in {"wrong_order", "duplicate", "unknown", "only_en", "reversed", "ja"}:
+                        start = args.index("--new-matrix-locales")
+                        del args[start:start + 4]
+                        choices = {"wrong_order": ["zh-TW", "en"], "duplicate": ["zh-TW", "en", "en"],
+                                   "unknown": ["zh-TW", "fr"], "only_en": ["en"],
+                                   "reversed": ["en", "zh-TW"], "ja": ["zh-TW", "en", "ja"]}[variant]
+                        pairs = [token for locale in choices for token in ("--new-matrix-locales", locale)]
+                        if variant == "wrong_order":
+                            args.extend(pairs)
+                        else:
+                            args[-1:-1] = pairs
+                    elif variant == "matrix_root":
+                        args[args.index("--new-matrix-run-root") + 1] = str(self.root / "different-runs")
+                    elif variant == "batch":
+                        path = self.stage / f"{PAIR[0]}.plist"
+                        payload = plistlib.loads(path.read_bytes())
+                        args = payload["ProgramArguments"]
+                        args[args.index("--prefer-new-batch-size") + 1] = "3"
+                    elif variant == "other_producer":
+                        path = self.stage / "com.pantheon.agy-gemini-new.plist"
+                        payload = plistlib.loads(path.read_bytes())
+                        payload["EnvironmentVariables"]["OTHER_LANE_OPTION"] = "changed"
+                    else:
+                        key = {"env": "OTHER_COORDINATOR_OPTION", "model": "AGY_WRITER_MODEL", "provider": "AGY_GEMINI_CLI"}[variant]
+                        payload["EnvironmentVariables"][key] = "changed"
+                    self.write_private(path, plistlib.dumps(payload))
+                    with self.assertRaises((controller.PromotionError, manifest.RuntimeManifestError)):
+                        controller.plan_publisher_guard(self.request, runner=self.runner)
+                    self.assertFalse(self.runner.mutations())
+                    self.assertFalse(self.request.transaction_root.exists())
+                    self.assertFalse(self.barrier.exists())
+                finally:
+                    for original, data in originals.items():
+                        self.write_private(original, data)
+
+
+
 if __name__ == "__main__":
     unittest.main()

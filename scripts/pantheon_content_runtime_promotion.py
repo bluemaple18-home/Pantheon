@@ -2290,6 +2290,16 @@ def _pg_producer_normal_contract(manifest, label, payload):
                      "--lane", lane, "process-once"], "normal lane command mismatch")
 
 
+def _pg_coordinator_locale_connection(previous, target):
+    """兩端已由原normal契約驗證；只容許cycle前固定中英pair的加入／移除。"""
+    suffix = ["--new-matrix-locales", "zh-TW", "--new-matrix-locales", "en", "cycle"]
+    for explicit, omitted in ((previous, target), (target, previous)):
+        if (explicit[-5:] == suffix and "--new-matrix-locales" not in explicit[:-5]
+                and omitted == explicit[:-5] + ["cycle"]):
+            return True
+    return False
+
+
 def _pg_check_five(request, commands, plan):
     if _pg_target_labels(plan) != PUBGUARD_LABELS:
         return {}
@@ -3631,7 +3641,11 @@ def plan_publisher_guard(request: PublisherGuardRequest, *, runner=None) -> dict
                 environment = {key: value.replace(current["actor_root"], target["actor_root"])
                                for key, value in previous_payload["EnvironmentVariables"].items()
                                if not key.startswith("PANTHEON_RUNTIME_")}
-                _pg_require(rebound == target_payload["ProgramArguments"][17:]
+                target_child = target_payload["ProgramArguments"][17:]
+                same_arguments = rebound == target_child
+                if label == "com.pantheon.agy-gemini-coordinator":
+                    same_arguments = same_arguments or _pg_coordinator_locale_connection(rebound, target_child)
+                _pg_require(same_arguments
                             and environment == {key: value for key, value in target_payload["EnvironmentVariables"].items()
                                                 if not key.startswith("PANTHEON_RUNTIME_")},
                             "current full producer parameters changed")
