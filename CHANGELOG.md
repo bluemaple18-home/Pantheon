@@ -2,6 +2,38 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1815] - 2026-12-14
+
+- Release tag：`v0.3.1815`
+- 公開文章總數：1352
+- 發布範圍：自動發布 Gemini Reviewer APPROVE 且 deterministic gate 通過的新文章 2 個 run；run_id：redraft-new-v1-fff8c4649db3ff3a4a851097, redraft-new-v1-570f06a616b2463947ead2b1。
+- 驗證：publisher clean-origin gate、Reviewer hash gate、deterministic quality gate、batch uniqueness gate、focused article pipeline tests 與 release record gate。
+- 證據：`/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/evidence/publish-0.3.1815`
+
+## [0.3.1814] - 2026-12-14
+
+- Release tag：`v0.3.1814`
+- 公開文章總數：1350
+- 發布範圍：自動發布 Gemini Reviewer APPROVE 且 deterministic gate 通過的新文章 1 個 run；run_id：redraft-new-v1-547e06e798947d1c55230a63。
+- 驗證：publisher clean-origin gate、Reviewer hash gate、deterministic quality gate、batch uniqueness gate、focused article pipeline tests 與 release record gate。
+- 證據：`/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/evidence/publish-0.3.1814`
+
+## [0.3.1813] - 2026-12-14
+
+- Release tag：`v0.3.1813`
+- 公開文章總數：1349
+- 發布範圍：自動發布 Gemini Reviewer APPROVE 且 deterministic gate 通過的新文章 1 個 run；run_id：redraft-new-v1-251b91b5059d4175178f6706。
+- 驗證：publisher clean-origin gate、Reviewer hash gate、deterministic quality gate、batch uniqueness gate、focused article pipeline tests 與 release record gate。
+- 證據：`/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/evidence/publish-0.3.1813`
+
+## [0.3.1812] - 2026-12-14
+
+- Release tag：`v0.3.1812`
+- 公開文章總數：1348
+- 發布範圍：自動發布 Gemini Reviewer APPROVE 且 deterministic gate 通過的新文章 1 個 run；run_id：redraft-new-v1-088618a96339027ab5e433b2。
+- 驗證：publisher clean-origin gate、Reviewer hash gate、deterministic quality gate、batch uniqueness gate、focused article pipeline tests 與 release record gate。
+- 證據：`/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/evidence/publish-0.3.1812`
+
 ## [0.3.1811] - 2026-12-14
 
 - Release tag：`v0.3.1811`
