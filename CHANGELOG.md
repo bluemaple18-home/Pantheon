@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1822] - 2026-12-14
+
+- Release tag：`v0.3.1822`
+- 公開文章總數：1355
+- 發布範圍：只修既有取題遇忙讓位，不更動題庫／metadata／Publisher流程；保留全部已接受文章。
+- 驗證：固定d47507ef545d44a7cf11c50db7c366a4632d4aa9 Gemini/Astra同版獨立GO；37P與同state A/B真發布、翻譯准入、原release 889P。
+- 證據：publisher-seed-yield-20261214原件與原publisher-guard交易。
+
 ## [0.3.1821] - 2026-12-14
 
 - Release tag：`v0.3.1821`
