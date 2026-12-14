@@ -2643,6 +2643,13 @@ def _pg_guard_clear(manifest, attended_capacity_window=None, *, restoring=False)
         _pg_capacity_stop()._sync_closed(path, current, incident)
         return {"identity": _pg_activation().capture_file_identity(path), "status": "PASS",
                 "guard_stop_authority": stop["authority"]}
+    if (current.get("status") == "PASS" and isinstance(incident, dict)
+            and incident.get("status") == "RECOVERED"):
+        opened, error = _pg_capacity_stop().guard._load_open_recovery_incident(current, path)
+        _pg_require(opened is None and error is None,
+                    "Guard stop/recovery lineage requires resolution before handoff")
+        # 原Guard認定無open才准入；歷史（含UNKNOWN觀測）保持完整，不視為清史。
+        return {"identity": _pg_activation().capture_file_identity(path), "status": "PASS"}
     _pg_require(current.get("status") == "PASS" and current.get("recovery_incident") is None,
                 "Guard stop/recovery lineage requires resolution before handoff")
     return {"identity": _pg_activation().capture_file_identity(path), "status": "PASS"}

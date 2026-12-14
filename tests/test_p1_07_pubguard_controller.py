@@ -1770,5 +1770,78 @@ class PublisherGuardControllerUnit(unittest.TestCase):
 
 
 
+    def _non_d648_recovered_guard_history(self):
+        """重用原Guard schema fixture，canonical reader親驗已無open，保留歷史unknown。"""
+        from test_pantheon_content_capacity_guard import _seed_pending_capacity_recovery, guard
+
+        root = self.root / "legacy-capacity-fixture"
+        root.mkdir()
+        _, seeded, _, _ = _seed_pending_capacity_recovery(root, owned_labels=(guard.SERVICE_LABELS[0],))
+        history = json.loads(seeded.read_bytes())
+        history["status"] = "PASS"
+        history["recovery_incident"].update(
+            status="RECOVERED", recovery_result="OWNER_OVERRIDE_RESUME",
+            owner_override={"unknown_acknowledged": True, "not_auto_resolved": True})
+        history["recovery_incident"]["pre_stop_services"] = {guard.SERVICE_LABELS[0]: {"topology": "UNKNOWN"}}
+        path = self.queue / "capacity-guard-state.json"
+        guard._write_state(path, history)
+        self.assertEqual(guard._load_open_recovery_incident(history, path), (None, None))
+        return path, history
+
+    def test_full_plan_retains_non_d648_canonical_recovered_history(self):
+        self._mixed_previous_full_target_fixture(current_full=True)
+        path, _ = self._non_d648_recovered_guard_history()
+        original = path.read_bytes()
+        planned = controller.plan_publisher_guard(self.request, runner=self.runner)
+        self.assertEqual(planned["status"], "PLANNED")
+        self.assertEqual(path.read_bytes(), original)
+        self.assertFalse(self.runner.mutations())
+        self.prepare()
+        self.assertEqual(self.apply()["status"], "HEALTHY")
+        self.assertEqual(path.read_bytes(), original)
+        self.assertTrue(all(self.runner.loaded.values()))
+        self.assertFalse(self.runner.disabled)
+        self.assert_released()
+
+    def test_non_d648_open_or_invalid_history_remains_blocked(self):
+        self._mixed_previous_full_target_fixture(current_full=True)
+        path, history = self._non_d648_recovered_guard_history()
+        from test_pantheon_content_capacity_guard import guard
+
+        for variant in ("open", "nonpass", "unknown", "schema", "missing", "nondict"):
+            with self.subTest(variant=variant):
+                payload = json.loads(json.dumps(history))
+                incident = payload["recovery_incident"]
+                if variant == "open":
+                    payload["status"] = incident["status"] = "RECOVERY_PENDING"
+                elif variant == "nonpass":
+                    payload["status"] = "STOPPED"
+                elif variant == "unknown":
+                    incident["status"] = "UNKNOWN"
+                elif variant == "schema":
+                    incident["schema_version"] = 3
+                elif variant == "missing":
+                    del incident["max_attempts"]
+                else:
+                    payload["recovery_incident"] = []
+                guard._write_state(path, payload)
+                before = path.read_bytes()
+                with self.assertRaises(controller.PromotionError):
+                    controller.plan_publisher_guard(self.request, runner=self.runner)
+                self.assertEqual(path.read_bytes(), before)
+                self.assertFalse(self.runner.mutations())
+                self.assertFalse(self.request.transaction_root.exists())
+
+    def test_non_d648_recovered_history_is_not_d648_retirement(self):
+        self._mixed_previous_full_target_fixture(current_full=True)
+        path, _ = self._non_d648_recovered_guard_history()
+        original = path.read_bytes()
+        request = replace(self.request, controlled_quiesce=True)
+        result = controller._pg_preservation().closed_history_plan(request, self.old)
+        self.assertIsNone(result)
+        self.assertEqual(path.read_bytes(), original)
+
+
+
 if __name__ == "__main__":
     unittest.main()

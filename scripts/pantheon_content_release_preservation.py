@@ -481,7 +481,8 @@ def closed_history_plan(request, old, receipt=None):
         return None
     current = _json(path)
     incident = current.get('recovery_incident')
-    if incident is None:
+    if not isinstance(incident, dict) or incident.get('incident_id') != c.runtime_manifest.ATTENDED_CAPACITY_INCIDENT:
+        # 非D648保留原檔，由原Guard canonical reader判讀open／invalid，不走專用retire。
         return None
     cap = c._pg_capacity_stop()
     a = c._pg_activation()
