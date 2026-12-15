@@ -122,6 +122,19 @@ def native_vertical_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, locale
         destination = actor / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(PROJECT_ROOT / relative, destination)
+    # 正式英文題已發布；私有fixture仍須從未發布的同語系slot開始。
+    for contributor in (actor / "app/web/static").glob("article-locale-*.js"):
+        text = contributor.read_text()
+        match = re.fullmatch(r"(.*?export const [A-Z0-9_]+ = )(\[.*\]);\s*", text, re.S)
+        if match is None:
+            continue
+        records = json.loads(match[2])
+        remaining = [record for record in records if not (
+            record.get("origin") == "native" and record.get("articleId") == ROW_ID
+            and record.get("locale") == locale
+        )]
+        if len(remaining) != len(records):
+            contributor.write_text(match[1] + json.dumps(remaining, ensure_ascii=False, indent=2) + ";\n")
     draft = json.loads((PROJECT_ROOT / MATRIX_ROOT / "draft/content-matrix-v2.json").read_text())
     row = next(row for row in draft["rows"] if row["id"] == ROW_ID)
     assert row["primaryKeyword"] == "Aries career" and row["entity"] == "Aries"
@@ -162,7 +175,8 @@ def test_native_create_writer_reviewer_publisher_and_locale_render(
         monkeypatch.setattr(pipeline, "CREATE_INPUT_REPO_ROOT", root)
         inventory = pipeline._registry_inventory(root)
         assert not any(record["id"] == ROW_ID for record in inventory)
-        assert not any(record["article_id"] == ROW_ID for record in publisher._locale_published_slot_metadata(root))
+        assert not any(record["article_id"] == ROW_ID and record["locale"] == locale
+                       for record in publisher._locale_published_slot_metadata(root))
         commit = _git(root, "rev-parse", "HEAD")
         assert commit == _git(root, "rev-parse", "origin/main")
         source = pipeline.build_locale_matrix_source(root, locale, commit)
@@ -231,9 +245,9 @@ import { listArticleLocaleRecords } from './app/web/static/article-locales.js';
 import { buildArticleContent, createArticleContentBatch } from './app/web/static/article-meta.js';
 const path = PATH_VALUE;
 console.log(JSON.stringify({ originals: listArticleRecords().filter(r => r.id === ROW_VALUE),
- locales: listArticleLocaleRecords().filter(r => r.articleId === ROW_VALUE),
+ locales: listArticleLocaleRecords().filter(r => r.articleId === ROW_VALUE && r.locale === LOCALE_VALUE),
  direct: buildArticleContent(path, ORIGIN_VALUE), context: createArticleContentBatch()(path, ORIGIN_VALUE) }));
-""".replace("PATH_VALUE", json.dumps(path)).replace("ROW_VALUE", json.dumps(ROW_ID)).replace("ORIGIN_VALUE", json.dumps(ORIGIN))
+""".replace("PATH_VALUE", json.dumps(path)).replace("ROW_VALUE", json.dumps(ROW_ID)).replace("ORIGIN_VALUE", json.dumps(ORIGIN)).replace("LOCALE_VALUE", json.dumps(locale))
         rendered = json.loads(pipeline._run_registry_node_script(root, script).stdout)
         assert rendered["originals"] == []
         assert len(rendered["locales"]) == 1 and rendered["locales"][0]["locale"] == locale

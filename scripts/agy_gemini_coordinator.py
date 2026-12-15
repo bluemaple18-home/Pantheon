@@ -6344,8 +6344,10 @@ def seed_new_matrix_runs(
             return {"status": "disabled", "created": 0, "created_run_ids": []}
         created, items = [], []
         # 原view建立在common journal之前；已有view/journal的caller借同物件。
-        view_scope = nullcontext(publisher_journal.repo_root) if publisher_journal else publisher._isolated_transaction_worktree(repo_root, state_root)
+        view_scope = nullcontext(publisher_journal.repo_root) if publisher_journal else publisher._transaction_worktree_or_busy(repo_root, state_root)
         with view_scope as view:
+            if view is None:
+                return {"status": "busy", "created": 0, "created_run_ids": []}
             journal = publisher_journal or publisher.MutationJournal(view, publisher.run_git)
             with journal.state_scope(state_root, blocking=False) as admitted:
                 if not admitted:
@@ -6359,14 +6361,25 @@ def seed_new_matrix_runs(
                     try:
                         source = pipeline.build_locale_matrix_source(view, locale, commit)
                         inventory = pipeline._registry_inventory(view, locale=locale)
+                        campaign = create_redraft.load_campaign(view) if locale == "zh-TW" and exact_run_id is None else None
+                        if campaign is not None:
+                            create_redraft._registry(queue_root)
                         active = _active_count_by_mode(queue_root, "create", locale=locale)
                         if exact_run_id is None and active >= min_active_runs:
                             items.append({"locale": locale, "status": "active_floor_met", "created": 0})
                             continue
                         if exact_run_id is None:
                             excluded = _registered_article_ids_by_mode(queue_root, "create", locale=locale)
+                            if campaign is not None:
+                                excluded.update(item["article_id"] for key in ("ready", "held") for item in campaign[key])
                             if not any(row["id"] not in excluded and not pipeline._row_is_present(row, inventory)
                                        for row in pipeline.load_pinned_locale_matrix_rows(view, source)):
+                                state = _seed_create_redraft(view, queue_root, run_root, campaign) if campaign is not None else None
+                                if state is not None:
+                                    created.append(str(state["run_id"]))
+                                    items.append({"locale": locale, "status": "seeded", "created": 1,
+                                                  "created_run_ids": [str(state["run_id"])]})
+                                    continue
                                 items.append({"locale": locale, "status": "backlog_empty", "created": 0})
                                 continue
                         run_id = exact_run_id or (_next_new_matrix_run_prefix(run_root, queue_root) + "-01")

@@ -955,6 +955,10 @@ class PublishBlocked(ValueError):
     """發布 gate fail-closed。"""
 
 
+class TransactionLifecycleBusy(PublishBlocked):
+    """僅代表交易生命週期的非阻塞取鎖競爭。"""
+
+
 class PolicyRejected(PublishBlocked):
     """Required policy finding；屬 terminal content state，不是 transport failure。"""
 
@@ -2759,7 +2763,7 @@ def _transaction_lifecycle_lock(
         try:
             fcntl.flock(lock.fileno(), fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
         except BlockingIOError as error:
-            raise PublishBlocked("publisher transaction is busy") from error
+            raise TransactionLifecycleBusy("publisher transaction is busy") from error
         yield
 
 
@@ -2916,6 +2920,17 @@ def _cleanup_stale_transaction_worktrees_with_authority(
     if cleaned:
         git(repo_root, ["worktree", "prune"], None)
     return cleaned
+
+
+@contextmanager
+def _transaction_worktree_or_busy(repo_root: Path, state_root: Path) -> Iterator[Path | None]:
+    """只在進入原交易前讓位；payload 與離開交易的錯誤原樣傳出。"""
+    with ExitStack() as scopes:
+        try:
+            transaction_root = scopes.enter_context(_isolated_transaction_worktree(repo_root, state_root))
+        except TransactionLifecycleBusy:
+            transaction_root = None
+        yield transaction_root
 
 
 @contextmanager
@@ -7444,7 +7459,10 @@ def main() -> int:
         if stopped is not None:
             print(json.dumps(stopped, ensure_ascii=False))
             return 1
-    with _isolated_transaction_worktree(repo_root, state_root) as transaction_root:
+    with _transaction_worktree_or_busy(repo_root, state_root) as transaction_root:
+        if transaction_root is None:
+            print(json.dumps({"schema_version": SCHEMA_VERSION, "status": "busy"}))
+            return 0
         if fresh_ja_run_id is not None:
             result = publish_exact_fresh_ja_translation_run(
                 transaction_root,
