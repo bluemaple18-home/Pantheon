@@ -1,24 +1,6 @@
 --- a/main.py
 +++ b/main.py
-@@ -215,7 +215,7 @@
-             "@type": "CollectionPage",
-             "name": meta["title"],
-             "description": meta["description"],
--            "inLanguage": "zh-Hant-TW",
-+            "inLanguage": meta.get("inLanguage", "zh-Hant-TW"),
-             "url": meta["canonical"],
-             "mainEntityOfPage": meta["canonical"],
-             "isPartOf": website_ref,
-@@ -230,7 +230,7 @@
-             "@type": "Article",
-             "headline": meta["title"],
-             "description": meta["description"],
--            "inLanguage": "zh-Hant-TW",
-+            "inLanguage": meta.get("inLanguage", "zh-Hant-TW"),
-             "url": meta["canonical"],
-             "mainEntityOfPage": meta["canonical"],
-             "image": f"{SITE_ORIGIN}/static/pantheon-orb-alpha-poster.webp",
-@@ -348,6 +348,21 @@
+@@ -353,6 +353,21 @@
      page_title = html.escape(meta["page_title"], quote=False)
      description = meta["description"]
      canonical = html.escape(meta["canonical"], quote=True)
@@ -53,7 +35,7 @@
  PRODUCT_HUBS = {
      "fortune": {
          "title": "命盤文章",
-@@ -82,6 +86,8 @@
+@@ -87,6 +91,8 @@
      contentType: 'Article',
      published: article.published || '',
      updated: article.updated || '',
@@ -61,17 +43,17 @@
 +      ? {languageLinks: content.languageLinks, sourcePath: path} : {}),
    };
  });
- console.log(JSON.stringify(records));
-@@ -233,6 +239,8 @@
-             {
+ // 獨立新文仍以locale table為權威，只在發布彙整投影為prerender page。
+@@ -252,6 +258,8 @@
                  **({"hubCard": record["hubCard"]} if "hubCard" in record else {}),
-                 "route": route,
+                 **({"locale": record["locale"], "origin": "native", "htmlLang": record["htmlLang"],
+                     "inLanguage": record["inLanguage"], "ogLocale": record["ogLocale"]} if native else {}),
 +                **({"languageLinks": record["languageLinks"], "sourcePath": route}
 +                   if record.get("languageLinks") else {}),
+                 "route": route,
                  "legacy_routes": [legacy for legacy in record["legacyPaths"] if legacy != route],
                  "target": target_for_route(route),
-                 "title": record["title"],
-@@ -261,6 +269,49 @@
+@@ -281,6 +289,49 @@
      return articles
 
 
@@ -84,7 +66,7 @@
 +const byId = new Map(listArticleRecords().map(article => [article.id, article]));
 +const build = createArticleContentBatch();
 +const seen = new Set();
-+const records = listArticleLocaleRecords().map(record => {
++const records = listArticleLocaleRecords().filter(record => record.origin !== 'native').map(record => {
 +  const article = byId.get(record.articleId);
 +  if (!article || !['en', 'ja', 'ko'].includes(record.locale)) {
 +    throw new Error(`Invalid published locale identity: ${record.articleId}:${record.locale}`);
@@ -121,7 +103,7 @@
  def build_prerender_hubs(articles: list[dict[str, str]]) -> list[dict[str, str]]:
      hubs = []
      for product, hub in PRODUCT_HUBS.items():
-@@ -318,9 +369,10 @@
+@@ -338,9 +389,10 @@
 
 
  PRERENDER_ARTICLES = build_prerender_articles()
@@ -133,15 +115,15 @@
  PRERENDER_ROUTES = {page["route"]: page["target"] for page in PRERENDER_PAGES}
  LEGACY_REDIRECTS_START = "# BEGIN GENERATED LEGACY ARTICLE REDIRECTS"
  LEGACY_REDIRECTS_END = "# END GENERATED LEGACY ARTICLE REDIRECTS"
-@@ -386,6 +438,7 @@
+@@ -408,6 +460,7 @@
              (line.startswith("/articles/") and " /seo/articles/" in line)
              or (line.startswith("/topics/") and " /seo/topics/" in line)
              or line in {ARTICLE_PRERENDER_REWRITE, TOPIC_PRERENDER_REWRITE}
 +            or any(line.startswith(f"/{locale}/articles/* ") for locale in ("en", "ja", "ko"))
+             or (line.split(maxsplit=1)[0] in native_routes if line.strip() else False)
          )
      ]
-     insert_at = filtered.index("/articles /articles 200")
-@@ -397,6 +450,7 @@
+@@ -424,6 +477,7 @@
          # 會讓後段文章落入 noindex fallback；兩條 splat 規則可涵蓋全部預渲染頁。
          ARTICLE_PRERENDER_REWRITE,
          TOPIC_PRERENDER_REWRITE,
@@ -149,7 +131,7 @@
      ]
      next_lines = filtered[:insert_at] + generated + filtered[insert_at:]
      REDIRECTS_PATH.write_text("\n".join(next_lines) + "\n", encoding="utf-8")
-@@ -407,10 +461,11 @@
+@@ -434,10 +488,11 @@
          "/articles",
          *(page["route"] for page in PRERENDER_HUBS),
          *(page["route"] for page in PRERENDER_ARTICLES),
@@ -162,12 +144,3 @@
      lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
      for route in unique_routes:
          lines.extend(["  <url>", f"    <loc>{SITE_ORIGIN}{route}</loc>"])
-@@ -489,7 +544,7 @@
-         "@type": "Article",
-         "headline": article["title"],
-         "description": article["description"],
--        "inLanguage": "zh-Hant-TW",
-+        "inLanguage": article.get("inLanguage", "zh-Hant-TW"),
-         "url": article["canonical"],
-         "mainEntityOfPage": article["canonical"],
-         "image": f"{SITE_ORIGIN}/static/pantheon-orb-alpha-poster.webp",

@@ -188,3 +188,25 @@ def test_missing_agent_resources_use_scoped_404():
     assert not (SITE / "404.html").exists(), "全站 fallback 應保留"
     for name in ["ard.json", "ai-catalog.json"]:
         assert not (SITE / ".well-known" / name).exists(), "未提供的 manifest 不建立空殼"
+
+
+def test_native_published_body_survives_pages_projection():
+    """原生文章已有獨立路由；Pages譯文投影不得遺失或改寫其公開正文。"""
+    native = subprocess.run(
+        ["node", "--input-type=module", "-"], cwd=ROOT, check=True,
+        input=("import {listArticleLocaleRecords} from './app/web/static/article-locales.js';"
+               "console.log(JSON.stringify(listArticleLocaleRecords().filter(r=>r.origin==='native')"
+               ".map(r=>({path:r.canonicalPath,locale:r.locale}))));"),
+        capture_output=True, text=True, timeout=60,
+    )
+    records = json.loads(native.stdout)
+    assert records, "本輪已發布原生文章不可缺席"
+    for record in records:
+        relative = Path("seo") / record["path"].strip("/") / "index.html"
+        before = ArticleMarkup((BASE / relative).read_text())
+        after = ArticleMarkup((SITE / relative).read_text())
+        assert before.paragraphs and after.paragraphs == before.paragraphs
+        assert (after.lang, after.title, after.h1, after.canonicals) == (
+            record["locale"], before.title, before.h1, before.canonicals,
+        )
+        assert after.canonicals == ["https://www.mysticpantheon.com" + record["path"]]
