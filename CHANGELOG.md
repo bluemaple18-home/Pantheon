@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1824] - 2026-12-15
+
+- Release tag：`v0.3.1824`
+- 公開文章總數：1355
+- 發布範圍：保留既有取題讓位與語系ON；對齊Pages隔離patch與原生語系原碼，保全中文/譯文/原生英文正文。
+- 驗證：Pages修復813c7fa原建置邊界9P、真Git archive建置與產物8P；runtime沿已接受d475同版成果，正式切換及公網結果依原交易收據。
+- 證據：`.work/GUARD-RECOVERY-20261214/recovery-20261215/public-body-20261215`；不以本機或封裝結果冒稱公開驗收。
+
 ## [0.3.1822] - 2026-12-14
 
 - Release tag：`v0.3.1822`
