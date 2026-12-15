@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1826] - 2026-12-15
+
+- Release tag：`v0.3.1826`
+- 公開文章總數：1355
+- 發布範圍：保留已驗Guard/Pages/語系成果；僅補外層交易busy自然讓位與中文題庫耗盡回原核准redraft接點；ON沿原部署投影，不清歷史或重派既有失敗身分。
+- 驗證：bd284b9fa同版官方CC/Gemini GO、接點/中斷15P、原語系與redraft76P、Publisher入口11P、合成英日韓垂直案例；EN最終純斷言限域未重跑的P3誠實保留；封裝不是現場或公開驗收。
+- 證據：guard-busy-retry-20261215/Pantheon/.work/guard-busy-retry-20261215；正式切換依原控制器receipt。
+
 ## [0.3.1824] - 2026-12-15
 
 - Release tag：`v0.3.1824`
