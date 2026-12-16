@@ -4277,8 +4277,6 @@ def _verified_closed_run_history(
             if (not isinstance(terminal, dict)
                     or state.get("error_type") != "DanglingActiveRunTerminalized"):
                 raise ValueError("closed history terminal proof is missing")
-            if state.get("last_job_id") or state.get("failed_external_job_replacement"):
-                raise ValueError("closed history has unresolved external job authority")
             receipt = _dangling_active_terminalization_path(queue_root, run_id)
             frozen = {p: p.read_bytes() for p in (path, receipt)}
             proof = read_dangling_active_terminalization(queue_root, expected_run_id=run_id,
@@ -4287,6 +4285,44 @@ def _verified_closed_run_history(
                 reason=str(terminal.get("reason") or ""))
             if proof.get("status") != "already_terminalized" or any(p.read_bytes() != raw for p, raw in frozen.items()):
                 raise ValueError("closed history terminal proof changed")
+            if state.get("last_job_id") or state.get("failed_external_job_replacement"):
+                # 原終止CAS保留job歷史；只由原broker封存與完成回件證明已無在途工作。
+                job_id = state.get("last_job_id")
+                if not isinstance(job_id, str) or JOB_ID_PATTERN.fullmatch(job_id) is None:
+                    raise ValueError("closed history has unresolved external job authority")
+                archives = [root / "archive" / f"{job_id}.json"
+                    for root in (queue_root, *sorted((queue_root / "lanes").glob("*")))
+                    if (root / "archive" / f"{job_id}.json").is_file()]
+                if len(archives) != 1:
+                    raise ValueError("closed history has unresolved external job authority")
+                archive = archives[0]
+                job_root = archive.parent.parent
+                records = [archive, job_root / "inbox" / f"{job_id}.json"]
+                replacement = state.get("failed_external_job_replacement")
+                if replacement is not None:
+                    source_id = replacement.get("source_job_id") if isinstance(replacement, dict) else None
+                    if not isinstance(source_id, str) or JOB_ID_PATTERN.fullmatch(source_id) is None:
+                        raise ValueError("closed history has unresolved external job authority")
+                    records += [job_root / "archive" / f"{source_id}.json",
+                                job_root / "failed" / f"{source_id}.json",
+                                failed_external_replacement_decision_path(job_root, source_id)]
+                if any(not record.is_file() or record.is_symlink() or record.resolve() != record for record in records):
+                    raise ValueError("closed history has unresolved external job authority")
+                frozen.update({record: record.read_bytes() for record in records})
+                request = json.loads(frozen[archive])
+                if (not isinstance(request, dict) or request.get("job_id") != job_id
+                        or request.get("namespace") != hashlib.sha256(run_id.encode()).hexdigest()[:24]):
+                    raise ValueError("closed history has unresolved external job authority")
+                if replacement is not None:
+                    from scripts import agy_gemini_outbox as broker
+                    source_request = json.loads(frozen[job_root / "archive" / f"{source_id}.json"])
+                    if broker._load_failed_external_replacement(job_root, source_request) != request:
+                        raise ValueError("closed history replacement authority differs")
+                    _recover_failed_external_job_replacement_result(state, job_root)
+                else:
+                    consume_external_response(job_root, request)
+                if any(record.read_bytes() != raw for record, raw in frozen.items()):
+                    raise ValueError("closed history external evidence changed")
             context.setdefault("terminal_bytes", {}).update(frozen)
         context.setdefault("known_namespaces", set()).add(hashlib.sha256(run_id.encode()).hexdigest()[:24])
         if "namespaces" not in context:
