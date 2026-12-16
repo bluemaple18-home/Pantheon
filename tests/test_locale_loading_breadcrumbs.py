@@ -172,8 +172,11 @@ def assert_node_entry(site, pathname, mutation=None, previous_site=None, origin=
     markup = read_route(site, pathname)
     ssr = {
         f"#{name}": script_json(markup, name)
-        for name in ("article-jsonld", "faq-jsonld", "breadcrumb-jsonld")
+        for name in ("article-jsonld", "breadcrumb-jsonld")
     }
+    article_schema = json.loads(ssr["#article-jsonld"])
+    if article_schema["@type"] == "Article":
+        ssr["#faq-jsonld"] = script_json(markup, "faq-jsonld")
     body = re.search(r'<section[^>]*data-article-body>(.*?)</section>', markup, re.S).group(1)
     ssr["[data-article-body]"] = body
     if 'id="article-hydration"' in markup:
@@ -181,7 +184,6 @@ def assert_node_entry(site, pathname, mutation=None, previous_site=None, origin=
         assert [unescape(value) for value in re.findall(r"<p>(.*?)</p>", body, re.S)] == [
             paragraph for section in payload["bodySections"] for paragraph in section["paragraphs"]
         ]
-        article_schema = json.loads(ssr["#article-jsonld"])
         faq_schema = json.loads(ssr["#faq-jsonld"])
         assert article_schema["articleBody"] == "\n".join(
             paragraph for section in payload["bodySections"] for paragraph in section["paragraphs"]
@@ -253,10 +255,54 @@ def test_korean_initial_breadcrumb_matches_links_and_rewrite_targets(pages_site)
         assert f'<link rel="canonical" href="{ORIGIN}{pathname}"' in markup
 
 
-def test_collections_preserve_cards_body_and_public_hub(pages_site):
+def collection_pages(pages_site):
     topics = sorted((pages_site / "seo/topics").glob("*/index.html"))
     hubs = [pages_site / "seo/articles" / product / "index.html" for product in ("astro", "fortune", "personality", "tarot")]
     assert len(topics) == 14
+    return topics, hubs
+
+
+def test_collection_jsonld_is_valid_and_faq_matches_visible_content(pages_site):
+    topics, hubs = collection_pages(pages_site)
+    invalid = []
+    schemas = {}
+    for page in [*topics, *hubs]:
+        documents = {}
+        for attributes, body in re.findall(r"<script\b([^>]*)>(.*?)</script>", page.read_text(), re.I | re.S):
+            if not re.search(r"""\s+type\s*=\s*(['"])application/ld\+json\1""", attributes, re.I):
+                continue
+            id_match = re.search(r"""\s+id\s*=\s*(['"])(.*?)\1""", attributes, re.I)
+            name = id_match.group(2) if id_match else None
+            try:
+                document = json.loads(body)
+            except json.JSONDecodeError as error:
+                invalid.append(f"{page.relative_to(pages_site)} {name}: {error}")
+                continue
+            if name:
+                assert name not in documents, (page, name)
+                documents[name] = document
+        schemas[page] = documents
+    assert not invalid, "\n".join(invalid)
+
+    for page, documents in schemas.items():
+        assert documents["site-entity-jsonld"]["@graph"], page
+        assert documents["article-jsonld"]["@type"] == "CollectionPage", page
+        assert documents["breadcrumb-jsonld"]["@type"] == "BreadcrumbList", page
+        if page in topics:
+            assert "faq-jsonld" not in documents, page
+            assert 'id="faq-jsonld"' not in page.read_text(), page
+        else:
+            faq = documents["faq-jsonld"]
+            assert faq["@type"] == "FAQPage", page
+            section = re.search(r"<section[^>]*data-article-faq>(.*?)</section>", page.read_text(), re.S).group(1)
+            visible = [(unescape(question), unescape(answer)) for question, answer in
+                       re.findall(r"<summary>(.*?)</summary><p>(.*?)</p>", section, re.S)]
+            assert visible, page
+            assert [(item["name"], item["acceptedAnswer"]["text"]) for item in faq["mainEntity"]] == visible, page
+
+
+def test_collections_preserve_cards_body_and_public_hub(pages_site):
+    topics, hubs = collection_pages(pages_site)
     for page in [*topics, *hubs]:
         markup = page.read_text()
         pathname = "/" + str(page.relative_to(pages_site / "seo").parent)
