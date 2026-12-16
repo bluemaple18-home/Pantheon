@@ -2835,7 +2835,17 @@ def _pg_q_authority(request, receipt, commands, *, current_old=True, capacity_st
                             "target capacity stop handoff authority differs from quiesce")
             # 已結案證據只綁新世代；舊世代仍逐項重驗封存檔案。
             if capacity_stop_target is None or not capacity_stop_target["closed"]:
-                _pg_capacity_stop_match(old, stop_authority)
+                if (capacity_stop_target is not None and "plan" in receipt
+                        and stop_authority["incident_id"] == runtime_manifest.RESTART_RESERVE_CAPACITY_INCIDENT):
+                    # install後live plist屬新世代；舊權威沿下方封存重驗，Guard沿本交易sealed target重讀。
+                    sealed = receipt["plan"]["manifest"]
+                    path = Path(sealed["path"])
+                    _pg_require(_pg_activation().capture_file_identity(path) == sealed,
+                                "quiesce forward target manifest drift")
+                    target = _pg_load_manifest(path, commands, receipt["plan"]["manifest_digest"])
+                    _pg_capacity_stop_match(target, stop_authority)
+                else:
+                    _pg_capacity_stop_match(old, stop_authority)
         if request.attended_capacity_window is not None:
             _pg_require(_pg_guard_clear(old, request.attended_capacity_window, restoring=restoring)
                         == files.get("attended_capacity_authority"), "attended capacity authority drift")
