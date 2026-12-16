@@ -691,6 +691,20 @@ def _handoff_matches(proof, manifest, binding=None):
                 "結案缺少當前程序觀測或歷史血緣")
 
 
+def _installed_owner_manifest(manifest, launch_agents_dir):
+    """共用原七份 normal plist 的 manifest owner 判讀，不另啟動 Git。"""
+    paths = [launch_agents_dir / f"{label}.plist" for label in runtime.SERVICE_LABELS]
+    runtime.aggregate_plist_preflight(manifest, paths, expected_activation_mode="normal")
+    pointers = {plistlib.loads(path.read_bytes())["ProgramArguments"][9] for path in paths}
+    require(len(pointers) == 1, "現役 manifest 不是已安裝 owner")
+    path = Path(pointers.pop())
+    require(activation.load_action_receipt(path) == manifest
+            and manifest["manifest_digest"] == runtime._manifest_digest(
+                {key: value for key, value in manifest.items() if key != "manifest_digest"}),
+            "現役 manifest 與原生驗證不符")
+    return path
+
+
 def inspect(manifest, *, allow_closed=False, require_capacity=True):
     """已結案歷史可跨後續開機消費；普通准入仍使用原安全閘門。"""
     with _closed_history_read(manifest, enabled=allow_closed):
@@ -714,10 +728,13 @@ def _inspect(manifest, *, allow_closed=False, require_capacity=True):
                 and manifest["generation"] == incident["generation"], "舊世代身分不符")
     else:
         reader = roots["actor_root"] / "scripts/pantheon_content_runtime_manifest.py"
-        readers = {case.reader}
-        if case.completed_rollback:
-            readers.add(RESTART_RESERVE_PREVIOUS_READER)
-        require(guard._file_sha256(reader) in readers, "目標工作入口未裝入審定修補")
+        reader_sha = guard._file_sha256(reader)
+        if case.completed_rollback and reader_sha == RESTART_RESERVE_PREVIOUS_READER:
+            parents = {Path(row["path"]).parent for row in incident["plists"].values()}
+            require(len(parents) == 1, "原服務目錄歸屬不明")
+            _installed_owner_manifest(manifest, parents.pop())
+        else:
+            require(reader_sha == case.reader, "目標工作入口未裝入審定修補")
         target_guard = reader.with_name("pantheon_content_capacity_guard.py")
         require(guard._file_sha256(target_guard) == GUARD_CODE, "目標 Guard 與停線版本不符")
     closed = snapshot["status"] == "PASS" and incident["status"] == "RECOVERED"
@@ -915,19 +932,23 @@ def verify_old(request, manifest, commands):
         from scripts import agy_content_publisher as publisher
         query = (promotion._PublisherGuardCommands(request)
                  if isinstance(commands, promotion._PublisherGuardCommands) and commands.runner is None else commands)
+        if query is not commands:
+            query.deadline = commands.deadline
         _manifest_roots(manifest, incident)
         installed = promotion._pg_load_manifest(request.old_manifest_path, query, manifest["manifest_digest"])
         require(installed == manifest, "現役 manifest 與原生驗證不符")
-        paths = [request.launch_agents_dir / f"{label}.plist" for label in runtime.SERVICE_LABELS]
-        runtime.aggregate_plist_preflight(manifest, paths, expected_activation_mode="normal")
-        require(all(plistlib.loads(path.read_bytes())["ProgramArguments"][9] == str(request.old_manifest_path)
-                    for path in paths), "現役 manifest 不是已安裝 owner")
+        require(_installed_owner_manifest(manifest, request.launch_agents_dir) == request.old_manifest_path,
+                "現役 manifest 不是已安裝 owner")
         actor = Path(manifest["actor_root"])
         remote = promotion._pg_q_remote(request, query)
         promotion._pg_git(query, request.source_repo, "merge-base", "--is-ancestor", manifest["actor_head"], remote)
-        # 沿既有 Publisher runtime path set 接受只改內容／SEO等相容後代，不冒造 origin/main。
+        # 沿原 Publisher／Controller 控管路徑判讀相容後代，不冒造 origin/main。
+        paths = (*publisher.TRANSACTION_RUNTIME_PATHS, "scripts/pantheon_content_runtime_manifest.py",
+                 "scripts/pantheon_runtime_activation.py", "scripts/pantheon_content_runtime_promotion.py",
+                 "scripts/pantheon_content_capacity_guard.py", "scripts/pantheon_capacity_stop_handoff.py",
+                 "scripts/agy_gemini_runner.py")
         promotion._pg_git(query, request.source_repo, "diff", "--quiet", manifest["actor_head"], remote,
-                          "--", *publisher.TRANSACTION_RUNTIME_PATHS)
+                          "--", *paths)
         require(promotion._pg_git(query, actor, "rev-parse", "HEAD") == manifest["actor_head"]
                 and promotion._pg_git(query, actor, "remote", "get-url", "origin") == request.expected_remote
                 and not promotion._pg_git(query, actor, "status", "--porcelain", "--untracked-files=all")
