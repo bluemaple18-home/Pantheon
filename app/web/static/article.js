@@ -1,10 +1,15 @@
-import { loadArticleContent, articleHydrationPayloadRequiredV1 } from "./article-content-loader.js?v=article-loader-20261205-4";
-import { applyArticleSeo } from "./article-seo.js?v=article-content-20260710-10";
+import { loadArticleContent, articleHydrationPayloadRequiredV2 } from "./article-content-loader.js?v=article-loader-20261216-2";
+import { applyArticleSeo, buildBreadcrumbJsonLd } from "./article-seo.js?v=article-seo-20261216-2";
 
 const INLINE_TOPIC_MAX_LINKS = 8;
 const VISIBLE_RELATED_MAX_LINKS = 6;
 
+const hydrationEntry = Array.from(
+  document.querySelectorAll('script[type="module"][src]'),
+).find((script) => new URL(script.src, window.location.origin).pathname === "/static/article-hydration-entry-v1.js");
+
 const dom = {
+  pagesPrerender: hydrationEntry?.hasAttribute?.("data-pages-prerender") ?? false,
   productCrumb: document.querySelector("[data-product-crumb]"),
   productSeparator: document.querySelector("[data-product-separator]"),
   titleCrumb: document.querySelector("[data-title-crumb]"),
@@ -46,9 +51,8 @@ const content = await loadArticleContent({
   origin: window.location.origin,
   defaults: { author: dom.articleAuthor?.textContent?.trim() },
   payload: document.querySelector("#article-hydration")?.textContent,
-  requirePayload: articleHydrationPayloadRequiredV1 && Array.from(
-    document.querySelectorAll('script[type="module"][src]'),
-  ).some((script) => new URL(script.src, window.location.origin).pathname === "/static/article-hydration-entry-v1.js"),
+  requirePayload: articleHydrationPayloadRequiredV2 && Boolean(hydrationEntry),
+  pagesPrerender: dom.pagesPrerender,
   legacy: async (pathname, origin, defaults) => {
     const { buildArticleContent } = await import("./article-meta.js?v=agy-auto-new-v1-20261214-001-01");
     return buildArticleContent(pathname, origin, defaults);
@@ -145,6 +149,15 @@ function renderArticleChrome(content) {
   dom.articleTitle.textContent = content.title;
   dom.titleCrumb.textContent = content.title;
   dom.articleProduct.textContent = content.productCrumbLabel;
+  if (content.locale === "ko") {
+    const origin = dom.pagesPrerender ? new URL(content.canonicalUrl).origin : window.location.origin;
+    const { itemListElement } = buildBreadcrumbJsonLd(content, origin);
+    document.querySelectorAll("[data-breadcrumb] > a").forEach((anchor, index) => {
+      if (index >= 2) return;
+      anchor.textContent = itemListElement[index].name;
+      anchor.href = itemListElement[index].item;
+    });
+  }
   if (content.serial && dom.articleSerial && dom.articleSerialWrapper) {
     dom.articleSerial.textContent = content.serial;
     dom.articleSerialWrapper.hidden = false;
@@ -155,6 +168,9 @@ function renderArticleChrome(content) {
     dom.productSeparator.hidden = false;
     dom.productCrumb.textContent = content.slug ? content.productCrumbLabel : content.title;
     dom.productCrumb.href = content.productHref;
+    if (dom.pagesPrerender && content.locale === "ko") {
+      dom.productCrumb.href = new URL(content.productHref, content.canonicalUrl).href;
+    }
   }
 
   if (content.slug || content.intent) {

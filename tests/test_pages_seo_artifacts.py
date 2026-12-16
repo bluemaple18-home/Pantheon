@@ -76,9 +76,18 @@ def assert_locale_markup(article, markup):
     expected = {link["hreflang"]: "https://www.mysticpantheon.com" + link["href"] for link in article["languageLinks"]}
     expected["x-default"] = "https://www.mysticpantheon.com" + article["sourcePath"]
     assert parsed.alternates == expected
-    assert 'id="article-hydration"' not in markup, "中文輕量payload仍限中文，語系沿用已驗JS讀者"
-    loaders = re.findall(r'<script[^>]+type="module"[^>]+src="([^"]+)"', (BASE / "article.html").read_text())
-    assert loaders and all(f'src="/{loader.lstrip(chr(47))}"' in markup for loader in loaders), "沿目前讀者入口，不硬綁舊loader檔名"
+    payload = json.loads(re.search(r'id="article-hydration">(.*?)</script>', markup, re.S).group(1))
+    assert payload["version"] == 2
+    assert payload["path"] == article["path"]
+    assert payload["sourceKind"] == "translation"
+    content = payload["content"]
+    for field in ("locale", "canonicalPath", "sourcePath", "localeSourcePath", "localeSourceSha256",
+                  "bodySections", "faq", "navigationLinks", "relatedLinks", "languageLinks", "published", "updated"):
+        assert content[field] == article[field], (article["path"], field)
+    assert re.findall(r'<script type="module" src="([^"]+)" data-pages-prerender>', markup) == [
+        "/static/article-hydration-entry-v1.js?v=pages-locale-20261216-2",
+    ]
+
 
 
 import os

@@ -2321,9 +2321,25 @@ def test_article_breadcrumb_uses_product_and_slug_from_url() -> None:
     assert "image," in article_seo_js
     assert "about: (content.displayTags || content.tags || []).map" in article_seo_js
     assert "\"@type\": \"Article\"" not in article_js
-    assert "const articlesHubPath = content.articlesHubPath || \"/articles\"" in article_seo_js
-    assert "{ name: \"Pantheon\", item: `${origin}${articlesHubPath}` }" in article_seo_js
-    assert "{ name: latestArticlesLabel, item: `${origin}${articlesHubPath}` }" in article_seo_js
+    subprocess.run(
+        ["node", "--input-type=module", "-e", """
+import assert from "node:assert/strict";
+import { buildBreadcrumbJsonLd } from "./app/web/static/article-seo.js";
+const origin = "https://www.mysticpantheon.com";
+for (const [locale, name, path] of [["ko", "최신 글", "/articles"], ["ja", "最新記事", "/ja/articles"]]) {
+  const canonicalUrl = origin + `/${locale}/articles/astrology/astrology-0063`;
+  const content = {
+    locale, articlesHubPath: `/${locale}/articles`, uiMessages: { latestArticles: name },
+    title: "Article", slug: "astrology-0063", canonicalUrl, productCrumb: "astrology",
+    productCrumbLabel: "星座", productHref: "/articles/astro",
+  };
+  assert.deepEqual(buildBreadcrumbJsonLd(content, origin).itemListElement.map(({ name, item }) => [name, item]), [
+    ["Pantheon", origin + path], [name, origin + path], ["星座", origin + "/articles/astro"], ["Article", canonicalUrl],
+  ]);
+}
+"""],
+        check=True, capture_output=True, text=True, timeout=10,
+    )
     assert "export function applyArticleSeo" in article_seo_js
     assert "\"@type\": \"Article\"" in article_seo_js
     assert "\"@type\": \"BreadcrumbList\"" in article_seo_js
@@ -4476,7 +4492,7 @@ def test_article_fanout_original_cache_bump_two_releases(tmp_path, entry_mode):
         hydration_entry = (tmp_path / "app/web/static/article-hydration-entry-v1.js").read_text()
         assert f'export {{ articleHydrationV1 }} from "./article.js?v={token}";' in hydration_entry
         assert f'article-registry.js?v={token}' in meta and f'article-locales.js?v={token}' in meta
-        assert "article-content-loader.js?v=article-loader-20261205-4" in entry
+        assert "article-content-loader.js?v=article-loader-20261216-2" in entry
         assert (tmp_path / "app/web/static/article-content-loader.js").read_bytes() == loader
 
 
@@ -4528,7 +4544,7 @@ const frame = vm.createContext({ oldRan: false });
 const article = new vm.SourceTextModule(fs.readFileSync("app/web/static/article.js", "utf8"), { context: frame });
 const previous = new vm.SourceTextModule("globalThis.oldRan = true; export async function loadArticleContent() {}", { context: frame });
 const seo = new vm.SourceTextModule("export function applyArticleSeo() {}", { context: frame });
-await assert.rejects(article.link((name) => name.includes("article-content-loader.js") ? previous : seo), /articleHydrationPayloadRequiredV1/);
+await assert.rejects(article.link((name) => name.includes("article-content-loader.js") ? previous : seo), /articleHydrationPayloadRequiredV2/);
 assert.equal(frame.oldRan, false);
 console.log("PASS_LINK_REFUSED_OLD_LOADER");
 '''

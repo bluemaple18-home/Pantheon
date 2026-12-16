@@ -1,6 +1,40 @@
 --- a/main.py
 +++ b/main.py
-@@ -353,6 +353,21 @@
+@@ -297,8 +297,14 @@ def _article_hydration_metadata_index(repo_root: Path) -> dict:
+
+
+ def _article_hydration_payload(meta: dict) -> str:
+-    """只封裝中文 canonical 單篇已算好的正文；其他頁保留原入口。"""
++    """封裝已生成的單篇內容；集合頁沿完整初始 HTML。"""
+     path = meta.get("path", "")
++    if content := meta.get("pages_hydration_content"):
++        if (meta["canonical"] != f"{SITE_ORIGIN}{path}" or content["canonicalPath"] != path
++                or content["canonicalUrl"] != meta["canonical"] or content["locale"] != meta["locale"]):
++            raise ValueError(f"mismatched Pages hydration identity: {path}")
++        return json_script({"version": 2, "path": path, "sourceKind": meta["pages_source_kind"],
++                            "content": content}).replace("<", "\\u003c")
+     if (meta.get("content_type") != "Article"
+             or not isinstance(path, str)
+             or re.fullmatch(r"/articles/[^/]+/[^/]+", path) is None
+@@ -339,23 +345,53 @@ def render_article_shell_from_meta(meta: dict[str, str]) -> HTMLResponse:
+     # Raw shell supports file:// preview; HTTP responses keep site-root asset URLs.
+     markup = markup.replace('href="static/', 'href="/static/').replace('src="static/', 'src="/static/')
+     payload = _article_hydration_payload(meta)
+-    if payload:
+-        # 通用讀者入口隨原 Publisher 換版；中文 SSR 仍使用固定輕量入口。
++    if payload or "pages_collection_content" in meta:
+         entries = re.findall(
+             r'<script type="module" src="/static/(?:article-entry\.js|article\.js\?v=[A-Za-z0-9._-]+)"></script>',
+             markup,
+         )
+         if len(entries) != 1:
+             raise ValueError("article hydration requires one supported article entry")
+-        markup = markup.replace(
+-            entries[0], '<script type="module" src="/static/article-hydration-entry-v1.js"></script>', 1,
+-        )
++        entry = ('<script type="module" src="/static/article-hydration-entry-v1.js?v=pages-locale-20261216-2" '
++                 'data-pages-prerender></script>') if payload else ""
++        markup = markup.replace(entries[0], entry, 1)
      page_title = html.escape(meta["page_title"], quote=False)
      description = meta["description"]
      canonical = html.escape(meta["canonical"], quote=True)
@@ -22,9 +56,37 @@
      published = meta.get("published", ARTICLE_PUBLISHED_DATE)
      updated = meta.get("updated", ARTICLE_UPDATED_DATE)
      main_jsonld, breadcrumb_jsonld, faq_jsonld = build_raw_jsonld(meta)
++    if korean_breadcrumb := meta.get("pages_breadcrumb"):
++        breadcrumb_jsonld = korean_breadcrumb
++        crumbs = korean_breadcrumb["itemListElement"]
++        anchors = [
++            f'<a href="{html.escape(item["item"], quote=True)}"'
++            f'{" data-product-crumb" if item["position"] == 3 else ""}>'
++            f'{html.escape(item["name"], quote=False)}</a>'
++            for item in crumbs[:-1]
++        ]
++        anchors.append(f'<span aria-current="page" data-title-crumb>{html.escape(crumbs[-1]["name"], quote=False)}</span>')
++        separator = '<span aria-hidden="true">/</span>'
++        anchors[2] = '<span aria-hidden="true" data-product-separator>/</span>' + anchors[2]
++        anchors[-1] = '<span aria-hidden="true" data-title-separator>/</span>' + anchors[-1]
++        markup = re.sub(r'(<nav\b[^>]* data-breadcrumb>).*?(</nav>)',
++                        lambda match: f'{match[1]}{separator.join(anchors[:2])}{"".join(anchors[2:])}{match[2]}',
++                        markup, count=1, flags=re.S)
+     markup = re.sub(r"<title>.*?</title>", f"<title>{page_title}</title>", markup, count=1)
+     markup = replace_meta_content(markup, "name", "description", description)
+     markup = replace_meta_content(markup, "property", "og:title", meta["page_title"])
+@@ -375,7 +411,7 @@ def render_article_shell_from_meta(meta: dict[str, str]) -> HTMLResponse:
+     )
+     markup = re.sub(
+         r'(<script type="application/ld\+json" id="breadcrumb-jsonld">).*?(</script>)',
+-        rf"\g<1>{json_script(breadcrumb_jsonld)}\2",
++        lambda match: f"{match[1]}{json_script(breadcrumb_jsonld)}{match[2]}",
+         markup,
+         count=1,
+         flags=re.S,
 --- a/scripts/prerender_article_shells.py
 +++ b/scripts/prerender_article_shells.py
-@@ -24,6 +24,10 @@
+@@ -24,6 +24,10 @@ REDIRECTS_PATH = WEB_DIR / "_redirects"
  SITEMAP_PATH = WEB_DIR / "sitemap.xml"
  ARTICLE_PRERENDER_REWRITE = "/articles/* /seo/articles/:splat/ 200"
  TOPIC_PRERENDER_REWRITE = "/topics/* /seo/topics/:splat/ 200"
@@ -35,7 +97,15 @@
  PRODUCT_HUBS = {
      "fortune": {
          "title": "命盤文章",
-@@ -87,6 +91,8 @@
+@@ -48,6 +52,7 @@ def registry_articles() -> list[dict[str, Any]]:
+     script = """
+ import { listArticleRecords, getArticlePath, getArticleSectionRecord, getProductThemeRecord } from './app/web/static/article-registry.js';
+ import { createArticleContentBatch } from './app/web/static/article-meta.js';
++import { buildBreadcrumbJsonLd } from './app/web/static/article-seo.js';
+ import { listArticleLocaleRecords } from './app/web/static/article-locales.js';
+ import { projectArticleHubCards } from './app/web/static/articles.js';
+ const buildArticleContent = createArticleContentBatch();
+@@ -87,12 +92,25 @@ const records = articles.map((article) => {
      contentType: 'Article',
      published: article.published || '',
      updated: article.updated || '',
@@ -44,27 +114,51 @@
    };
  });
  // 獨立新文仍以locale table為權威，只在發布彙整投影為prerender page。
-@@ -252,6 +258,8 @@
+ for (const record of nativeArticles) {
+-  const content = buildArticleContent(record.canonicalPath, 'https://www.mysticpantheon.com');
++  const path = record.canonicalPath;
++  const origin = 'https://www.mysticpantheon.com';
++  const content = buildArticleContent(path, origin);
++  if (content.locale !== record.locale || content.canonicalPath !== path || content.contentType !== 'Article'
++      || content.languageLinks.length || content.localeSourceSha256
++      || content.sourcePath !== path.slice(record.locale.length + 1) || content.localeSourcePath !== content.sourcePath) {
++    throw new Error(`Invalid native Pages identity: ${path}`);
++  }
++  const hydrationContent = {...content, sourcePath: path, localeSourcePath: path,
++    published: record.published || '', updated: record.updated || ''};
+   records.push({
++    pagesHydrationContent: hydrationContent,
++    ...(record.locale === 'ko' ? {pagesBreadcrumb: buildBreadcrumbJsonLd(hydrationContent, origin)} : {}),
+     ...(hubCards.has(record.canonicalPath) ? { hubCard: hubCards.get(record.canonicalPath) } : {}),
+     ...record, id: record.articleId, path: record.canonicalPath, legacyPaths: [],
+     answer: content.answer, faq: content.faq, bodySections: content.bodySections,
+@@ -251,7 +269,11 @@ def build_prerender_articles() -> list[dict[str, Any]]:
+             {
                  **({"hubCard": record["hubCard"]} if "hubCard" in record else {}),
                  **({"locale": record["locale"], "origin": "native", "htmlLang": record["htmlLang"],
-                     "inLanguage": record["inLanguage"], "ogLocale": record["ogLocale"]} if native else {}),
+-                    "inLanguage": record["inLanguage"], "ogLocale": record["ogLocale"]} if native else {}),
++                    "inLanguage": record["inLanguage"], "ogLocale": record["ogLocale"],
++                    "pages_source_kind": "native", "pages_hydration_content": record["pagesHydrationContent"]} if native else {}),
++                **({"pages_breadcrumb": record["pagesBreadcrumb"]} if "pagesBreadcrumb" in record else {}),
 +                **({"languageLinks": record["languageLinks"], "sourcePath": route}
 +                   if record.get("languageLinks") else {}),
                  "route": route,
                  "legacy_routes": [legacy for legacy in record["legacyPaths"] if legacy != route],
                  "target": target_for_route(route),
-@@ -281,6 +289,49 @@
+@@ -281,6 +303,65 @@ def build_prerender_articles() -> list[dict[str, Any]]:
      return articles
 
 
-+def build_prerender_locale_articles() -> list[dict[str, Any]]:
-+    """沿公開語系 registry 與同一讀者 builder 生成初始全文，不產生翻譯。"""
++def build_prerender_locale_articles(collections: list[dict[str, Any]]) -> list[dict[str, Any]]:
++    """沿讀者 batch 投影已刊翻譯及集合正文。"""
 +    script = """
 +import { listArticleRecords, getArticlePath } from './app/web/static/article-registry.js';
 +import { listArticleLocaleRecords, localizedArticlePath } from './app/web/static/article-locales.js';
 +import { createArticleContentBatch } from './app/web/static/article-meta.js';
++import { buildBreadcrumbJsonLd } from './app/web/static/article-seo.js';
 +const byId = new Map(listArticleRecords().map(article => [article.id, article]));
 +const build = createArticleContentBatch();
++const origin = 'https://www.mysticpantheon.com';
 +const seen = new Set();
 +const records = listArticleLocaleRecords().filter(record => record.origin !== 'native').map(record => {
 +  const article = byId.get(record.articleId);
@@ -73,49 +167,61 @@
 +  }
 +  const sourcePath = getArticlePath(article);
 +  const path = localizedArticlePath(sourcePath, record.locale);
-+  const content = build(path, 'https://www.mysticpantheon.com');
++  const content = build(path, origin);
 +  if (seen.has(path) || record.sourcePath !== sourcePath || content.redirectTo
-+      || content.locale !== record.locale || content.canonicalPath !== path
-+      || content.contentType !== 'Article' || !content.bodySections?.length) {
++      || content.locale !== record.locale || content.canonicalPath !== path || content.sourcePath !== sourcePath
++      || content.localeSourcePath !== sourcePath || content.localeSourceSha256 !== record.sourceSha256
++      || !/^[a-f0-9]{64}$/.test(record.sourceSha256) || content.contentType !== 'Article' || !content.bodySections?.length) {
 +    throw new Error(`Invalid published locale content: ${path}`);
 +  }
 +  seen.add(path);
-+  return {...content, id: `${article.id}:${record.locale}`, sourceArticleId: article.id,
-+    published: article.published || '', updated: article.updated || '',
++  const page = {...content, published: article.published || '', updated: article.updated || ''};
++  return {page, id: `${article.id}:${record.locale}`, sourceArticleId: article.id,
++    ...(record.locale === 'ko' ? {breadcrumb: buildBreadcrumbJsonLd(page, origin)} : {}),
 +    path, productHub: article.product, articleCategory: sourcePath.split('/')[2]};
 +});
-+console.log(JSON.stringify(records));
++const collections = COLLECTION_ROUTES.map(path => {
++  const {canonicalUrl, contentType, answer, bodySections, faq, cta} = build(path, origin);
++  if (canonicalUrl !== origin + path || contentType !== 'CollectionPage' || !bodySections?.length) {
++    throw new Error(`Invalid Pages collection: ${path}`);
++  }
++  return {answer, bodySections, faq, cta};
++});
++console.log(JSON.stringify({records, collections}));
 +"""
-+    records = json.loads(pipeline._run_registry_node_script(REPO_ROOT, script).stdout)
++    script = script.replace("COLLECTION_ROUTES", json.dumps([page["route"] for page in collections]))
++    generated = json.loads(pipeline._run_registry_node_script(REPO_ROOT, script).stdout)
++    for page, content in zip(collections, generated["collections"], strict=True):
++        page["pages_collection_content"] = content
 +    return [
 +        {
-+            **record,
++            **record["page"], "id": record["id"], "sourceArticleId": record["sourceArticleId"], "path": record["path"],
 +            "route": record["path"], "target": target_for_route(record["path"]),
-+            "page_title": record["pageTitle"], "canonical": record["canonicalUrl"],
-+            "product": record["articleCategory"], "product_label": record["productLabel"],
++            "page_title": record["page"]["pageTitle"], "canonical": record["page"]["canonicalUrl"],
++            "product": record["articleCategory"], "product_label": record["page"]["productLabel"],
 +            "product_hub": record["productHub"], "content_type": "Article",
++            "pages_source_kind": "translation", "pages_hydration_content": record["page"],
++            **({"pages_breadcrumb": record["breadcrumb"]} if "breadcrumb" in record else {}),
 +            "internal_links": [],
 +        }
-+        for record in records
++        for record in generated["records"]
 +    ]
 +
 +
  def build_prerender_hubs(articles: list[dict[str, str]]) -> list[dict[str, str]]:
      hubs = []
      for product, hub in PRODUCT_HUBS.items():
-@@ -338,9 +389,10 @@
-
-
+@@ -340,7 +421,8 @@ def build_prerender_topics() -> list[dict[str, str]]:
  PRERENDER_ARTICLES = build_prerender_articles()
-+PRERENDER_LOCALE_ARTICLES = build_prerender_locale_articles()
  PRERENDER_HUBS = build_prerender_hubs(PRERENDER_ARTICLES)
  PRERENDER_TOPICS = build_prerender_topics()
 -PRERENDER_PAGES = [*PRERENDER_HUBS, *PRERENDER_TOPICS, *PRERENDER_ARTICLES]
++PRERENDER_LOCALE_ARTICLES = build_prerender_locale_articles([*PRERENDER_HUBS, *PRERENDER_TOPICS])
 +PRERENDER_PAGES = [*PRERENDER_HUBS, *PRERENDER_TOPICS, *PRERENDER_ARTICLES, *PRERENDER_LOCALE_ARTICLES]
  PRERENDER_ROUTES = {page["route"]: page["target"] for page in PRERENDER_PAGES}
  LEGACY_REDIRECTS_START = "# BEGIN GENERATED LEGACY ARTICLE REDIRECTS"
  LEGACY_REDIRECTS_END = "# END GENERATED LEGACY ARTICLE REDIRECTS"
-@@ -408,6 +460,7 @@
+@@ -408,6 +490,7 @@ def update_redirects() -> None:
              (line.startswith("/articles/") and " /seo/articles/" in line)
              or (line.startswith("/topics/") and " /seo/topics/" in line)
              or line in {ARTICLE_PRERENDER_REWRITE, TOPIC_PRERENDER_REWRITE}
@@ -123,7 +229,7 @@
              or (line.split(maxsplit=1)[0] in native_routes if line.strip() else False)
          )
      ]
-@@ -424,6 +477,7 @@
+@@ -424,6 +507,7 @@ def update_redirects() -> None:
          # 會讓後段文章落入 noindex fallback；兩條 splat 規則可涵蓋全部預渲染頁。
          ARTICLE_PRERENDER_REWRITE,
          TOPIC_PRERENDER_REWRITE,
@@ -131,7 +237,7 @@
      ]
      next_lines = filtered[:insert_at] + generated + filtered[insert_at:]
      REDIRECTS_PATH.write_text("\n".join(next_lines) + "\n", encoding="utf-8")
-@@ -434,10 +488,11 @@
+@@ -434,10 +518,11 @@ def update_sitemap() -> None:
          "/articles",
          *(page["route"] for page in PRERENDER_HUBS),
          *(page["route"] for page in PRERENDER_ARTICLES),
@@ -144,3 +250,106 @@
      lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
      for route in unique_routes:
          lines.extend(["  <url>", f"    <loc>{SITE_ORIGIN}{route}</loc>"])
+@@ -460,22 +545,17 @@ def _replace_section(markup: str, data_attribute: str, replacement: str) -> str:
+     return updated
+
+
+-def render_article_specific_shell(article: dict[str, Any]) -> str:
+-    """把 answer、正文與文章專屬 FAQ 放進 initial HTML，不依賴 hydration。"""
+-    markup = render_article_shell_from_meta(article).body.decode("utf-8")
+-    policy = pipeline.load_article_publication_policy()
+-    identity = policy["identity"]
+-    author_name = html.escape(identity["author_name"], quote=False)
+-    author_url = html.escape(identity["author_url"], quote=True)
+-    author_id = identity["author_id"]
+-    markup = re.sub(
+-        r'<span data-article-author>.*?</span>',
+-        f'<span data-article-author><a href="{author_url}">{author_name}</a></span>',
+-        markup,
+-        count=1,
+-        flags=re.S,
+-    )
++def build_prerender_link_list(links: list[dict[str, str]]) -> str:
++    rows = []
++    for link in links:
++        label = html.escape(link["label"], quote=False)
++        href = html.escape(link["href"], quote=True)
++        kind = html.escape(link.get("kind", ""), quote=False)
++        rows.append(f'<li><a href="{href}">{label}</a><span>{kind}</span></li>')
++    return f'<ul class="article-link-list">{"".join(rows)}</ul>'
++
+
++def render_prerender_content(markup: str, article: dict[str, Any]) -> str:
+     answer_markup = (
+         '<section class="article-answer-summary ui-panel" aria-label="重點答案" data-answer-summary>'
+         "<h2>重點答案</h2>"
+@@ -490,6 +570,8 @@ def render_article_specific_shell(article: dict[str, Any]) -> str:
+             f"<p>{html.escape(str(paragraph), quote=False)}</p>"
+             for paragraph in section["paragraphs"]
+         )
++        if section.get("links"):
++            body_rows.append(build_prerender_link_list(section["links"]))
+     body_markup = (
+         '<section class="article-body" aria-label="文章內容" data-article-body>'
+         f"{''.join(body_rows)}"
+@@ -508,8 +590,50 @@ def render_article_specific_shell(article: dict[str, Any]) -> str:
+         "<h2>常見問題</h2>"
+         f"{''.join(faq_rows)}"
+         "</section>"
++    ) if faq_rows else '<section class="article-faq ui-panel" data-article-faq hidden></section>'
++    return _replace_section(markup, "data-article-faq", faq_markup)
++
++
++def render_collection_shell(page: dict[str, Any]) -> str:
++    markup = render_article_shell_from_meta(page).body.decode("utf-8")
++    content = page["pages_collection_content"]
++    markup = render_prerender_content(markup, content)
++    if cta := content.get("cta"):
++        markup = _replace_section(
++            markup, "data-article-cta",
++            '<section class="article-cta ui-panel" aria-label="補充導覽" data-article-cta>'
++            f'<h2>{html.escape(cta["title"])}</h2><p>{html.escape(cta["body"])}</p>'
++            f'{build_prerender_link_list(cta["links"])}</section>',
++        )
++    faq = {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [
++        {"@type": "Question", "name": item["question"],
++         "acceptedAnswer": {"@type": "Answer", "text": item["answer"]}}
++        for item in content["faq"]
++    ]}
++    return re.sub(
++        r'(<script type="application/ld\+json" id="faq-jsonld">).*?(</script>)',
++        lambda match: f'{match[1]}{_json_script(faq) if faq["mainEntity"] else ""}{match[2]}',
++        markup, count=1, flags=re.S,
+     )
+-    markup = _replace_section(markup, "data-article-faq", faq_markup)
++
++
++def render_article_specific_shell(article: dict[str, Any]) -> str:
++    """把 answer、正文與文章專屬 FAQ 放進 initial HTML，不依賴 hydration。"""
++    markup = render_article_shell_from_meta(article).body.decode("utf-8")
++    policy = pipeline.load_article_publication_policy()
++    identity = policy["identity"]
++    author_name = html.escape(identity["author_name"], quote=False)
++    author_url = html.escape(identity["author_url"], quote=True)
++    author_id = identity["author_id"]
++    markup = re.sub(
++        r'<span data-article-author>.*?</span>',
++        f'<span data-article-author><a href="{author_url}">{author_name}</a></span>',
++        markup,
++        count=1,
++        flags=re.S,
++    )
++
++    markup = render_prerender_content(markup, article)
+
+     main_jsonld: dict[str, Any] = {
+         "@context": "https://schema.org",
+@@ -878,7 +1002,7 @@ def prerender(
+                     codes = ",".join(sorted({str(finding["code"]) for finding in findings}))
+                     raise ValueError(f"policy v2 prerender acceptance blocked {page['id']}: {codes}")
+         else:
+-            markup = render_article_shell_from_meta(page).body.decode("utf-8")
++            markup = render_collection_shell(page)
+         output_path.write_text(markup, encoding="utf-8")
+         written.append(output_path)
+     missing_ids = sorted(required_ids - seen_required_ids)
