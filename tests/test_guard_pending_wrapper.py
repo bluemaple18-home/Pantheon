@@ -29,7 +29,7 @@ def test_pending_guard_wrapper_acknowledges_then_exits_without_payload(tmp_path)
     with runtime.runtime_shutdown_lease(state, timeout_seconds=1):
         runtime.create_shutdown_readiness_permit(state, manifest, barrier=barrier, ready_root=ready,
             labels=[label], timeout_seconds=10, owner_pid=os.getpid())
-        child = subprocess.Popen(argv, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+        child = subprocess.Popen(argv, cwd=Path(runtime.__file__).resolve().parents[1], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
         try:
             try: child.communicate(timeout=3)
             except subprocess.TimeoutExpired:

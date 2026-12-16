@@ -102,6 +102,9 @@ class _IncidentProof:
         return guard._file_sha256(Path(runtime.__file__)) if self.terminal_window or self.completed_rollback else READER
 
 
+# 原1828已審定且仍現役的 reader；新operator須能先核對它，再走原交易換版。
+RESTART_RESERVE_PREVIOUS_READER = "6bb5930df84e87acf71315a829018b4caf97f09d284c19ad87b89415ef52a5ca"
+
 # 只承接這筆已完成回退的原事故，原動作／程序原件與失敗量測不改寫。
 RESTART_RESERVE_PROOF = _IncidentProof(
     "capacity-027ad7125d0cc3455ca1",
@@ -711,7 +714,10 @@ def _inspect(manifest, *, allow_closed=False, require_capacity=True):
                 and manifest["generation"] == incident["generation"], "舊世代身分不符")
     else:
         reader = roots["actor_root"] / "scripts/pantheon_content_runtime_manifest.py"
-        require(guard._file_sha256(reader) == case.reader, "目標工作入口未裝入審定修補")
+        readers = {case.reader}
+        if case.completed_rollback:
+            readers.add(RESTART_RESERVE_PREVIOUS_READER)
+        require(guard._file_sha256(reader) in readers, "目標工作入口未裝入審定修補")
         target_guard = reader.with_name("pantheon_content_capacity_guard.py")
         require(guard._file_sha256(target_guard) == GUARD_CODE, "目標 Guard 與停線版本不符")
     closed = snapshot["status"] == "PASS" and incident["status"] == "RECOVERED"
@@ -910,7 +916,7 @@ def verify_old(request, manifest, commands):
         query = (promotion._PublisherGuardCommands(request)
                  if isinstance(commands, promotion._PublisherGuardCommands) and commands.runner is None else commands)
         _manifest_roots(manifest, incident)
-        installed = runtime.load_manifest(request.old_manifest_path, manifest["manifest_digest"])
+        installed = promotion._pg_load_manifest(request.old_manifest_path, query, manifest["manifest_digest"])
         require(installed == manifest, "現役 manifest 與原生驗證不符")
         paths = [request.launch_agents_dir / f"{label}.plist" for label in runtime.SERVICE_LABELS]
         runtime.aggregate_plist_preflight(manifest, paths, expected_activation_mode="normal")
