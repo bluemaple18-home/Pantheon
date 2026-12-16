@@ -10,6 +10,7 @@
 - 驗證：兩項原碼反例轉綠，受影響驗證通過；補原現役 reader 與受控 manifest 查詢反例；實際現役 owner 唯讀核對通過，原 Guard 與舊交易位元保持。既有四語題庫、舊文對表及已接受驗證沿用；部署及公開新文結果依原控制器與公開正文驗收收據。
 - 換版恢復：原027在install後沿本交易sealed target重驗Guard，舊世代仍沿原封存權威與backup bytes核對；缺目標證明或新舊manifest漂移均拒絕。
 - 保留：遠端兩項 SEO 更新與全部既有文章；不清除事故或重設嘗試次數，不另建控制流程。
+- 證據：`.work/guard-busy-retry-20261215/formal-release-20261216/finalizer-mainline-acceptance.json`、`forward-owner-final.xml` 及原雙審回件；正式交易與四語公開驗收另以本輪原件判定。
 
 ## [0.3.1828] - 2026-12-16
 
