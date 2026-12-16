@@ -1151,6 +1151,9 @@ def enqueue_article_translations(
     """為已發布新文或成功改寫舊文建立英、日、韓三個互不阻塞的翻譯 run。"""
     if not source_run_id.strip() or not article_id.strip():
         raise ValueError("source run id and article id must be non-empty")
+    from scripts import agy_content_publisher as publisher
+    if publisher.resolve_locale_policy(repo_root) is not None:
+        raise ValueError("independent publication does not enqueue new translations")
     selected_locales = locales if locales is not None else ["en", "ja", "ko"]
     if (
         not selected_locales
@@ -5071,6 +5074,28 @@ def apply_approved_translations(
             }
         )
     return _write_locale_records(repo_root, run_id, records)
+
+
+def bind_locale_topic_ref(
+    record: dict[str, Any], row_id: str, *, expected_record_sha256: str,
+) -> dict[str, Any]:
+    """只補既有文章的題目關聯；原內容摘要不符、跨語系或改綁一律拒絕。"""
+    if (not isinstance(record, dict) or record.get("locale") not in SUPPORTED_LOCALES
+            or type(record.get("articleId")) is not str or not record["articleId"]
+            or type(record.get("runId")) is not str or not record["runId"]
+            or type(row_id) is not str or not row_id.strip() or row_id != row_id.strip()
+            or type(expected_record_sha256) is not str
+            or re.fullmatch(r"[0-9a-f]{64}", expected_record_sha256) is None):
+        raise ValueError("legacy topic binding identity is invalid")
+    result = json.loads(json.dumps(record, ensure_ascii=False))
+    reference = {"locale": record["locale"], "rowId": row_id}
+    previous = result.pop("topicRef", None)
+    if previous is not None and previous != reference:
+        raise ValueError("legacy article already belongs to another topic")
+    if hashlib.sha256(compact_json_bytes(result)).hexdigest() != expected_record_sha256:
+        raise ValueError("legacy record differs from verified snapshot")
+    result["topicRef"] = reference
+    return result
 
 
 def _locale_module_text(run_id: str, records: list[dict[str, Any]]) -> str:

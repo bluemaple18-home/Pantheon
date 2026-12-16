@@ -1,0 +1,5750 @@
+{
+  "source_head": "8cbdfd9fed9e911735f22e8f937ff2bc1b6c472c",
+  "scope": "只含識別／題目關聯，不含正式業務正文、憑證或客戶資料",
+  "assignments": [
+    {
+      "article_id": "V2-MBTI-ISFJ-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-4c30845dd81a6f69b994",
+      "row_id": "V2-MBTI-ISFJ-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-ESFP-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-19ef96cb36d803af4c5c",
+      "row_id": "V2-MBTI-ESFP-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-ISFP-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-1077656b1308bbc4fd66",
+      "row_id": "V2-MBTI-ISFP-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-HIEROPHANT-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-ff7ef583f7ec18b4285f",
+      "row_id": "V2-TAROT-HIEROPHANT-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-WANDS-ACE-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-211334d6bc81bb6e2d8c",
+      "row_id": "V2-TAROT-WANDS-ACE-WORK"
+    },
+    {
+      "article_id": "TAROT-M19",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-07498b76b0e131817586",
+      "row_id": "TAROT-M19"
+    },
+    {
+      "article_id": "V2-TAROT-WANDS-ACE-MONEY",
+      "locale": "en",
+      "run_id": "auto-i18n-en-913c5a8add10757ddf55",
+      "row_id": "V2-TAROT-WANDS-ACE-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-WANDS-ACE-RELATIONSHIPS",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-53a44e2be10ed3e62d3a",
+      "row_id": "V2-TAROT-WANDS-ACE-RELATIONSHIPS"
+    },
+    {
+      "article_id": "V2-TAROT-EMPEROR-STRESS",
+      "locale": "en",
+      "run_id": "auto-i18n-en-e0c230d7788673214969",
+      "row_id": "V2-TAROT-EMPEROR-STRESS"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-ACE-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-288018d46e93eb3dd6ee",
+      "row_id": "V2-TAROT-CUPS-ACE-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-HIEROPHANT-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-7bee7b80f36026debfc6",
+      "row_id": "V2-TAROT-HIEROPHANT-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-WANDS-ACE-MONEY",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-6f2eeaf2480ee914828b",
+      "row_id": "V2-TAROT-WANDS-ACE-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-WANDS-ACE-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-f5b40ddcb4390fd026c6",
+      "row_id": "V2-TAROT-WANDS-ACE-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-HIEROPHANT-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-c0ae1759d9c4c2fa48d5",
+      "row_id": "V2-TAROT-HIEROPHANT-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-WANDS-ACE-MONEY",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-5bc3bbeee039e5859cb1",
+      "row_id": "V2-TAROT-WANDS-ACE-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-ACE-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-6096aa0317f61d38ae88",
+      "row_id": "V2-TAROT-CUPS-ACE-LOVE"
+    },
+    {
+      "article_id": "TAROT-M19",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-29fb7304e3395b9633b4",
+      "row_id": "TAROT-M19"
+    },
+    {
+      "article_id": "V2-TAROT-WANDS-SIX-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-58c7e01c5a4198d7026f",
+      "row_id": "V2-TAROT-WANDS-SIX-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-WANDS-SIX-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-3d1e746ea861cca46561",
+      "row_id": "V2-TAROT-WANDS-SIX-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-WANDS-SIX-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-009c736b9474d6777913",
+      "row_id": "V2-TAROT-WANDS-SIX-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-WANDS-KING-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-5fc4fe1f1c8386c47aa2",
+      "row_id": "V2-TAROT-WANDS-KING-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-TEN-RELATIONSHIPS",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-e474ef649894d988d9ae",
+      "row_id": "V2-TAROT-CUPS-TEN-RELATIONSHIPS"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-NINE-MONEY",
+      "locale": "en",
+      "run_id": "auto-i18n-en-2c1bce4bb65411189df2",
+      "row_id": "V2-TAROT-CUPS-NINE-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-NINE-MONEY",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-a0730452b7eef6f2eaeb",
+      "row_id": "V2-TAROT-CUPS-NINE-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-SEVEN-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-7335cbf5f5c4b4caeaa6",
+      "row_id": "V2-TAROT-CUPS-SEVEN-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-WANDS-QUEEN-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-a26451a1a37fdcf28331",
+      "row_id": "V2-TAROT-WANDS-QUEEN-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-WANDS-QUEEN-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-a236357f29d5369fa9bc",
+      "row_id": "V2-TAROT-WANDS-QUEEN-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-WANDS-QUEEN-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-e5d015fd5729b2bca406",
+      "row_id": "V2-TAROT-WANDS-QUEEN-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-WANDS-TEN-MONEY",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-75a7dc1e9152ec0c9797",
+      "row_id": "V2-TAROT-WANDS-TEN-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-THREE-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-f06a6b8b27df8e6eb269",
+      "row_id": "V2-TAROT-SWORDS-THREE-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-WANDS-SIX-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-437a5dd17f85789e8d41",
+      "row_id": "V2-TAROT-WANDS-SIX-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-TWO-MONEY",
+      "locale": "en",
+      "run_id": "auto-i18n-en-e8fcef2801d1e7d0e32b",
+      "row_id": "V2-TAROT-SWORDS-TWO-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-WANDS-SIX-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-3fabebdd699c858511c8",
+      "row_id": "V2-TAROT-WANDS-SIX-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-EIGHT-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-17daf788077225843f98",
+      "row_id": "V2-TAROT-CUPS-EIGHT-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-WANDS-KNIGHT-RELATIONSHIPS",
+      "locale": "en",
+      "run_id": "auto-i18n-en-cf8c699cc685161084eb",
+      "row_id": "V2-TAROT-WANDS-KNIGHT-RELATIONSHIPS"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-EIGHT-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-2ba046c1c252201610ee",
+      "row_id": "V2-TAROT-CUPS-EIGHT-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-SIX-RELATIONSHIPS",
+      "locale": "en",
+      "run_id": "auto-i18n-en-07cddfb1865528fb2262",
+      "row_id": "V2-TAROT-SWORDS-SIX-RELATIONSHIPS"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-ACE-STRESS",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-9afee0f31425a8f37083",
+      "row_id": "V2-TAROT-SWORDS-ACE-STRESS"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-ACE-STRESS",
+      "locale": "en",
+      "run_id": "auto-i18n-en-2b5524d01a0b382c2731",
+      "row_id": "V2-TAROT-SWORDS-ACE-STRESS"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-TEN-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-ca8af0993b2016a9b4f4",
+      "row_id": "V2-TAROT-CUPS-TEN-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-WANDS-THREE-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-9c85231c3e0e1292dd2a",
+      "row_id": "V2-TAROT-WANDS-THREE-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-WANDS-THREE-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-f2ca4d7fbb851173dc74",
+      "row_id": "V2-TAROT-WANDS-THREE-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-SIX-RELATIONSHIPS",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-cb9211f6bf8a43fa3a24",
+      "row_id": "V2-TAROT-SWORDS-SIX-RELATIONSHIPS"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-TWO-MONEY",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-c12cecf62a3de9eb414c",
+      "row_id": "V2-TAROT-SWORDS-TWO-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-SIX-RELATIONSHIPS",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-f7a55e34962996cf745f",
+      "row_id": "V2-TAROT-SWORDS-SIX-RELATIONSHIPS"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-KNIGHT-MONEY",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-1c22ed779d6d30e9ef26",
+      "row_id": "V2-TAROT-CUPS-KNIGHT-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-FIVE-STRESS",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-05c1314070dbcf223897",
+      "row_id": "V2-TAROT-CUPS-FIVE-STRESS"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-THREE-RELATIONSHIPS",
+      "locale": "en",
+      "run_id": "auto-i18n-en-d7919a8024ac632435f4",
+      "row_id": "V2-TAROT-SWORDS-THREE-RELATIONSHIPS"
+    },
+    {
+      "article_id": "V2-TAROT-WANDS-QUEEN-MONEY",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-39479df82f333cc2a499",
+      "row_id": "V2-TAROT-WANDS-QUEEN-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-KNIGHT-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-fe1c78f027f7db1d1969",
+      "row_id": "V2-TAROT-CUPS-KNIGHT-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-PAGE-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-06c2d2681c41dc888b0c",
+      "row_id": "V2-TAROT-SWORDS-PAGE-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-ACE-MONEY",
+      "locale": "en",
+      "run_id": "auto-i18n-en-4bfd5087a2cdd9c083db",
+      "row_id": "V2-TAROT-SWORDS-ACE-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-ACE-MONEY",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-e7d4af2a7ea23951590b",
+      "row_id": "V2-TAROT-SWORDS-ACE-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-ACE-MONEY",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-5c3a464154a87b2da64d",
+      "row_id": "V2-TAROT-SWORDS-ACE-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-QUEEN-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-bdf1d2e90def6d486222",
+      "row_id": "V2-TAROT-SWORDS-QUEEN-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-PAGE-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-39f9f4a5bc300cda9142",
+      "row_id": "V2-TAROT-SWORDS-PAGE-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-WANDS-FIVE-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-75e8f3d98b0c06048981",
+      "row_id": "V2-TAROT-WANDS-FIVE-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-EIGHT-RELATIONSHIPS",
+      "locale": "en",
+      "run_id": "auto-i18n-en-22af111a1c43d0c47e21",
+      "row_id": "V2-TAROT-CUPS-EIGHT-RELATIONSHIPS"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-TWO-MONEY",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-ad0d21410fcfe2cd70d7",
+      "row_id": "V2-TAROT-SWORDS-TWO-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-FIVE-STRESS",
+      "locale": "en",
+      "run_id": "auto-i18n-en-98d743d5ec76d6d950cc",
+      "row_id": "V2-TAROT-CUPS-FIVE-STRESS"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-EIGHT-RELATIONSHIPS",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-222ec83a5366ac66869c",
+      "row_id": "V2-TAROT-CUPS-EIGHT-RELATIONSHIPS"
+    },
+    {
+      "article_id": "V2-TAROT-WANDS-QUEEN-MONEY",
+      "locale": "en",
+      "run_id": "auto-i18n-en-4a785834897fc78de390",
+      "row_id": "V2-TAROT-WANDS-QUEEN-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-KNIGHT-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-f6f2c31ba61e2b3b6a1a",
+      "row_id": "V2-TAROT-CUPS-KNIGHT-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-WANDS-KNIGHT-RELATIONSHIPS",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-f86aac14f57cafe6650b",
+      "row_id": "V2-TAROT-WANDS-KNIGHT-RELATIONSHIPS"
+    },
+    {
+      "article_id": "V2-TAROT-WANDS-FIVE-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-ebb738e15ed4cd787d0d",
+      "row_id": "V2-TAROT-WANDS-FIVE-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-KNIGHT-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-c1df32f61a3b13d77891",
+      "row_id": "V2-TAROT-CUPS-KNIGHT-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-PAGE-STRESS",
+      "locale": "en",
+      "run_id": "auto-i18n-en-5129e65bae52fc8a2a5c",
+      "row_id": "V2-TAROT-SWORDS-PAGE-STRESS"
+    },
+    {
+      "article_id": "V2-TAROT-WANDS-KING-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-3ceae983ed67a620ae79",
+      "row_id": "V2-TAROT-WANDS-KING-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-THREE-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-7912fa58723d27ae473f",
+      "row_id": "V2-TAROT-SWORDS-THREE-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-WANDS-TEN-MONEY",
+      "locale": "en",
+      "run_id": "auto-i18n-en-a158909a9644923918d2",
+      "row_id": "V2-TAROT-WANDS-TEN-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-WANDS-KNIGHT-RELATIONSHIPS",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-78348847a8013a8460ad",
+      "row_id": "V2-TAROT-WANDS-KNIGHT-RELATIONSHIPS"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-KING-MONEY",
+      "locale": "en",
+      "run_id": "auto-i18n-en-02e72127eed62f4821db",
+      "row_id": "V2-TAROT-CUPS-KING-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-TEN-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-e2be81bbf94caa4ca4a0",
+      "row_id": "V2-TAROT-CUPS-TEN-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-KNIGHT-MONEY",
+      "locale": "en",
+      "run_id": "auto-i18n-en-f57a0a41f2e657675c2c",
+      "row_id": "V2-TAROT-CUPS-KNIGHT-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-KING-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-2e48e783c09bf6894539",
+      "row_id": "V2-TAROT-CUPS-KING-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-KING-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-5fe334fd92664bbe0fc1",
+      "row_id": "V2-TAROT-CUPS-KING-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTP-ISFP-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-cfd7211d31136567123c-replacement-01",
+      "row_id": "V2-MBTI-PAIR-INTP-ISFP-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTJ-ISFJ-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-640c4d719e54c3f03bba",
+      "row_id": "V2-MBTI-PAIR-ENTJ-ISFJ-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTJ-ISFP-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-99f98aea084e6d3b268f",
+      "row_id": "V2-MBTI-PAIR-ENTJ-ISFP-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTJ-ISFP-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-33b487dc354471e4ee19",
+      "row_id": "V2-MBTI-PAIR-ENTJ-ISFP-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTJ-ESTP-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-c90cd826e9a695c9986c",
+      "row_id": "V2-MBTI-PAIR-ENTJ-ESTP-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTJ-ESTP-CONFLICT",
+      "locale": "en",
+      "run_id": "auto-i18n-en-cebd9b7f34dfdd7888f8",
+      "row_id": "V2-MBTI-PAIR-ENTJ-ESTP-CONFLICT"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTJ-ESFP-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-4ae4e1d61b8045964f4a",
+      "row_id": "V2-MBTI-PAIR-ENTJ-ESFP-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTP-INFP-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-be361808c0e8a9232007",
+      "row_id": "V2-MBTI-PAIR-ENTP-INFP-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTP-ENFJ-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-afa566dba3e4d81a0396",
+      "row_id": "V2-MBTI-PAIR-ENTP-ENFJ-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTP-ISTJ-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-a89185caec49fb32d11d",
+      "row_id": "V2-MBTI-PAIR-ENTP-ISTJ-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTP-ISTJ-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-4cf7dd4f58f02849cbc3",
+      "row_id": "V2-MBTI-PAIR-ENTP-ISTJ-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTP-ISTJ-LONG-TERM",
+      "locale": "en",
+      "run_id": "auto-i18n-en-8c7eb32163e1c4b9e18e",
+      "row_id": "V2-MBTI-PAIR-ENTP-ISTJ-LONG-TERM"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTP-ISFJ-LONG-TERM",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-7d634ccb6324cca94bb8",
+      "row_id": "V2-MBTI-PAIR-ENTP-ISFJ-LONG-TERM"
+    },
+    {
+      "article_id": "TAROT-WANDS-03",
+      "locale": "en",
+      "run_id": "auto-i18n-en-2db4e4e014752d8d7aac",
+      "row_id": "TAROT-WANDS-03"
+    },
+    {
+      "article_id": "TAROT-WANDS-03",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-8eef4d3c2e140492ebef",
+      "row_id": "TAROT-WANDS-03"
+    },
+    {
+      "article_id": "TAROT-WANDS-05",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-ae6227c01176681a1289",
+      "row_id": "TAROT-WANDS-05"
+    },
+    {
+      "article_id": "TAROT-SWORDS-09",
+      "locale": "en",
+      "run_id": "auto-i18n-en-2142ba84bf444a61db24",
+      "row_id": "TAROT-SWORDS-09"
+    },
+    {
+      "article_id": "TAROT-CUPS-02",
+      "locale": "en",
+      "run_id": "auto-i18n-en-dc9b9a62088dd1752c3d",
+      "row_id": "TAROT-CUPS-02"
+    },
+    {
+      "article_id": "TAROT-WANDS-07",
+      "locale": "en",
+      "run_id": "auto-i18n-en-2f524e32c968d31588e6",
+      "row_id": "TAROT-WANDS-07"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTP-ESFJ-LONG-TERM",
+      "locale": "en",
+      "run_id": "auto-i18n-en-48e48d28c95d87784548",
+      "row_id": "V2-MBTI-PAIR-ENTP-ESFJ-LONG-TERM"
+    },
+    {
+      "article_id": "TAROT-WANDS-QUEEN",
+      "locale": "en",
+      "run_id": "auto-i18n-en-c3a61ca32c83a89a1068",
+      "row_id": "TAROT-WANDS-QUEEN"
+    },
+    {
+      "article_id": "TAROT-WANDS-KING",
+      "locale": "en",
+      "run_id": "auto-i18n-en-ae07299a5af873886ba0",
+      "row_id": "TAROT-WANDS-KING"
+    },
+    {
+      "article_id": "TAROT-CUPS-03",
+      "locale": "en",
+      "run_id": "auto-i18n-en-d36baefd69bf4ad92e19",
+      "row_id": "TAROT-CUPS-03"
+    },
+    {
+      "article_id": "TAROT-WANDS-KING",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-62a7046129d31f61014e",
+      "row_id": "TAROT-WANDS-KING"
+    },
+    {
+      "article_id": "TAROT-CUPS-09",
+      "locale": "en",
+      "run_id": "auto-i18n-en-600db27486d2c553a9cd",
+      "row_id": "TAROT-CUPS-09"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INFJ-INFJ-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-0b9f44bc8ff877bebc1a",
+      "row_id": "V2-MBTI-PAIR-INFJ-INFJ-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INFJ-INFP-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-c0d508dd7a45e1284c83",
+      "row_id": "V2-MBTI-PAIR-INFJ-INFP-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-LOVERS-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-fcaa5bb4adcfef7aa55c",
+      "row_id": "V2-TAROT-LOVERS-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-DEATH-MONEY",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-1414b75a404721e95e74",
+      "row_id": "V2-TAROT-DEATH-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-TEMPERANCE-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-da1451e456b99445caea",
+      "row_id": "V2-TAROT-TEMPERANCE-LOVE"
+    },
+    {
+      "article_id": "ASC-ARIES",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-8f2829f88726f8f2c61b",
+      "row_id": "ASC-ARIES"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-TWO-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-3599c976a3121b48b839",
+      "row_id": "V2-TAROT-CUPS-TWO-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-THREE-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-d7999f32600cce3555ac",
+      "row_id": "V2-TAROT-CUPS-THREE-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-THREE-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-3109b7e43fcb1284decc",
+      "row_id": "V2-TAROT-CUPS-THREE-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-SIX-MONEY",
+      "locale": "en",
+      "run_id": "auto-i18n-en-b08e38270269d08b50ad",
+      "row_id": "V2-TAROT-CUPS-SIX-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-WANDS-QUEEN-STRESS",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-8e9da309f8a3ded2f908",
+      "row_id": "V2-TAROT-WANDS-QUEEN-STRESS"
+    },
+    {
+      "article_id": "ASC-ARIES",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-b97f31caaa3416b329b9",
+      "row_id": "ASC-ARIES"
+    },
+    {
+      "article_id": "ASC-GEMINI",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-0b45a733323a12d0fb78",
+      "row_id": "ASC-GEMINI"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-THREE-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-d5f807ae215986c2b9e7",
+      "row_id": "V2-TAROT-CUPS-THREE-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-FOUR-RELATIONSHIPS",
+      "locale": "en",
+      "run_id": "auto-i18n-en-9323ce89bf06c6a27170",
+      "row_id": "V2-TAROT-CUPS-FOUR-RELATIONSHIPS"
+    },
+    {
+      "article_id": "V2-TAROT-WANDS-QUEEN-STRESS",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-74120cb807756343eac4",
+      "row_id": "V2-TAROT-WANDS-QUEEN-STRESS"
+    },
+    {
+      "article_id": "V2-TAROT-WANDS-QUEEN-STRESS",
+      "locale": "en",
+      "run_id": "auto-i18n-en-9883d982c58239b34cf5",
+      "row_id": "V2-TAROT-WANDS-QUEEN-STRESS"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-SIX-MONEY",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-05fc61d4fcae74e7a251",
+      "row_id": "V2-TAROT-CUPS-SIX-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-SIX-MONEY",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-bf159683937115e7cb59",
+      "row_id": "V2-TAROT-CUPS-SIX-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-TWO-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-6637e0925cc9d82e436b",
+      "row_id": "V2-TAROT-CUPS-TWO-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-PAGE-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-2f6f22d6e9010dad3da2",
+      "row_id": "V2-TAROT-CUPS-PAGE-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-FOUR-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-8e5ff38f2cfad641cbb4",
+      "row_id": "V2-TAROT-CUPS-FOUR-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-EIGHT-MONEY",
+      "locale": "en",
+      "run_id": "auto-i18n-en-44421921725fbcfd6908",
+      "row_id": "V2-TAROT-CUPS-EIGHT-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-FOUR-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-549f1af06ad75aa23cb6",
+      "row_id": "V2-TAROT-CUPS-FOUR-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-SEVEN-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-bf9df4a98f96ba8b5c71",
+      "row_id": "V2-TAROT-CUPS-SEVEN-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-FOUR-RELATIONSHIPS",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-8a0db2cc6a060949a8a6-replacement-01",
+      "row_id": "V2-TAROT-CUPS-FOUR-RELATIONSHIPS"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-ACE-MONEY",
+      "locale": "en",
+      "run_id": "auto-i18n-en-238d2e2b009b2a2f8c52",
+      "row_id": "V2-TAROT-CUPS-ACE-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-TWO-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-c7fb77a06a5f16571706",
+      "row_id": "V2-TAROT-CUPS-TWO-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-ACE-MONEY",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-dc70482a47b2dd45db85",
+      "row_id": "V2-TAROT-CUPS-ACE-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-EIGHT-MONEY",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-9444df5136abc96edce7",
+      "row_id": "V2-TAROT-CUPS-EIGHT-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-FOUR-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-01e54f610079d9ad486c",
+      "row_id": "V2-TAROT-CUPS-FOUR-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-SEVEN-STRESS",
+      "locale": "en",
+      "run_id": "auto-i18n-en-f6a66a84761503b5cbb1",
+      "row_id": "V2-TAROT-CUPS-SEVEN-STRESS"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-PAGE-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-ad8509e5c0ba24dc026d",
+      "row_id": "V2-TAROT-CUPS-PAGE-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-SEVEN-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-7218a963e874efbd4070",
+      "row_id": "V2-TAROT-CUPS-SEVEN-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-SEVEN-STRESS",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-83e262c08df7fca0350d",
+      "row_id": "V2-TAROT-CUPS-SEVEN-STRESS"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-FOUR-RELATIONSHIPS",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-cd6e29a4ef15361f8abf",
+      "row_id": "V2-TAROT-CUPS-FOUR-RELATIONSHIPS"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-SEVEN-STRESS",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-14ed7f2cd32c7766be63",
+      "row_id": "V2-TAROT-CUPS-SEVEN-STRESS"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-THREE-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-246aee264caf7d387073",
+      "row_id": "V2-TAROT-CUPS-THREE-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-PAGE-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-6d50d1c3834389053a7b",
+      "row_id": "V2-TAROT-CUPS-PAGE-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-THREE-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-f7a15b73fcc494061b46",
+      "row_id": "V2-TAROT-CUPS-THREE-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-TWO-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-6e360b806782db910338",
+      "row_id": "V2-TAROT-CUPS-TWO-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-PAGE-RELATIONSHIPS",
+      "locale": "en",
+      "run_id": "auto-i18n-en-9efe800e681b7b920820",
+      "row_id": "V2-TAROT-CUPS-PAGE-RELATIONSHIPS"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-PAGE-RELATIONSHIPS",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-5fb634cd09478f5b03a9",
+      "row_id": "V2-TAROT-CUPS-PAGE-RELATIONSHIPS"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-PAGE-MONEY",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-fb392318ae57c1c97ec7",
+      "row_id": "V2-TAROT-CUPS-PAGE-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-TWO-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-40b5fbb721077a630780",
+      "row_id": "V2-TAROT-SWORDS-TWO-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-FIVE-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-38829bebf2d1692411f4",
+      "row_id": "V2-TAROT-SWORDS-FIVE-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-ACE-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-cda7fd805280529902b4",
+      "row_id": "V2-TAROT-SWORDS-ACE-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-EIGHT-STRESS",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-d4c665f1dde76d510975",
+      "row_id": "V2-TAROT-SWORDS-EIGHT-STRESS"
+    },
+    {
+      "article_id": "V2-TAROT-PENTACLES-FOUR-STRESS",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-1d6c2c80c651f91516cb",
+      "row_id": "V2-TAROT-PENTACLES-FOUR-STRESS"
+    },
+    {
+      "article_id": "V2-TAROT-PENTACLES-SIX-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-41ca888bc90fd0a8370c",
+      "row_id": "V2-TAROT-PENTACLES-SIX-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-PENTACLES-SIX-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-3b801be37c74165a42d7",
+      "row_id": "V2-TAROT-PENTACLES-SIX-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-PENTACLES-SEVEN-RELATIONSHIPS",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-7fb8e8b3ae2a3bc39260",
+      "row_id": "V2-TAROT-PENTACLES-SEVEN-RELATIONSHIPS"
+    },
+    {
+      "article_id": "V2-TAROT-PENTACLES-QUEEN-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-e75169138ddb5544240d",
+      "row_id": "V2-TAROT-PENTACLES-QUEEN-LOVE"
+    },
+    {
+      "article_id": "VENUS-GEMINI",
+      "locale": "en",
+      "run_id": "auto-i18n-en-0e6ae34652ba0fbf9e7d",
+      "row_id": "VENUS-GEMINI"
+    },
+    {
+      "article_id": "V2-TAROT-PENTACLES-KING-STRESS",
+      "locale": "en",
+      "run_id": "auto-i18n-en-be026aa8436bc031e077",
+      "row_id": "V2-TAROT-PENTACLES-KING-STRESS"
+    },
+    {
+      "article_id": "VENUS-GEMINI",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-81a600d477a08df7b332",
+      "row_id": "VENUS-GEMINI"
+    },
+    {
+      "article_id": "V2-ZIWEI-TAIYIN-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-c9cf5cbdb16f97cd5aa5",
+      "row_id": "V2-ZIWEI-TAIYIN-WORK"
+    },
+    {
+      "article_id": "V2-ZIWEI-TAIYIN-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-2922d8b11d9c7718422f",
+      "row_id": "V2-ZIWEI-TAIYIN-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-ACE-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-a22dc3c814aa835b5346",
+      "row_id": "V2-TAROT-SWORDS-ACE-LOVE"
+    },
+    {
+      "article_id": "VENUS-ARIES",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-01b2a15824cf92fd264f",
+      "row_id": "VENUS-ARIES"
+    },
+    {
+      "article_id": "V2-TAROT-PENTACLES-PAGE-STRESS",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-9c6da8e0a41d6bde0cee",
+      "row_id": "V2-TAROT-PENTACLES-PAGE-STRESS"
+    },
+    {
+      "article_id": "V2-BAZI-JIECAI-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-647344a687a889800bcd",
+      "row_id": "V2-BAZI-JIECAI-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-FIVE-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-2ea2568f37447fe44c4f",
+      "row_id": "V2-TAROT-SWORDS-FIVE-LOVE"
+    },
+    {
+      "article_id": "V2-ZIWEI-TIANLIANG-MONEY",
+      "locale": "en",
+      "run_id": "auto-i18n-en-57d58df75d8154498251",
+      "row_id": "V2-ZIWEI-TIANLIANG-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-PENTACLES-KING-MONEY",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-90ddeaf8926b350b1565",
+      "row_id": "V2-TAROT-PENTACLES-KING-MONEY"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTJ-INTJ-CONFLICT",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-b5574a186284f9ef3499",
+      "row_id": "V2-MBTI-PAIR-INTJ-INTJ-CONFLICT"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTJ-INTP-FRIENDSHIP",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-04aca1eb09c9037a885e",
+      "row_id": "V2-MBTI-PAIR-INTJ-INTP-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTJ-INFP-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-6b18e6cc863058f3fa6c",
+      "row_id": "V2-MBTI-PAIR-INTJ-INFP-LOVE"
+    },
+    {
+      "article_id": "VENUS-VIRGO",
+      "locale": "en",
+      "run_id": "auto-i18n-en-c8a45f4583b00f34a93e",
+      "row_id": "VENUS-VIRGO"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTJ-ISFJ-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-a50eb3273dea57a1df4e",
+      "row_id": "V2-MBTI-PAIR-INTJ-ISFJ-LOVE"
+    },
+    {
+      "article_id": "V2-ZIWEI-TIANJI-MONEY",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-6a3c6812a541e5c35b8d",
+      "row_id": "V2-ZIWEI-TIANJI-MONEY"
+    },
+    {
+      "article_id": "VENUS-VIRGO",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-94ecb9b34229dd0732b5",
+      "row_id": "VENUS-VIRGO"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-FOUR-RELATIONSHIPS",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-ef6c1c90d51b092e0eaa",
+      "row_id": "V2-TAROT-SWORDS-FOUR-RELATIONSHIPS"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-PAGE-MONEY",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-221b9d99949b53f1e1f9",
+      "row_id": "V2-TAROT-CUPS-PAGE-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-ACE-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-6ff9fe32eebfe2f806a5",
+      "row_id": "V2-TAROT-SWORDS-ACE-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTP-ENTJ-FRIENDSHIP",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-27c2bd62594539a63725",
+      "row_id": "V2-MBTI-PAIR-INTP-ENTJ-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTP-ENTJ-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-fcb1f6d56da40280aa2a",
+      "row_id": "V2-MBTI-PAIR-INTP-ENTJ-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-EIGHT-RELATIONSHIPS",
+      "locale": "en",
+      "run_id": "auto-i18n-en-a0f9348ededecfd9168d",
+      "row_id": "V2-TAROT-SWORDS-EIGHT-RELATIONSHIPS"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-KING-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-e9ad82903cb4ab9acf51",
+      "row_id": "V2-TAROT-SWORDS-KING-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTP-INFP-CONFLICT",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-adaf48a44f8fd177d094",
+      "row_id": "V2-MBTI-PAIR-INTP-INFP-CONFLICT"
+    },
+    {
+      "article_id": "V2-ZIWEI-WUQU-STRESS",
+      "locale": "en",
+      "run_id": "auto-i18n-en-6cc7b8e07bc1e615dd90",
+      "row_id": "V2-ZIWEI-WUQU-STRESS"
+    },
+    {
+      "article_id": "V2-ZIWEI-TIANTONG-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-8d90167025a96a7c345a",
+      "row_id": "V2-ZIWEI-TIANTONG-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTJ-ENFJ-FRIENDSHIP",
+      "locale": "en",
+      "run_id": "auto-i18n-en-62408cbb6a25d79e504f",
+      "row_id": "V2-MBTI-PAIR-INTJ-ENFJ-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTJ-ENFJ-FRIENDSHIP",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-4e3cc8b387afe0ab6182",
+      "row_id": "V2-MBTI-PAIR-INTJ-ENFJ-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTP-ESTJ-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-31180b2967fa61a7062a",
+      "row_id": "V2-MBTI-PAIR-INTP-ESTJ-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTP-ENFJ-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-562239a53201e87025fd",
+      "row_id": "V2-MBTI-PAIR-INTP-ENFJ-WORK"
+    },
+    {
+      "article_id": "V2-ZIWEI-TAIYANG-MONEY",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-005fbdf598d90951fd41",
+      "row_id": "V2-ZIWEI-TAIYANG-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-PENTACLES-TEN-STRESS",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-50a570f81aee4f886e8f",
+      "row_id": "V2-TAROT-PENTACLES-TEN-STRESS"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTP-ENTP-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-6de9a8eed847825e8592",
+      "row_id": "V2-MBTI-PAIR-INTP-ENTP-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTJ-INFJ-FRIENDSHIP",
+      "locale": "en",
+      "run_id": "auto-i18n-en-16a2f14e159bfab3eb75",
+      "row_id": "V2-MBTI-PAIR-ENTJ-INFJ-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTJ-INFJ-FRIENDSHIP",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-2b31854b5bf9eac4f78b",
+      "row_id": "V2-MBTI-PAIR-ENTJ-INFJ-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTJ-ISTJ-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-b5cddcbbbda724984aee",
+      "row_id": "V2-MBTI-PAIR-ENTJ-ISTJ-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-EIGHT-RELATIONSHIPS",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-fcd0f86ee1b027955264",
+      "row_id": "V2-TAROT-SWORDS-EIGHT-RELATIONSHIPS"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTJ-ENFP-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-351d38f4906bc77afee8",
+      "row_id": "V2-MBTI-PAIR-ENTJ-ENFP-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTJ-ISFJ-FRIENDSHIP",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-5f1594db7b1ba9f961e8",
+      "row_id": "V2-MBTI-PAIR-ENTJ-ISFJ-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTP-ISTP-LONG-TERM",
+      "locale": "en",
+      "run_id": "auto-i18n-en-220b16aafd8c59246f8b",
+      "row_id": "V2-MBTI-PAIR-ENTP-ISTP-LONG-TERM"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INFJ-INFP-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-7095c94f65d8328c61f7",
+      "row_id": "V2-MBTI-PAIR-INFJ-INFP-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENFP-ESTP-CONFLICT",
+      "locale": "en",
+      "run_id": "auto-i18n-en-7f43f8800eb6144e32f9",
+      "row_id": "V2-MBTI-PAIR-ENFP-ESTP-CONFLICT"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-LEO-CONFLICT",
+      "locale": "en",
+      "run_id": "auto-i18n-en-9d1c8b1df5e21babf915",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-LEO-CONFLICT"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-LEO-CONFLICT",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-581ea365e3a0a8c1a44d",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-LEO-CONFLICT"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENFP-ESTP-CONFLICT",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-3d1f28e02692515538b8",
+      "row_id": "V2-MBTI-PAIR-ENFP-ESTP-CONFLICT"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTP-ESTJ-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-68046025dca46a2e5597",
+      "row_id": "V2-MBTI-PAIR-ENTP-ESTJ-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENFP-ESTP-CONFLICT",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-44b858c1afcce20b26f5",
+      "row_id": "V2-MBTI-PAIR-ENFP-ESTP-CONFLICT"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ESFJ-ESFP-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-54de95271eb4b1ae23cd",
+      "row_id": "V2-MBTI-PAIR-ESFJ-ESFP-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTP-ENFP-FRIENDSHIP",
+      "locale": "en",
+      "run_id": "auto-i18n-en-8a611e6cc58c62fc2bd9",
+      "row_id": "V2-MBTI-PAIR-ENTP-ENFP-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-CANCER-SCORPIO-LONG-TERM",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-bee6203c6146f138f808",
+      "row_id": "V2-ZODIAC-PAIR-CANCER-SCORPIO-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-TAURUS-LIBRA-LONG-TERM",
+      "locale": "en",
+      "run_id": "auto-i18n-en-9e40ff081104239b5a83",
+      "row_id": "V2-ZODIAC-PAIR-TAURUS-LIBRA-LONG-TERM"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INFJ-ESFJ-LONG-TERM",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-322d123f1f6068c0e5f4",
+      "row_id": "V2-MBTI-PAIR-INFJ-ESFJ-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-GEMINI-GEMINI-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-c422f8805c166993c43e",
+      "row_id": "V2-ZODIAC-PAIR-GEMINI-GEMINI-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-PAGE-RELATIONSHIPS",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-dac7bf7032f445c579f3",
+      "row_id": "V2-TAROT-CUPS-PAGE-RELATIONSHIPS"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-PAGE-MONEY",
+      "locale": "en",
+      "run_id": "auto-i18n-en-e1795f9e4f08bedcb25e",
+      "row_id": "V2-TAROT-CUPS-PAGE-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-FIVE-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-cf4609147d146fe9b2aa",
+      "row_id": "V2-TAROT-SWORDS-FIVE-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-FOUR-RELATIONSHIPS",
+      "locale": "en",
+      "run_id": "auto-i18n-en-3d4d5533cbe145c0987e",
+      "row_id": "V2-TAROT-SWORDS-FOUR-RELATIONSHIPS"
+    },
+    {
+      "article_id": "VENUS-ARIES",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-1232969a5c0801f629a8",
+      "row_id": "VENUS-ARIES"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-TWO-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-7a6b3bf59431ecd7cb9a",
+      "row_id": "V2-TAROT-SWORDS-TWO-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-TWO-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-a76dc1990c72dc9263c0",
+      "row_id": "V2-TAROT-SWORDS-TWO-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-QUEEN-MONEY",
+      "locale": "en",
+      "run_id": "auto-i18n-en-4157781e2fbdd102b13c",
+      "row_id": "V2-TAROT-CUPS-QUEEN-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-QUEEN-MONEY",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-5a82c96131b86fd6ea8a",
+      "row_id": "V2-TAROT-CUPS-QUEEN-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-QUEEN-MONEY",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-b20a0cee22b10fdc916d",
+      "row_id": "V2-TAROT-CUPS-QUEEN-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-CUPS-SEVEN-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-e12dc1a371c5d41e2c93-replacement-01",
+      "row_id": "V2-TAROT-CUPS-SEVEN-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-EIGHT-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-437310f9c3b7c7cef441",
+      "row_id": "V2-TAROT-SWORDS-EIGHT-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-EIGHT-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-b7391dd6a17b5374b84e",
+      "row_id": "V2-TAROT-SWORDS-EIGHT-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-EIGHT-RELATIONSHIPS",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-f0130f29c0aa965514c2",
+      "row_id": "V2-TAROT-SWORDS-EIGHT-RELATIONSHIPS"
+    },
+    {
+      "article_id": "VENUS-CANCER",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-0fb68b0f0a27dffc1eee",
+      "row_id": "VENUS-CANCER"
+    },
+    {
+      "article_id": "VENUS-CANCER",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-8c8f9ddbb415748f5eca",
+      "row_id": "VENUS-CANCER"
+    },
+    {
+      "article_id": "VENUS-CANCER",
+      "locale": "en",
+      "run_id": "auto-i18n-en-5f6bfc9d4fd5748aa48d-replacement-01",
+      "row_id": "VENUS-CANCER"
+    },
+    {
+      "article_id": "ASC-SAGITTARIUS",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-a4935d670d83a37557a3",
+      "row_id": "ASC-SAGITTARIUS"
+    },
+    {
+      "article_id": "ASC-SAGITTARIUS",
+      "locale": "en",
+      "run_id": "auto-i18n-en-0edea44b7aff54f5ea6c",
+      "row_id": "ASC-SAGITTARIUS"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-NINE-MONEY",
+      "locale": "en",
+      "run_id": "auto-i18n-en-0e8dc583f2255ddb2dd1",
+      "row_id": "V2-TAROT-SWORDS-NINE-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-NINE-MONEY",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-f6854e4035ec6e0c4176",
+      "row_id": "V2-TAROT-SWORDS-NINE-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-EIGHT-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-419623ab0e799203c043-replacement-01",
+      "row_id": "V2-TAROT-SWORDS-EIGHT-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-KING-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-1d8bfc941475f1d7d3fc",
+      "row_id": "V2-TAROT-SWORDS-KING-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-KING-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-d73c3d9de4dbee376daa",
+      "row_id": "V2-TAROT-SWORDS-KING-WORK"
+    },
+    {
+      "article_id": "VENUS-GEMINI",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-4e5dd99cf3518d26a663",
+      "row_id": "VENUS-GEMINI"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-EIGHT-STRESS",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-4a00e013a11b519b5a95",
+      "row_id": "V2-TAROT-SWORDS-EIGHT-STRESS"
+    },
+    {
+      "article_id": "V2-TAROT-PENTACLES-FOUR-STRESS",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-4fc5fe39b2d47e071a9b",
+      "row_id": "V2-TAROT-PENTACLES-FOUR-STRESS"
+    },
+    {
+      "article_id": "V2-TAROT-PENTACLES-SIX-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-777da5bc087fe31226a1",
+      "row_id": "V2-TAROT-PENTACLES-SIX-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-PENTACLES-SEVEN-RELATIONSHIPS",
+      "locale": "en",
+      "run_id": "auto-i18n-en-5c1612d77e2b903452e2",
+      "row_id": "V2-TAROT-PENTACLES-SEVEN-RELATIONSHIPS"
+    },
+    {
+      "article_id": "V2-TAROT-PENTACLES-SEVEN-RELATIONSHIPS",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-1ad8a45311e5b831e422",
+      "row_id": "V2-TAROT-PENTACLES-SEVEN-RELATIONSHIPS"
+    },
+    {
+      "article_id": "V2-TAROT-PENTACLES-TEN-STRESS",
+      "locale": "en",
+      "run_id": "auto-i18n-en-37e71f88c21b43465697",
+      "row_id": "V2-TAROT-PENTACLES-TEN-STRESS"
+    },
+    {
+      "article_id": "V2-TAROT-PENTACLES-TEN-STRESS",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-4e1ae9c86df6c29d5390",
+      "row_id": "V2-TAROT-PENTACLES-TEN-STRESS"
+    },
+    {
+      "article_id": "V2-TAROT-PENTACLES-QUEEN-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-dbae31e6ab81a44f6d3d",
+      "row_id": "V2-TAROT-PENTACLES-QUEEN-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-PENTACLES-KING-STRESS",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-2d68771cfafd3fa657b1",
+      "row_id": "V2-TAROT-PENTACLES-KING-STRESS"
+    },
+    {
+      "article_id": "V2-TAROT-PENTACLES-KING-STRESS",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-ae108e59cada8fdbb35e",
+      "row_id": "V2-TAROT-PENTACLES-KING-STRESS"
+    },
+    {
+      "article_id": "V2-ZIWEI-TAIYANG-MONEY",
+      "locale": "en",
+      "run_id": "auto-i18n-en-71ebefa8eae232c6f573",
+      "row_id": "V2-ZIWEI-TAIYANG-MONEY"
+    },
+    {
+      "article_id": "V2-ZIWEI-LIANZHEN-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-3c68b284777c5f504595-replacement-01",
+      "row_id": "V2-ZIWEI-LIANZHEN-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-PENTACLES-PAGE-STRESS",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-a49e455208418a4354aa",
+      "row_id": "V2-TAROT-PENTACLES-PAGE-STRESS"
+    },
+    {
+      "article_id": "V2-ZIWEI-WUQU-RELATIONSHIPS",
+      "locale": "en",
+      "run_id": "auto-i18n-en-33d0e4b5e95605291159",
+      "row_id": "V2-ZIWEI-WUQU-RELATIONSHIPS"
+    },
+    {
+      "article_id": "V2-TAROT-PENTACLES-KING-MONEY",
+      "locale": "en",
+      "run_id": "auto-i18n-en-748e0c9a9bdf91e8443e",
+      "row_id": "V2-TAROT-PENTACLES-KING-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-PENTACLES-KING-MONEY",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-67a91332b67e8b730b16",
+      "row_id": "V2-TAROT-PENTACLES-KING-MONEY"
+    },
+    {
+      "article_id": "V2-ZIWEI-POJUN-RELATIONSHIPS",
+      "locale": "en",
+      "run_id": "auto-i18n-en-9ea6cde9ebced6826077",
+      "row_id": "V2-ZIWEI-POJUN-RELATIONSHIPS"
+    },
+    {
+      "article_id": "V2-ZIWEI-POJUN-RELATIONSHIPS",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-42889736ef9d54e1a1d7",
+      "row_id": "V2-ZIWEI-POJUN-RELATIONSHIPS"
+    },
+    {
+      "article_id": "V2-BAZI-JIECAI-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-064039a10c1d4ad75e12",
+      "row_id": "V2-BAZI-JIECAI-WORK"
+    },
+    {
+      "article_id": "V2-ZIWEI-TIANTONG-RELATIONSHIPS",
+      "locale": "en",
+      "run_id": "auto-i18n-en-da5fb26020dcf43834ad",
+      "row_id": "V2-ZIWEI-TIANTONG-RELATIONSHIPS"
+    },
+    {
+      "article_id": "V2-ZIWEI-TIANTONG-RELATIONSHIPS",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-1e56a45af0a067561273",
+      "row_id": "V2-ZIWEI-TIANTONG-RELATIONSHIPS"
+    },
+    {
+      "article_id": "V2-ZIWEI-TIANLIANG-MONEY",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-e6d871405fabdd44e006",
+      "row_id": "V2-ZIWEI-TIANLIANG-MONEY"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTJ-INTJ-CONFLICT",
+      "locale": "en",
+      "run_id": "auto-i18n-en-e35cc56ef481e9fa664a",
+      "row_id": "V2-MBTI-PAIR-INTJ-INTJ-CONFLICT"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTJ-INTJ-CONFLICT",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-bf5959d03708f51c5c58",
+      "row_id": "V2-MBTI-PAIR-INTJ-INTJ-CONFLICT"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTJ-INTP-FRIENDSHIP",
+      "locale": "en",
+      "run_id": "auto-i18n-en-db2c905091a3c6db0986",
+      "row_id": "V2-MBTI-PAIR-INTJ-INTP-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTJ-INTP-FRIENDSHIP",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-fe2b5522161ea06d1de8-replacement-01",
+      "row_id": "V2-MBTI-PAIR-INTJ-INTP-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-ZIWEI-TAIYANG-STRESS",
+      "locale": "en",
+      "run_id": "auto-i18n-en-45e18982e3aa2796e210",
+      "row_id": "V2-ZIWEI-TAIYANG-STRESS"
+    },
+    {
+      "article_id": "V2-ZIWEI-TAIYANG-STRESS",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-2b73de3010e8708457ce",
+      "row_id": "V2-ZIWEI-TAIYANG-STRESS"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTJ-INFP-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-f48a39915b494c2f70cb",
+      "row_id": "V2-MBTI-PAIR-INTJ-INFP-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTJ-INFP-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-114507f4e794f8a79e5d",
+      "row_id": "V2-MBTI-PAIR-INTJ-INFP-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTJ-ISFJ-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-7425e6cc237f936fbc9c",
+      "row_id": "V2-MBTI-PAIR-INTJ-ISFJ-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTJ-ISFJ-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-2455682a7f0a5a0a355f",
+      "row_id": "V2-MBTI-PAIR-INTJ-ISFJ-LOVE"
+    },
+    {
+      "article_id": "V2-ZIWEI-TIANJI-MONEY",
+      "locale": "en",
+      "run_id": "auto-i18n-en-377801c6f25f76259779",
+      "row_id": "V2-ZIWEI-TIANJI-MONEY"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTJ-ESFJ-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-7985581852b3e3a22fed",
+      "row_id": "V2-MBTI-PAIR-INTJ-ESFJ-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTJ-ESFJ-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-595bb7e2309b925b4b48",
+      "row_id": "V2-MBTI-PAIR-INTJ-ESFJ-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTJ-ESFJ-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-527c9773b0d31506ef79",
+      "row_id": "V2-MBTI-PAIR-INTJ-ESFJ-WORK"
+    },
+    {
+      "article_id": "V2-BAZI-ZHENGGUAN-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-5d8a99029f2daac52206",
+      "row_id": "V2-BAZI-ZHENGGUAN-WORK"
+    },
+    {
+      "article_id": "V2-ZIWEI-TIANXIANG-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-48149c0a7c0403d017ac",
+      "row_id": "V2-ZIWEI-TIANXIANG-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTP-ENTJ-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-19dfc67e277449941b9a",
+      "row_id": "V2-MBTI-PAIR-INTP-ENTJ-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTP-INFJ-LONG-TERM",
+      "locale": "en",
+      "run_id": "auto-i18n-en-6a0ec1d5d129c7da0f95",
+      "row_id": "V2-MBTI-PAIR-INTP-INFJ-LONG-TERM"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTP-INFP-CONFLICT",
+      "locale": "en",
+      "run_id": "auto-i18n-en-1e9b001cc64644bc1557",
+      "row_id": "V2-MBTI-PAIR-INTP-INFP-CONFLICT"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTP-INFP-CONFLICT",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-d670047ca30b07bd48bb",
+      "row_id": "V2-MBTI-PAIR-INTP-INFP-CONFLICT"
+    },
+    {
+      "article_id": "V2-ZIWEI-TIANTONG-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-391da88d867f1b3d4348",
+      "row_id": "V2-ZIWEI-TIANTONG-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTP-ENFJ-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-caefdbd24c7ca6761385",
+      "row_id": "V2-MBTI-PAIR-INTP-ENFJ-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTJ-ENFJ-FRIENDSHIP",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-7bd86807872998c18f32",
+      "row_id": "V2-MBTI-PAIR-INTJ-ENFJ-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTP-ENFJ-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-a4ac60be4ce3e2fc84d3",
+      "row_id": "V2-MBTI-PAIR-INTP-ENFJ-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTP-INFJ-LONG-TERM",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-e6c6df91f765f616ae39-replacement-01",
+      "row_id": "V2-MBTI-PAIR-INTP-INFJ-LONG-TERM"
+    },
+    {
+      "article_id": "ASTRO-SCENARIO-SATURN-RETURN",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-7255e2e8361ed9be16fe",
+      "row_id": "ASTRO-SCENARIO-SATURN-RETURN"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTP-ENFJ-FRIENDSHIP",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-fc07f1987f5fc0e41bd6",
+      "row_id": "V2-MBTI-PAIR-INTP-ENFJ-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTP-ESTJ-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-7ab452bc1c7165d842ce",
+      "row_id": "V2-MBTI-PAIR-INTP-ESTJ-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTP-ESTJ-LONG-TERM",
+      "locale": "en",
+      "run_id": "auto-i18n-en-d2f1d6e8b7df688e4201",
+      "row_id": "V2-MBTI-PAIR-INTP-ESTJ-LONG-TERM"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTP-ESTJ-LONG-TERM",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-68138c21ed29f3cb5665",
+      "row_id": "V2-MBTI-PAIR-INTP-ESTJ-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZIWEI-TIANJI-STRESS",
+      "locale": "en",
+      "run_id": "auto-i18n-en-e434f520ffe1504b5f64",
+      "row_id": "V2-ZIWEI-TIANJI-STRESS"
+    },
+    {
+      "article_id": "V2-ZIWEI-TIANJI-STRESS",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-047688ae87a215407b9e",
+      "row_id": "V2-ZIWEI-TIANJI-STRESS"
+    },
+    {
+      "article_id": "V2-ZIWEI-WUQU-STRESS",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-0dbf1832fdb8f1dc1402-replacement-01",
+      "row_id": "V2-ZIWEI-WUQU-STRESS"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTP-ISTP-LONG-TERM",
+      "locale": "en",
+      "run_id": "auto-i18n-en-9813df8b25d1af30cf89",
+      "row_id": "V2-MBTI-PAIR-INTP-ISTP-LONG-TERM"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTP-ISTP-LONG-TERM",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-69851a522df86fdb9b5b",
+      "row_id": "V2-MBTI-PAIR-INTP-ISTP-LONG-TERM"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTP-ISFJ-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-b188bc61a144bc57ffa8",
+      "row_id": "V2-MBTI-PAIR-INTP-ISFJ-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTP-ISFJ-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-401964aba25db99e89e8",
+      "row_id": "V2-MBTI-PAIR-INTP-ISFJ-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTJ-INFJ-FRIENDSHIP",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-fa767629c507f716d567",
+      "row_id": "V2-MBTI-PAIR-ENTJ-INFJ-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTJ-ENTP-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-7306556826a5a86299f6",
+      "row_id": "V2-MBTI-PAIR-ENTJ-ENTP-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTJ-ENTP-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-2c7336f5dd823fb6175b",
+      "row_id": "V2-MBTI-PAIR-ENTJ-ENTP-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTJ-ENTP-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-85b3eca3609be09e2833",
+      "row_id": "V2-MBTI-PAIR-ENTJ-ENTP-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTP-ENTP-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-d9a020fb4bcc2958af17-replacement-01",
+      "row_id": "V2-MBTI-PAIR-INTP-ENTP-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTJ-ENFP-CONFLICT",
+      "locale": "en",
+      "run_id": "auto-i18n-en-9c942f085fc43bc26bb7",
+      "row_id": "V2-MBTI-PAIR-ENTJ-ENFP-CONFLICT"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTJ-ENFP-CONFLICT",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-8e5b8fadb8be5f2b6234",
+      "row_id": "V2-MBTI-PAIR-ENTJ-ENFP-CONFLICT"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTJ-ENFP-CONFLICT",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-0c5b9268d028f4a94452",
+      "row_id": "V2-MBTI-PAIR-ENTJ-ENFP-CONFLICT"
+    },
+    {
+      "article_id": "CHART-ZIWEI-10",
+      "locale": "en",
+      "run_id": "auto-i18n-en-de1db90bb805789368f8",
+      "row_id": "CHART-PALACE-TRAVEL"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTJ-ENFP-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-de516f9caccb3fb02275",
+      "row_id": "V2-MBTI-PAIR-ENTJ-ENFP-WORK"
+    },
+    {
+      "article_id": "CHART-ZIWEI-10",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-c830c7a846589760ab74",
+      "row_id": "CHART-PALACE-TRAVEL"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTJ-ISTP-FRIENDSHIP",
+      "locale": "en",
+      "run_id": "auto-i18n-en-03fe181d3fccacb37e46",
+      "row_id": "V2-MBTI-PAIR-ENTJ-ISTP-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTJ-ISTP-FRIENDSHIP",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-1f7a49260c5d820dbe95",
+      "row_id": "V2-MBTI-PAIR-ENTJ-ISTP-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTJ-ISFJ-FRIENDSHIP",
+      "locale": "en",
+      "run_id": "auto-i18n-en-8aa1a1e4a8947898040b",
+      "row_id": "V2-MBTI-PAIR-ENTJ-ISFJ-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTJ-ESFP-CONFLICT",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-98a7f53bd6c310198233",
+      "row_id": "V2-MBTI-PAIR-ENTJ-ESFP-CONFLICT"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTP-INFP-FRIENDSHIP",
+      "locale": "en",
+      "run_id": "auto-i18n-en-6797f3491b26efab3988",
+      "row_id": "V2-MBTI-PAIR-ENTP-INFP-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTP-INFP-FRIENDSHIP",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-1b87a3ac6a301716df9b",
+      "row_id": "V2-MBTI-PAIR-ENTP-INFP-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTP-INFP-FRIENDSHIP",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-14ff91d5c929e9accabe-replacement-01",
+      "row_id": "V2-MBTI-PAIR-ENTP-INFP-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTP-ESTJ-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-d435bb481bd531480d5d",
+      "row_id": "V2-MBTI-PAIR-ENTP-ESTJ-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTP-ISTP-LONG-TERM",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-9ab64c7db8f830d7262d",
+      "row_id": "V2-MBTI-PAIR-ENTP-ISTP-LONG-TERM"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INFJ-INFP-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-15bacf1cff15d29ba61b",
+      "row_id": "V2-MBTI-PAIR-INFJ-INFP-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INFJ-INFP-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-940b513b74164da2ee78",
+      "row_id": "V2-MBTI-PAIR-INFJ-INFP-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INFJ-ISTJ-FRIENDSHIP",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-602a3d4de1d057e1ed27",
+      "row_id": "V2-MBTI-PAIR-INFJ-ISTJ-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTP-ENFP-FRIENDSHIP",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-aee4a93ac342c54ccc81",
+      "row_id": "V2-MBTI-PAIR-ENTP-ENFP-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ESFJ-ESFP-LONG-TERM",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-ad1e6616c4179bc66282",
+      "row_id": "V2-MBTI-PAIR-ESFJ-ESFP-LONG-TERM"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENFJ-ISFJ-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-cfd1d17dfd44a1d86fa5",
+      "row_id": "V2-MBTI-PAIR-ENFJ-ISFJ-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENFJ-ISFJ-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-81ed857f8d35f4832af2",
+      "row_id": "V2-MBTI-PAIR-ENFJ-ISFJ-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-CAPRICORN-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-b63485136401e4146767",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-CAPRICORN-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-CAPRICORN-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-5d57dde9b1445e8cbcda",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-CAPRICORN-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ESFJ-ESFP-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-4a4cdb3b168af18699bf",
+      "row_id": "V2-MBTI-PAIR-ESFJ-ESFP-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INFJ-ESFJ-LONG-TERM",
+      "locale": "en",
+      "run_id": "auto-i18n-en-c4a7730ce6f01056f4a3",
+      "row_id": "V2-MBTI-PAIR-INFJ-ESFJ-LONG-TERM"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INFJ-ESFJ-LONG-TERM",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-5b8d0f25882b7bef3474",
+      "row_id": "V2-MBTI-PAIR-INFJ-ESFJ-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-TAURUS-LIBRA-LONG-TERM",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-e7c46c4bd7a40d94d539",
+      "row_id": "V2-ZODIAC-PAIR-TAURUS-LIBRA-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-GEMINI-GEMINI-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-7f33307b45e494346e06",
+      "row_id": "V2-ZODIAC-PAIR-GEMINI-GEMINI-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-TAURUS-SCORPIO-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-15b3027fdf617b4e9f0f",
+      "row_id": "V2-ZODIAC-PAIR-TAURUS-SCORPIO-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-TAURUS-SCORPIO-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-cc80072e5c408749d093",
+      "row_id": "V2-ZODIAC-PAIR-TAURUS-SCORPIO-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-GEMINI-SCORPIO-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-61ef93746661a06ece01",
+      "row_id": "V2-ZODIAC-PAIR-GEMINI-SCORPIO-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-GEMINI-SCORPIO-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-73fc69d9e2fd4f1293a9",
+      "row_id": "V2-ZODIAC-PAIR-GEMINI-SCORPIO-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-GEMINI-SCORPIO-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-c5c88567c8ef135abe25-replacement-01",
+      "row_id": "V2-ZODIAC-PAIR-GEMINI-SCORPIO-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-GEMINI-CAPRICORN-FRIENDSHIP",
+      "locale": "en",
+      "run_id": "auto-i18n-en-130dc7ae57d9ab634300",
+      "row_id": "V2-ZODIAC-PAIR-GEMINI-CAPRICORN-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-GEMINI-CAPRICORN-FRIENDSHIP",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-473688b603858a7663b5",
+      "row_id": "V2-ZODIAC-PAIR-GEMINI-CAPRICORN-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-GEMINI-CAPRICORN-FRIENDSHIP",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-e8dde719fe826c1c83a0",
+      "row_id": "V2-ZODIAC-PAIR-GEMINI-CAPRICORN-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-CANCER-SCORPIO-LONG-TERM",
+      "locale": "en",
+      "run_id": "auto-i18n-en-7659d6418afdfb7ed103",
+      "row_id": "V2-ZODIAC-PAIR-CANCER-SCORPIO-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-CANCER-LEO-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-764ef0774b27c29c4b9d",
+      "row_id": "V2-ZODIAC-PAIR-CANCER-LEO-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-CANCER-LEO-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-5cda00676518ed9508c6",
+      "row_id": "V2-ZODIAC-PAIR-CANCER-LEO-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LEO-LIBRA-LONG-TERM",
+      "locale": "en",
+      "run_id": "auto-i18n-en-5f3379c261decf70fec3",
+      "row_id": "V2-ZODIAC-PAIR-LEO-LIBRA-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LEO-LIBRA-LONG-TERM",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-8631b1f5c62603398540",
+      "row_id": "V2-ZODIAC-PAIR-LEO-LIBRA-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-GEMINI-LEO-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-d210959ec6d22b129768-replacement-01",
+      "row_id": "V2-ZODIAC-PAIR-GEMINI-LEO-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LEO-CAPRICORN-FRIENDSHIP",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-4e9f7624b2ae6824fb24",
+      "row_id": "V2-ZODIAC-PAIR-LEO-CAPRICORN-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LEO-CAPRICORN-FRIENDSHIP",
+      "locale": "en",
+      "run_id": "auto-i18n-en-87114a61583f5f9002ec-replacement-01",
+      "row_id": "V2-ZODIAC-PAIR-LEO-CAPRICORN-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LEO-VIRGO-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-c4aaaf264407f6168995",
+      "row_id": "V2-ZODIAC-PAIR-LEO-VIRGO-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LEO-VIRGO-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-911861eb443b604959b0-replacement-01",
+      "row_id": "V2-ZODIAC-PAIR-LEO-VIRGO-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LEO-VIRGO-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-7346e9944c4698a2c308-replacement-01",
+      "row_id": "V2-ZODIAC-PAIR-LEO-VIRGO-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LIBRA-LIBRA-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-69ecc41459208707a556",
+      "row_id": "V2-ZODIAC-PAIR-LIBRA-LIBRA-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LIBRA-LIBRA-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-e318fe185dedce9e624b",
+      "row_id": "V2-ZODIAC-PAIR-LIBRA-LIBRA-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LIBRA-LIBRA-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-832b286f029004badf2e",
+      "row_id": "V2-ZODIAC-PAIR-LIBRA-LIBRA-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LIBRA-LIBRA-CONFLICT",
+      "locale": "en",
+      "run_id": "auto-i18n-en-10ff19c4fcf9588ca832",
+      "row_id": "V2-ZODIAC-PAIR-LIBRA-LIBRA-CONFLICT"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LIBRA-LIBRA-CONFLICT",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-bf009888c3fa16001b13",
+      "row_id": "V2-ZODIAC-PAIR-LIBRA-LIBRA-CONFLICT"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LIBRA-LIBRA-CONFLICT",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-bc4b9f74f874dfe7e358",
+      "row_id": "V2-ZODIAC-PAIR-LIBRA-LIBRA-CONFLICT"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-GEMINI-VIRGO-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-0b89e2ffc7934981575e",
+      "row_id": "V2-ZODIAC-PAIR-GEMINI-VIRGO-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-GEMINI-VIRGO-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-d995372825c4ff17f008",
+      "row_id": "V2-ZODIAC-PAIR-GEMINI-VIRGO-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-GEMINI-VIRGO-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-04533588af83ab87f555-replacement-01",
+      "row_id": "V2-ZODIAC-PAIR-GEMINI-VIRGO-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-SAGITTARIUS-SAGITTARIUS-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-e0c1517fc0cec4a48530",
+      "row_id": "V2-ZODIAC-PAIR-SAGITTARIUS-SAGITTARIUS-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-SAGITTARIUS-SAGITTARIUS-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-a56f9c58a7d62b81fa20",
+      "row_id": "V2-ZODIAC-PAIR-SAGITTARIUS-SAGITTARIUS-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-SAGITTARIUS-SAGITTARIUS-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-d92b4f4d02c169c52c30",
+      "row_id": "V2-ZODIAC-PAIR-SAGITTARIUS-SAGITTARIUS-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-SAGITTARIUS-AQUARIUS-CONFLICT",
+      "locale": "en",
+      "run_id": "auto-i18n-en-04c582048cbdc13b69b0",
+      "row_id": "V2-ZODIAC-PAIR-SAGITTARIUS-AQUARIUS-CONFLICT"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-SAGITTARIUS-AQUARIUS-CONFLICT",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-07d9ff5e2af9b81e9c20",
+      "row_id": "V2-ZODIAC-PAIR-SAGITTARIUS-AQUARIUS-CONFLICT"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-SAGITTARIUS-AQUARIUS-CONFLICT",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-c95faafb892a4c574446",
+      "row_id": "V2-ZODIAC-PAIR-SAGITTARIUS-AQUARIUS-CONFLICT"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-SCORPIO-PISCES-FRIENDSHIP",
+      "locale": "en",
+      "run_id": "auto-i18n-en-09c2d8924b84128ec9c8",
+      "row_id": "V2-ZODIAC-PAIR-SCORPIO-PISCES-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-SCORPIO-PISCES-FRIENDSHIP",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-f946c181a06581f38bd0",
+      "row_id": "V2-ZODIAC-PAIR-SCORPIO-PISCES-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ESTJ-ISTP-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-8d5036fcbdc8c57d2a29",
+      "row_id": "V2-MBTI-PAIR-ESTJ-ISTP-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LEO-CAPRICORN-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-d9540d13d75882198849",
+      "row_id": "V2-ZODIAC-PAIR-LEO-CAPRICORN-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LEO-CAPRICORN-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-1e0d01cf0bbe5c23b33b",
+      "row_id": "V2-ZODIAC-PAIR-LEO-CAPRICORN-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LEO-CAPRICORN-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-829f05d90db9d8308c3d-replacement-01",
+      "row_id": "V2-ZODIAC-PAIR-LEO-CAPRICORN-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LIBRA-PISCES-LONG-TERM",
+      "locale": "en",
+      "run_id": "auto-i18n-en-166b618ea9b7590e7b17",
+      "row_id": "V2-ZODIAC-PAIR-LIBRA-PISCES-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LIBRA-PISCES-LONG-TERM",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-62ff5a1a776cbe45f124",
+      "row_id": "V2-ZODIAC-PAIR-LIBRA-PISCES-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LIBRA-PISCES-LONG-TERM",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-0d19a4716ec7051ada2f-replacement-01",
+      "row_id": "V2-ZODIAC-PAIR-LIBRA-PISCES-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-SAGITTARIUS-SAGITTARIUS-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-30e98ca2030060e3898d",
+      "row_id": "V2-ZODIAC-PAIR-SAGITTARIUS-SAGITTARIUS-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-SAGITTARIUS-SAGITTARIUS-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-bcc5c84ab001996ee5ea",
+      "row_id": "V2-ZODIAC-PAIR-SAGITTARIUS-SAGITTARIUS-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-TAURUS-LONG-TERM",
+      "locale": "en",
+      "run_id": "auto-i18n-en-e3f89dc02d41b6a40b6b",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-TAURUS-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-TAURUS-LONG-TERM",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-128bcab6cddd10c5852d",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-TAURUS-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-GEMINI-FRIENDSHIP",
+      "locale": "en",
+      "run_id": "auto-i18n-en-cf23d32cebdf277096b3",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-GEMINI-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-GEMINI-FRIENDSHIP",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-088aa03a6eec25d36cf9",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-GEMINI-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-GEMINI-FRIENDSHIP",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-6a65e08f948d2747fae2",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-GEMINI-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISFJ-ESFJ-FRIENDSHIP",
+      "locale": "en",
+      "run_id": "auto-i18n-en-356c16e081882c866f6c",
+      "row_id": "V2-MBTI-PAIR-ISFJ-ESFJ-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISFJ-ESFJ-FRIENDSHIP",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-7448b1a3e5340e51d757",
+      "row_id": "V2-MBTI-PAIR-ISFJ-ESFJ-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISFJ-ESFJ-FRIENDSHIP",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-03d7176c1b36100e07b4",
+      "row_id": "V2-MBTI-PAIR-ISFJ-ESFJ-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENFP-ESFJ-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-e7b32d7777d287aa1bc3",
+      "row_id": "V2-MBTI-PAIR-ENFP-ESFJ-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENFP-ESFJ-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-31aaeb79703e15ea6e5c",
+      "row_id": "V2-MBTI-PAIR-ENFP-ESFJ-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENFP-ESFJ-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-eae6053c421dc6c25421",
+      "row_id": "V2-MBTI-PAIR-ENFP-ESFJ-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-GEMINI-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-96901c4e417bf49d9304",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-GEMINI-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-GEMINI-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-3fb6f0b36f582ddb1d3d",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-GEMINI-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-GEMINI-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-edeaeb166cc652175ec0",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-GEMINI-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENFJ-ISTJ-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-8fa03bf72fdcf303ec85",
+      "row_id": "V2-MBTI-PAIR-ENFJ-ISTJ-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENFJ-ISTJ-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-bf2826af9a46e3aaaee7",
+      "row_id": "V2-MBTI-PAIR-ENFJ-ISTJ-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-GEMINI-AQUARIUS-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-43b5a9b2fc866a9dd674",
+      "row_id": "V2-ZODIAC-PAIR-GEMINI-AQUARIUS-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-GEMINI-AQUARIUS-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-fd99523c4f151ba02220",
+      "row_id": "V2-ZODIAC-PAIR-GEMINI-AQUARIUS-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-GEMINI-AQUARIUS-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-c4c48ed5599ed8ea2948",
+      "row_id": "V2-ZODIAC-PAIR-GEMINI-AQUARIUS-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENFJ-ISTJ-CONFLICT",
+      "locale": "en",
+      "run_id": "auto-i18n-en-717e4c1cee8e394dfe13",
+      "row_id": "V2-MBTI-PAIR-ENFJ-ISTJ-CONFLICT"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENFJ-ISTJ-CONFLICT",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-5d82f32101fd1d0ca17d",
+      "row_id": "V2-MBTI-PAIR-ENFJ-ISTJ-CONFLICT"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISFJ-ISFP-CONFLICT",
+      "locale": "en",
+      "run_id": "auto-i18n-en-abaab7924fbe9aab0318",
+      "row_id": "V2-MBTI-PAIR-ISFJ-ISFP-CONFLICT"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISFJ-ISFP-CONFLICT",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-631aab7e047741c764ed",
+      "row_id": "V2-MBTI-PAIR-ISFJ-ISFP-CONFLICT"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISTJ-ESFP-FRIENDSHIP",
+      "locale": "en",
+      "run_id": "auto-i18n-en-fa276f52f6430ab8bd6c",
+      "row_id": "V2-MBTI-PAIR-ISTJ-ESFP-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISTJ-ESFP-FRIENDSHIP",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-19bd1dfa4c55ec1d079b",
+      "row_id": "V2-MBTI-PAIR-ISTJ-ESFP-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISTJ-ESFP-FRIENDSHIP",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-4ea312a8d9078e1a5c83",
+      "row_id": "V2-MBTI-PAIR-ISTJ-ESFP-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-GEMINI-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-ac044eb442a5b05feff7",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-GEMINI-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-GEMINI-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-537983e40df97f48bad4",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-GEMINI-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-GEMINI-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-bc8876e91ed1dc440c20",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-GEMINI-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-GEMINI-CAPRICORN-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-64a34b8d457826cd0f87",
+      "row_id": "V2-ZODIAC-PAIR-GEMINI-CAPRICORN-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISTJ-ESTJ-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-cab44876f48ecd405829",
+      "row_id": "V2-MBTI-PAIR-ISTJ-ESTJ-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISTJ-ESTJ-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-bd5421e5f3394aa9b118",
+      "row_id": "V2-MBTI-PAIR-ISTJ-ESTJ-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-CANCER-AQUARIUS-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-347a4c14971dcb6c1052",
+      "row_id": "V2-ZODIAC-PAIR-CANCER-AQUARIUS-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-CANCER-AQUARIUS-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-338b905011752d1cd09c",
+      "row_id": "V2-ZODIAC-PAIR-CANCER-AQUARIUS-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-CANCER-AQUARIUS-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-87aa94882a6b5e0c4e7f",
+      "row_id": "V2-ZODIAC-PAIR-CANCER-AQUARIUS-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-CANCER-VIRGO-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-f5b7a3ffdcfc687ad591",
+      "row_id": "V2-ZODIAC-PAIR-CANCER-VIRGO-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-CANCER-VIRGO-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-9e793fdb8b9f8f14ea19",
+      "row_id": "V2-ZODIAC-PAIR-CANCER-VIRGO-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-GEMINI-CONFLICT",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-cc9390417b4c13b0f7f0",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-GEMINI-CONFLICT"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-GEMINI-CONFLICT",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-8928bb42c7792acee8ce",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-GEMINI-CONFLICT"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-TAURUS-SCORPIO-CONFLICT",
+      "locale": "en",
+      "run_id": "auto-i18n-en-419d2caa613a1f84cf6a",
+      "row_id": "V2-ZODIAC-PAIR-TAURUS-SCORPIO-CONFLICT"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-TAURUS-SCORPIO-CONFLICT",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-15b9d03972149883b90f",
+      "row_id": "V2-ZODIAC-PAIR-TAURUS-SCORPIO-CONFLICT"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-TAURUS-SCORPIO-CONFLICT",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-84c91718059632175bc6",
+      "row_id": "V2-ZODIAC-PAIR-TAURUS-SCORPIO-CONFLICT"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ESTP-ESTP-CONFLICT",
+      "locale": "en",
+      "run_id": "auto-i18n-en-b3e3981c97b16cd98ced",
+      "row_id": "V2-MBTI-PAIR-ESTP-ESTP-CONFLICT"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ESTP-ESTP-CONFLICT",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-135f8ccdd4422c52fef0",
+      "row_id": "V2-MBTI-PAIR-ESTP-ESTP-CONFLICT"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ESTP-ESTP-CONFLICT",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-84681cb12e9a6ae20e4f",
+      "row_id": "V2-MBTI-PAIR-ESTP-ESTP-CONFLICT"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INFJ-ISTP-FRIENDSHIP",
+      "locale": "en",
+      "run_id": "auto-i18n-en-36ee00160cbe7235b29d",
+      "row_id": "V2-MBTI-PAIR-INFJ-ISTP-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INFJ-ISTP-FRIENDSHIP",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-35b385c4d2e77f01cc68",
+      "row_id": "V2-MBTI-PAIR-INFJ-ISTP-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INFJ-ISTP-FRIENDSHIP",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-71c3ddb0346a3d4fc0b2",
+      "row_id": "V2-MBTI-PAIR-INFJ-ISTP-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-LEO-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-be0420c035e0912e5e62",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-LEO-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-LEO-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-98df2988a33cf69ce365",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-LEO-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-LEO-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-45b2a833cd9e2d37ff31",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-LEO-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-TAURUS-SCORPIO-LONG-TERM",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-868fa9fd51a6b9fed6b6-replacement-01",
+      "row_id": "V2-ZODIAC-PAIR-TAURUS-SCORPIO-LONG-TERM"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISTJ-ESFP-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-05b2d80c5ae434aad222",
+      "row_id": "V2-MBTI-PAIR-ISTJ-ESFP-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISTJ-ESFP-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-073ac8f208be4ae47f2c",
+      "row_id": "V2-MBTI-PAIR-ISTJ-ESFP-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INFP-ESTJ-CONFLICT",
+      "locale": "en",
+      "run_id": "auto-i18n-en-543b89752413776927be",
+      "row_id": "V2-MBTI-PAIR-INFP-ESTJ-CONFLICT"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INFP-ESTJ-CONFLICT",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-31399ec0d01a411121b3",
+      "row_id": "V2-MBTI-PAIR-INFP-ESTJ-CONFLICT"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-CANCER-VIRGO-LONG-TERM",
+      "locale": "en",
+      "run_id": "auto-i18n-en-15d94e3e2dea3203d74f",
+      "row_id": "V2-ZODIAC-PAIR-CANCER-VIRGO-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-CANCER-VIRGO-LONG-TERM",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-091a5197351984976630",
+      "row_id": "V2-ZODIAC-PAIR-CANCER-VIRGO-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-CANCER-VIRGO-LONG-TERM",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-6158d0253ff8e8ee45f4",
+      "row_id": "V2-ZODIAC-PAIR-CANCER-VIRGO-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-TAURUS-PISCES-FRIENDSHIP",
+      "locale": "en",
+      "run_id": "auto-i18n-en-7a3a5588e618596b00e0",
+      "row_id": "V2-ZODIAC-PAIR-TAURUS-PISCES-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-TAURUS-PISCES-FRIENDSHIP",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-e9170382b65953483e35",
+      "row_id": "V2-ZODIAC-PAIR-TAURUS-PISCES-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-TAURUS-PISCES-FRIENDSHIP",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-a934822bfc690a4c4411",
+      "row_id": "V2-ZODIAC-PAIR-TAURUS-PISCES-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENFJ-ESTJ-FRIENDSHIP",
+      "locale": "en",
+      "run_id": "auto-i18n-en-93dd437ea04b4dd46d71",
+      "row_id": "V2-MBTI-PAIR-ENFJ-ESTJ-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENFJ-ESTJ-FRIENDSHIP",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-4ca57f626cfc55525d82",
+      "row_id": "V2-MBTI-PAIR-ENFJ-ESTJ-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-TAURUS-LIBRA-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-06c5681918a5ec4c25f3",
+      "row_id": "V2-ZODIAC-PAIR-TAURUS-LIBRA-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-TAURUS-LIBRA-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-ab025392f2934053a5f6",
+      "row_id": "V2-ZODIAC-PAIR-TAURUS-LIBRA-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-TAURUS-LIBRA-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-df8b25283bb7c464d03e",
+      "row_id": "V2-ZODIAC-PAIR-TAURUS-LIBRA-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-CANCER-LONG-TERM",
+      "locale": "en",
+      "run_id": "auto-i18n-en-160a0be5a1ced338f9fc",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-CANCER-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-CANCER-LONG-TERM",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-5508a96db347a1e74fd9",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-CANCER-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-CANCER-LONG-TERM",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-c4d569be6f2581fd4ea5",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-CANCER-LONG-TERM"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISFJ-ESFP-FRIENDSHIP",
+      "locale": "en",
+      "run_id": "auto-i18n-en-16f24faba5a7b29e85f3",
+      "row_id": "V2-MBTI-PAIR-ISFJ-ESFP-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISFJ-ESFP-FRIENDSHIP",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-fbb1e8ca588d25289ad1",
+      "row_id": "V2-MBTI-PAIR-ISFJ-ESFP-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LEO-LIBRA-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-4fa6352bb98b1c5a5e1e",
+      "row_id": "V2-ZODIAC-PAIR-LEO-LIBRA-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LEO-LIBRA-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-2cd9dee2845dd47207e9",
+      "row_id": "V2-ZODIAC-PAIR-LEO-LIBRA-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LEO-LIBRA-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-2569683e4c3f867224a8",
+      "row_id": "V2-ZODIAC-PAIR-LEO-LIBRA-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENFP-ESTJ-FRIENDSHIP",
+      "locale": "en",
+      "run_id": "auto-i18n-en-3b7df36baff3f39cff66",
+      "row_id": "V2-MBTI-PAIR-ENFP-ESTJ-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENFP-ESTJ-FRIENDSHIP",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-c48cbf3631516942c605",
+      "row_id": "V2-MBTI-PAIR-ENFP-ESTJ-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENFP-ESTJ-FRIENDSHIP",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-edfe5dbbe56980529a35",
+      "row_id": "V2-MBTI-PAIR-ENFP-ESTJ-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-VIRGO-CAPRICORN-LONG-TERM",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-c704b9ef0470c2ed159b",
+      "row_id": "V2-ZODIAC-PAIR-VIRGO-CAPRICORN-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-VIRGO-CAPRICORN-LONG-TERM",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-b1582a3f24701534beef",
+      "row_id": "V2-ZODIAC-PAIR-VIRGO-CAPRICORN-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-VIRGO-CAPRICORN-LONG-TERM",
+      "locale": "en",
+      "run_id": "auto-i18n-en-0f87c4420d1bf73e094e-replacement-01",
+      "row_id": "V2-ZODIAC-PAIR-VIRGO-CAPRICORN-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-CANCER-SCORPIO-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-cfc2b2fcb392ccd1fcd4",
+      "row_id": "V2-ZODIAC-PAIR-CANCER-SCORPIO-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-CANCER-SCORPIO-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-01a4288c9503cdc859fe",
+      "row_id": "V2-ZODIAC-PAIR-CANCER-SCORPIO-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-TAURUS-PISCES-CONFLICT",
+      "locale": "en",
+      "run_id": "auto-i18n-en-5a7fb1b237c2806ffe19",
+      "row_id": "V2-ZODIAC-PAIR-TAURUS-PISCES-CONFLICT"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ESFJ-ESFJ-FRIENDSHIP",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-f41b850f0ffe03b8ee61",
+      "row_id": "V2-MBTI-PAIR-ESFJ-ESFJ-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ESFJ-ESFJ-FRIENDSHIP",
+      "locale": "en",
+      "run_id": "auto-i18n-en-4a1d8859f5232ab51916-replacement-01",
+      "row_id": "V2-MBTI-PAIR-ESFJ-ESFJ-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-GEMINI-VIRGO-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-405b48e1535796b344b1",
+      "row_id": "V2-ZODIAC-PAIR-GEMINI-VIRGO-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-GEMINI-VIRGO-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-b7b488fdc39fa69ebf06",
+      "row_id": "V2-ZODIAC-PAIR-GEMINI-VIRGO-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-CANCER-LIBRA-FRIENDSHIP",
+      "locale": "en",
+      "run_id": "auto-i18n-en-2cafb37c302b3600a672",
+      "row_id": "V2-ZODIAC-PAIR-CANCER-LIBRA-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-CANCER-LIBRA-FRIENDSHIP",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-b8f905738d261509ecb6",
+      "row_id": "V2-ZODIAC-PAIR-CANCER-LIBRA-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INFP-ISFP-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-393dafaabd1a6a85fc15",
+      "row_id": "V2-MBTI-PAIR-INFP-ISFP-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INFP-ISFP-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-d10bd501e0f3a89bbf52",
+      "row_id": "V2-MBTI-PAIR-INFP-ISFP-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ESTJ-ESTP-LONG-TERM",
+      "locale": "en",
+      "run_id": "auto-i18n-en-235e1f5726316e3eea85",
+      "row_id": "V2-MBTI-PAIR-ESTJ-ESTP-LONG-TERM"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ESTJ-ESTP-LONG-TERM",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-31a7faf38994d1ae2173",
+      "row_id": "V2-MBTI-PAIR-ESTJ-ESTP-LONG-TERM"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ESTJ-ESTP-LONG-TERM",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-6068a4bc5b6805195d43",
+      "row_id": "V2-MBTI-PAIR-ESTJ-ESTP-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-TAURUS-VIRGO-LONG-TERM",
+      "locale": "en",
+      "run_id": "auto-i18n-en-4ff45ca2f3530c115329",
+      "row_id": "V2-ZODIAC-PAIR-TAURUS-VIRGO-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-TAURUS-VIRGO-LONG-TERM",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-7c19d80b9a4e775aacb7",
+      "row_id": "V2-ZODIAC-PAIR-TAURUS-VIRGO-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-TAURUS-VIRGO-LONG-TERM",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-b3d41c41bbeeb98c3c18",
+      "row_id": "V2-ZODIAC-PAIR-TAURUS-VIRGO-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-TAURUS-CAPRICORN-FRIENDSHIP",
+      "locale": "en",
+      "run_id": "auto-i18n-en-f10d4b01001e1a53986c",
+      "row_id": "V2-ZODIAC-PAIR-TAURUS-CAPRICORN-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-SAGITTARIUS-CAPRICORN-CONFLICT",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-63682dbb0d2478a0dd84",
+      "row_id": "V2-ZODIAC-PAIR-SAGITTARIUS-CAPRICORN-CONFLICT"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-SAGITTARIUS-CAPRICORN-CONFLICT",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-ed0a70075176d5597ec7",
+      "row_id": "V2-ZODIAC-PAIR-SAGITTARIUS-CAPRICORN-CONFLICT"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INFP-ESFP-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-80bfc144a9f510871cb5",
+      "row_id": "V2-MBTI-PAIR-INFP-ESFP-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INFP-ESFP-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-aeb74a666ee38f1bbdcf",
+      "row_id": "V2-MBTI-PAIR-INFP-ESFP-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-CANCER-CAPRICORN-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-9d2bdc09eb45584c742e",
+      "row_id": "V2-ZODIAC-PAIR-CANCER-CAPRICORN-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-CANCER-CAPRICORN-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-18daf3d964cb6fa3c20e",
+      "row_id": "V2-ZODIAC-PAIR-CANCER-CAPRICORN-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENFJ-ESTP-FRIENDSHIP",
+      "locale": "en",
+      "run_id": "auto-i18n-en-1167b2927cdfef802420",
+      "row_id": "V2-MBTI-PAIR-ENFJ-ESTP-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENFJ-ESTP-FRIENDSHIP",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-d989ca2a78edb8f1a417-replacement-01",
+      "row_id": "V2-MBTI-PAIR-ENFJ-ESTP-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISTP-ISFP-LONG-TERM",
+      "locale": "en",
+      "run_id": "auto-i18n-en-e8332d16adff9663e09d",
+      "row_id": "V2-MBTI-PAIR-ISTP-ISFP-LONG-TERM"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISTP-ISFP-LONG-TERM",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-a58016b82f05734287a3-replacement-01",
+      "row_id": "V2-MBTI-PAIR-ISTP-ISFP-LONG-TERM"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INFP-ESTJ-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-35432c4d61f7e7085a7c",
+      "row_id": "V2-MBTI-PAIR-INFP-ESTJ-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INFP-ESTJ-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-c181a4e410855f2a1f1a",
+      "row_id": "V2-MBTI-PAIR-INFP-ESTJ-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LIBRA-AQUARIUS-CONFLICT",
+      "locale": "en",
+      "run_id": "auto-i18n-en-24df0461339ac6c6002a",
+      "row_id": "V2-ZODIAC-PAIR-LIBRA-AQUARIUS-CONFLICT"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LIBRA-AQUARIUS-CONFLICT",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-c4608d61d2c05b768a03",
+      "row_id": "V2-ZODIAC-PAIR-LIBRA-AQUARIUS-CONFLICT"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LIBRA-AQUARIUS-CONFLICT",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-aa2641e5c5439eb278c5",
+      "row_id": "V2-ZODIAC-PAIR-LIBRA-AQUARIUS-CONFLICT"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-TAURUS-CANCER-CONFLICT",
+      "locale": "en",
+      "run_id": "auto-i18n-en-a1cd3b046bae1f0ca5ad",
+      "row_id": "V2-ZODIAC-PAIR-TAURUS-CANCER-CONFLICT"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-TAURUS-CANCER-CONFLICT",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-fd7a22b6980365ea76fa",
+      "row_id": "V2-ZODIAC-PAIR-TAURUS-CANCER-CONFLICT"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-TAURUS-CANCER-CONFLICT",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-0277848c418e0d053b74",
+      "row_id": "V2-ZODIAC-PAIR-TAURUS-CANCER-CONFLICT"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-SCORPIO-SCORPIO-CONFLICT",
+      "locale": "en",
+      "run_id": "auto-i18n-en-58ea8c5448a1cf1b7bf6",
+      "row_id": "V2-ZODIAC-PAIR-SCORPIO-SCORPIO-CONFLICT"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-SCORPIO-SCORPIO-CONFLICT",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-660c4e3c7892bdbe3ae8",
+      "row_id": "V2-ZODIAC-PAIR-SCORPIO-SCORPIO-CONFLICT"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-SCORPIO-SCORPIO-CONFLICT",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-9de78177c654266d22a0-replacement-01",
+      "row_id": "V2-ZODIAC-PAIR-SCORPIO-SCORPIO-CONFLICT"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-LIBRA-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-94b36af7ed76de9a5843",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-LIBRA-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-LIBRA-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-400ee69542f9d31784c3",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-LIBRA-WORK"
+    },
+    {
+      "article_id": "EXPANSION-50D-FORTUNE-0029",
+      "locale": "en",
+      "run_id": "auto-i18n-en-773c4c2fad12c9c55f4c",
+      "row_id": "ZIWEI-STAR-JUMEN"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-LIBRA-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-7c065af6f99672070b75",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-LIBRA-WORK"
+    },
+    {
+      "article_id": "EXPANSION-50D-FORTUNE-0029",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-641306d1c50b46429874",
+      "row_id": "ZIWEI-STAR-JUMEN"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-GEMINI-SAGITTARIUS-FRIENDSHIP",
+      "locale": "en",
+      "run_id": "auto-i18n-en-e82ecab545ac9dc89b96",
+      "row_id": "V2-ZODIAC-PAIR-GEMINI-SAGITTARIUS-FRIENDSHIP"
+    },
+    {
+      "article_id": "EXPANSION-50D-FORTUNE-0029",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-d7384dd77acd5b947ba1",
+      "row_id": "ZIWEI-STAR-JUMEN"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-GEMINI-SAGITTARIUS-FRIENDSHIP",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-4aa5c04f8f2b6577057b",
+      "row_id": "V2-ZODIAC-PAIR-GEMINI-SAGITTARIUS-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-GEMINI-SAGITTARIUS-FRIENDSHIP",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-dd3eccd5437bc16669cc",
+      "row_id": "V2-ZODIAC-PAIR-GEMINI-SAGITTARIUS-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-TAURUS-AQUARIUS-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-2d1ca701b6952ceccd7f",
+      "row_id": "V2-ZODIAC-PAIR-TAURUS-AQUARIUS-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-TAURUS-AQUARIUS-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-7b87a20edb3c13e69152",
+      "row_id": "V2-ZODIAC-PAIR-TAURUS-AQUARIUS-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-TAURUS-AQUARIUS-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-ffdec58a38180116c424",
+      "row_id": "V2-ZODIAC-PAIR-TAURUS-AQUARIUS-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISTP-ESTP-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-6cee62164123aada5b68",
+      "row_id": "V2-MBTI-PAIR-ISTP-ESTP-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISTP-ESTP-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-f266d747725ea68e96e5",
+      "row_id": "V2-MBTI-PAIR-ISTP-ESTP-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISTP-ESTP-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-c1fb14c29ea16bb99394",
+      "row_id": "V2-MBTI-PAIR-ISTP-ESTP-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INFJ-ISFP-CONFLICT",
+      "locale": "en",
+      "run_id": "auto-i18n-en-7e4c4cdcf848acdfbd1d",
+      "row_id": "V2-MBTI-PAIR-INFJ-ISFP-CONFLICT"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INFJ-ISFP-CONFLICT",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-8ab849448bd8c207fa1d",
+      "row_id": "V2-MBTI-PAIR-INFJ-ISFP-CONFLICT"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INFJ-ISFP-CONFLICT",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-4c21b61bcbcff8982bb5",
+      "row_id": "V2-MBTI-PAIR-INFJ-ISFP-CONFLICT"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-PISCES-PISCES-LONG-TERM",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-2b9e74a4b1821a7b6300",
+      "row_id": "V2-ZODIAC-PAIR-PISCES-PISCES-LONG-TERM"
+    },
+    {
+      "article_id": "TAROT-M04",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-1327e082a6d455c557ab",
+      "row_id": "TAROT-M04"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-PISCES-PISCES-LONG-TERM",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-090ba187b3df7f301fc2",
+      "row_id": "V2-ZODIAC-PAIR-PISCES-PISCES-LONG-TERM"
+    },
+    {
+      "article_id": "TAROT-M04",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-b023248f3149602dac9e-replacement-01",
+      "row_id": "TAROT-M04"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-AQUARIUS-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-dddedfa1acd9d3b7fcb2",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-AQUARIUS-WORK"
+    },
+    {
+      "article_id": "TAROT-M09",
+      "locale": "en",
+      "run_id": "auto-i18n-en-08f76864ca0c4acdae2e",
+      "row_id": "TAROT-M09"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-AQUARIUS-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-0b99f03af548bb973548",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-AQUARIUS-WORK"
+    },
+    {
+      "article_id": "TAROT-M09",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-95523927bacc387fb505",
+      "row_id": "TAROT-M09"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-AQUARIUS-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-1351dcccb46152f0ffcc",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-AQUARIUS-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-CAPRICORN-CAPRICORN-CONFLICT",
+      "locale": "en",
+      "run_id": "auto-i18n-en-0030cf23b58b26c98585",
+      "row_id": "V2-ZODIAC-PAIR-CAPRICORN-CAPRICORN-CONFLICT"
+    },
+    {
+      "article_id": "TAROT-M11",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-9a25ea1fba9d1b171e1b",
+      "row_id": "TAROT-M11"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-CAPRICORN-CAPRICORN-CONFLICT",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-f2cc28eec7de8d837d6b",
+      "row_id": "V2-ZODIAC-PAIR-CAPRICORN-CAPRICORN-CONFLICT"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-CAPRICORN-CAPRICORN-CONFLICT",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-3ce78cb291d2e9744a06",
+      "row_id": "V2-ZODIAC-PAIR-CAPRICORN-CAPRICORN-CONFLICT"
+    },
+    {
+      "article_id": "TAROT-PENTACLES-PAGE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-4b4271ca6c436e043bef",
+      "row_id": "TAROT-PENTACLES-PAGE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISFJ-ISFP-LONG-TERM",
+      "locale": "en",
+      "run_id": "auto-i18n-en-fbf8a7fbdef8467a110f",
+      "row_id": "V2-MBTI-PAIR-ISFJ-ISFP-LONG-TERM"
+    },
+    {
+      "article_id": "TAROT-PENTACLES-PAGE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-9aebd910e4bb5747e98d",
+      "row_id": "TAROT-PENTACLES-PAGE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISFJ-ISFP-LONG-TERM",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-4e14a96ad3ea4f596c44",
+      "row_id": "V2-MBTI-PAIR-ISFJ-ISFP-LONG-TERM"
+    },
+    {
+      "article_id": "TAROT-PENTACLES-PAGE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-ac576180c2c71c32f9fd",
+      "row_id": "TAROT-PENTACLES-PAGE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISFJ-ISFJ-FRIENDSHIP",
+      "locale": "en",
+      "run_id": "auto-i18n-en-49b2a697f4cfc1c461f8",
+      "row_id": "V2-MBTI-PAIR-ISFJ-ISFJ-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISFJ-ISFP-LONG-TERM",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-653f625d6f8de1d5e519",
+      "row_id": "V2-MBTI-PAIR-ISFJ-ISFP-LONG-TERM"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISFJ-ISFJ-FRIENDSHIP",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-ae17555e797556431ab5",
+      "row_id": "V2-MBTI-PAIR-ISFJ-ISFJ-FRIENDSHIP"
+    },
+    {
+      "article_id": "TAROT-M10",
+      "locale": "en",
+      "run_id": "auto-i18n-en-27aafcd9202db9f8118c",
+      "row_id": "TAROT-M10"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISFJ-ISFJ-FRIENDSHIP",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-4c53d9d7d29b4629c880",
+      "row_id": "V2-MBTI-PAIR-ISFJ-ISFJ-FRIENDSHIP"
+    },
+    {
+      "article_id": "TAROT-M10",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-2f7abfd776e8996aaa23",
+      "row_id": "TAROT-M10"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-VIRGO-PISCES-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-ddb66c6107629ebab401",
+      "row_id": "V2-ZODIAC-PAIR-VIRGO-PISCES-WORK"
+    },
+    {
+      "article_id": "TAROT-M10",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-28ef289bdebbffbddf01",
+      "row_id": "TAROT-M10"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-PISCES-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-243e21f8456f38a135b2",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-PISCES-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-PISCES-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-3d278b07e1502cdb62e4",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-PISCES-LOVE"
+    },
+    {
+      "article_id": "TAROT-M04",
+      "locale": "en",
+      "run_id": "auto-i18n-en-c5c88cb778a9148dac90",
+      "row_id": "TAROT-M04"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISFP-ESTP-LONG-TERM",
+      "locale": "en",
+      "run_id": "auto-i18n-en-c4d817f6491e95df2813",
+      "row_id": "V2-MBTI-PAIR-ISFP-ESTP-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-PISCES-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-4d4e6d7f0c6202f7f9b9",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-PISCES-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISFP-ESTP-LONG-TERM",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-804945d98bc4dd38b021",
+      "row_id": "V2-MBTI-PAIR-ISFP-ESTP-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-TAURUS-SAGITTARIUS-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-e95f1e49e0cb00ed9c60",
+      "row_id": "V2-ZODIAC-PAIR-TAURUS-SAGITTARIUS-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTP-ENTP-CONFLICT",
+      "locale": "en",
+      "run_id": "auto-i18n-en-c4c957e4e32ce63dcd92",
+      "row_id": "V2-MBTI-PAIR-ENTP-ENTP-CONFLICT"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-TAURUS-PISCES-LONG-TERM",
+      "locale": "en",
+      "run_id": "auto-i18n-en-feb5616eec5be75c0264",
+      "row_id": "V2-ZODIAC-PAIR-TAURUS-PISCES-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LIBRA-SCORPIO-FRIENDSHIP",
+      "locale": "en",
+      "run_id": "auto-i18n-en-2d8b90cb448ccbfa1c59",
+      "row_id": "V2-ZODIAC-PAIR-LIBRA-SCORPIO-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-SAGITTARIUS-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-994f3238fc62ed9a705a",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-SAGITTARIUS-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LEO-AQUARIUS-LONG-TERM",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-42436daa73ea1a0bc533",
+      "row_id": "V2-ZODIAC-PAIR-LEO-AQUARIUS-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LIBRA-SAGITTARIUS-LONG-TERM",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-b27b3a28918267cc6a66",
+      "row_id": "V2-ZODIAC-PAIR-LIBRA-SAGITTARIUS-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LIBRA-SAGITTARIUS-LONG-TERM",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-06bc7c09085769874a1b",
+      "row_id": "V2-ZODIAC-PAIR-LIBRA-SAGITTARIUS-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LEO-SAGITTARIUS-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-0878c8bd31f126033598",
+      "row_id": "V2-ZODIAC-PAIR-LEO-SAGITTARIUS-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LEO-SAGITTARIUS-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-a604df0024efd065548d",
+      "row_id": "V2-ZODIAC-PAIR-LEO-SAGITTARIUS-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LEO-SAGITTARIUS-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-5369bd3cf40371d47a4a",
+      "row_id": "V2-ZODIAC-PAIR-LEO-SAGITTARIUS-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-CANCER-CANCER-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-df31589a2685b147487c",
+      "row_id": "V2-ZODIAC-PAIR-CANCER-CANCER-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-CANCER-CANCER-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-a3dac18548598a36a0a5",
+      "row_id": "V2-ZODIAC-PAIR-CANCER-CANCER-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-CANCER-CANCER-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-25cc7c27ea3310960daf",
+      "row_id": "V2-ZODIAC-PAIR-CANCER-CANCER-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-VIRGO-CAPRICORN-CONFLICT",
+      "locale": "en",
+      "run_id": "auto-i18n-en-16eaae1d27925d8d3ce3",
+      "row_id": "V2-ZODIAC-PAIR-VIRGO-CAPRICORN-CONFLICT"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-SCORPIO-PISCES-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-753976bd6c95f25a7f16",
+      "row_id": "V2-ZODIAC-PAIR-SCORPIO-PISCES-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-SCORPIO-PISCES-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-434cb159bc1f67b92dc4",
+      "row_id": "V2-ZODIAC-PAIR-SCORPIO-PISCES-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-VIRGO-CAPRICORN-CONFLICT",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-d926a6ff02caf1de965b",
+      "row_id": "V2-ZODIAC-PAIR-VIRGO-CAPRICORN-CONFLICT"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-TAURUS-LEO-LONG-TERM",
+      "locale": "en",
+      "run_id": "auto-i18n-en-e5536e6651704b2cb4f7",
+      "row_id": "V2-ZODIAC-PAIR-TAURUS-LEO-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-SCORPIO-PISCES-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-5c60d00dd1f9c8e619b4",
+      "row_id": "V2-ZODIAC-PAIR-SCORPIO-PISCES-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-TAURUS-LEO-LONG-TERM",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-dc7b28640aa2c96e2b22",
+      "row_id": "V2-ZODIAC-PAIR-TAURUS-LEO-LONG-TERM"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTP-INTP-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-89b0f470ef4a7ee01051",
+      "row_id": "V2-MBTI-PAIR-INTP-INTP-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTP-INTP-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-d1612ae362e733006314",
+      "row_id": "V2-MBTI-PAIR-INTP-INTP-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTP-INTP-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-fc4b284686621452d10e",
+      "row_id": "V2-MBTI-PAIR-INTP-INTP-WORK"
+    },
+    {
+      "article_id": "V2-ZIWEI-QISHA-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-94f7540792cca3b8d32d",
+      "row_id": "V2-ZIWEI-QISHA-LOVE"
+    },
+    {
+      "article_id": "V2-ZIWEI-QISHA-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-01a76a53fce3e0ab116f",
+      "row_id": "V2-ZIWEI-QISHA-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTJ-INFP-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-a24b1270bce25fa46932",
+      "row_id": "V2-MBTI-PAIR-ENTJ-INFP-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTJ-INFP-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-f4d0e34461f1e602084d",
+      "row_id": "V2-MBTI-PAIR-ENTJ-INFP-WORK"
+    },
+    {
+      "article_id": "V2-ZIWEI-QISHA-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-58181f070fa0138b0fe8",
+      "row_id": "V2-ZIWEI-QISHA-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTJ-INFP-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-37e929d8c38a27597450",
+      "row_id": "V2-MBTI-PAIR-ENTJ-INFP-WORK"
+    },
+    {
+      "article_id": "V2-ZIWEI-TIANFU-STRESS",
+      "locale": "en",
+      "run_id": "auto-i18n-en-699a13bc69de8cbc4d55",
+      "row_id": "V2-ZIWEI-TIANFU-STRESS"
+    },
+    {
+      "article_id": "V2-ZIWEI-TIANFU-STRESS",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-2396c746a9d08e841838",
+      "row_id": "V2-ZIWEI-TIANFU-STRESS"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISTP-ESFP-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-a3bc500fe520ff0dcbb4",
+      "row_id": "V2-MBTI-PAIR-ISTP-ESFP-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISTP-ESFP-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-60e6537885257f21198c",
+      "row_id": "V2-MBTI-PAIR-ISTP-ESFP-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTP-INFJ-CONFLICT",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-594926dc8c57cf30c9f3",
+      "row_id": "V2-MBTI-PAIR-INTP-INFJ-CONFLICT"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTP-INFJ-CONFLICT",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-ada58215bf411e09298b",
+      "row_id": "V2-MBTI-PAIR-INTP-INFJ-CONFLICT"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-PISCES-LONG-TERM",
+      "locale": "en",
+      "run_id": "auto-i18n-en-70540efeb9d26bcd2545",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-PISCES-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-PISCES-LONG-TERM",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-1c81f581e6c6cd412f51",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-PISCES-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-PISCES-LONG-TERM",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-91f3f736073054195cae",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-PISCES-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-TAURUS-GEMINI-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-c0cd3a0a057f2c3579a4",
+      "row_id": "V2-ZODIAC-PAIR-TAURUS-GEMINI-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-TAURUS-GEMINI-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-cb6d4e48992c3461a402",
+      "row_id": "V2-ZODIAC-PAIR-TAURUS-GEMINI-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-TAURUS-GEMINI-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-b8ba87d004dde262985f",
+      "row_id": "V2-ZODIAC-PAIR-TAURUS-GEMINI-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENFJ-ESTP-LONG-TERM",
+      "locale": "en",
+      "run_id": "auto-i18n-en-812085694de71ce95064",
+      "row_id": "V2-MBTI-PAIR-ENFJ-ESTP-LONG-TERM"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENFJ-ESTP-LONG-TERM",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-c62f6a93b15040c18d55",
+      "row_id": "V2-MBTI-PAIR-ENFJ-ESTP-LONG-TERM"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENFJ-ESTP-LONG-TERM",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-65a16df3fcf18af25381",
+      "row_id": "V2-MBTI-PAIR-ENFJ-ESTP-LONG-TERM"
+    },
+    {
+      "article_id": "V2-BAZI-SHANGGUAN-MONEY",
+      "locale": "en",
+      "run_id": "auto-i18n-en-b7f0aaaf2dc8031a9bd4",
+      "row_id": "V2-BAZI-SHANGGUAN-MONEY"
+    },
+    {
+      "article_id": "V2-BAZI-SHANGGUAN-MONEY",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-355b633412929129ffe4",
+      "row_id": "V2-BAZI-SHANGGUAN-MONEY"
+    },
+    {
+      "article_id": "V2-BAZI-SHANGGUAN-MONEY",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-11523a73558f8bb18be7",
+      "row_id": "V2-BAZI-SHANGGUAN-MONEY"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTP-INFP-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-19b8eed88c408817d495",
+      "row_id": "V2-MBTI-PAIR-INTP-INFP-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTP-INFP-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-86da2f028695e0474e55",
+      "row_id": "V2-MBTI-PAIR-INTP-INFP-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-SCORPIO-SAGITTARIUS-LONG-TERM",
+      "locale": "en",
+      "run_id": "auto-i18n-en-898b7d58c0d41c2a57b3",
+      "row_id": "V2-ZODIAC-PAIR-SCORPIO-SAGITTARIUS-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-SCORPIO-SAGITTARIUS-LONG-TERM",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-8569f2b5193061720dcb",
+      "row_id": "V2-ZODIAC-PAIR-SCORPIO-SAGITTARIUS-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-SCORPIO-SAGITTARIUS-LONG-TERM",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-6c3066d4eb6124e0c972",
+      "row_id": "V2-ZODIAC-PAIR-SCORPIO-SAGITTARIUS-LONG-TERM"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTJ-ISTP-FRIENDSHIP",
+      "locale": "en",
+      "run_id": "auto-i18n-en-b5359f169edf68d38d87",
+      "row_id": "V2-MBTI-PAIR-INTJ-ISTP-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTJ-ISTP-FRIENDSHIP",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-4cb627f46b9c230768af",
+      "row_id": "V2-MBTI-PAIR-INTJ-ISTP-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENFJ-ESFJ-FRIENDSHIP",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-74a9d7efe0b150dc7429",
+      "row_id": "V2-MBTI-PAIR-ENFJ-ESFJ-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-TAROT-PENTACLES-KNIGHT-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-fedb76492617adbde812",
+      "row_id": "V2-TAROT-PENTACLES-KNIGHT-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-PENTACLES-QUEEN-MONEY",
+      "locale": "en",
+      "run_id": "auto-i18n-en-dc679ec7e35df7bc32e0",
+      "row_id": "V2-TAROT-PENTACLES-QUEEN-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-PENTACLES-QUEEN-MONEY",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-0a52279f28025f39999c",
+      "row_id": "V2-TAROT-PENTACLES-QUEEN-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-PENTACLES-QUEEN-MONEY",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-ead332a2b495e57978bc",
+      "row_id": "V2-TAROT-PENTACLES-QUEEN-MONEY"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ESFP-ESFP-CONFLICT",
+      "locale": "en",
+      "run_id": "auto-i18n-en-5ca26dedb823134076f5",
+      "row_id": "V2-MBTI-PAIR-ESFP-ESFP-CONFLICT"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ESFP-ESFP-CONFLICT",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-283e4da0a514260157e3",
+      "row_id": "V2-MBTI-PAIR-ESFP-ESFP-CONFLICT"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ESFP-ESFP-CONFLICT",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-a935d61db7e0aa6264f9",
+      "row_id": "V2-MBTI-PAIR-ESFP-ESFP-CONFLICT"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-CANCER-SCORPIO-CONFLICT",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-f5dc109a176ae07cab4d",
+      "row_id": "V2-ZODIAC-PAIR-CANCER-SCORPIO-CONFLICT"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-CANCER-SCORPIO-CONFLICT",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-a00750224de7d2d25985",
+      "row_id": "V2-ZODIAC-PAIR-CANCER-SCORPIO-CONFLICT"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISFJ-ESTP-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-6bdaaa873f61272692a5",
+      "row_id": "V2-MBTI-PAIR-ISFJ-ESTP-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INFJ-ISFP-FRIENDSHIP",
+      "locale": "en",
+      "run_id": "auto-i18n-en-cc8729ea107f504b6e73",
+      "row_id": "V2-MBTI-PAIR-INFJ-ISFP-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISTJ-ESFP-CONFLICT",
+      "locale": "en",
+      "run_id": "auto-i18n-en-3c077eb3c12b7d3da82b",
+      "row_id": "V2-MBTI-PAIR-ISTJ-ESFP-CONFLICT"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISTJ-ESFP-CONFLICT",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-a2937e5ebe6c75642d8a",
+      "row_id": "V2-MBTI-PAIR-ISTJ-ESFP-CONFLICT"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LIBRA-SCORPIO-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-e1369aaaa02d3e92a881",
+      "row_id": "V2-ZODIAC-PAIR-LIBRA-SCORPIO-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INFP-ENFJ-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-e3ba89daac5d42cfc51f",
+      "row_id": "V2-MBTI-PAIR-INFP-ENFJ-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTJ-ESTJ-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-5bab90a273f719be596c",
+      "row_id": "V2-MBTI-PAIR-ENTJ-ESTJ-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ESFJ-ESTP-FRIENDSHIP",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-b71fabbee4ae9082131e",
+      "row_id": "V2-MBTI-PAIR-ESFJ-ESTP-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-ZIWEI-TAIYIN-MONEY",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-51960589600595284848",
+      "row_id": "V2-ZIWEI-TAIYIN-MONEY"
+    },
+    {
+      "article_id": "V2-ZIWEI-TAIYIN-MONEY",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-7d091a2420b600a458da",
+      "row_id": "V2-ZIWEI-TAIYIN-MONEY"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INFJ-ISTJ-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-44920fa14dbd1511485a",
+      "row_id": "V2-MBTI-PAIR-INFJ-ISTJ-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-TEN-RELATIONSHIPS",
+      "locale": "en",
+      "run_id": "auto-i18n-en-cca51a2ca7916f611b79",
+      "row_id": "V2-TAROT-SWORDS-TEN-RELATIONSHIPS"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-TEN-RELATIONSHIPS",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-8a2b3591d0dacdc18c4b",
+      "row_id": "V2-TAROT-SWORDS-TEN-RELATIONSHIPS"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LEO-SCORPIO-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-6dc042b35adebffca100",
+      "row_id": "V2-ZODIAC-PAIR-LEO-SCORPIO-WORK"
+    },
+    {
+      "article_id": "V2-ZIWEI-POJUN-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-a1972488a023cacbdfee",
+      "row_id": "V2-ZIWEI-POJUN-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-SCORPIO-CAPRICORN-CONFLICT",
+      "locale": "en",
+      "run_id": "auto-i18n-en-c52be18387ffb65a7166",
+      "row_id": "V2-ZODIAC-PAIR-SCORPIO-CAPRICORN-CONFLICT"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-SCORPIO-CAPRICORN-CONFLICT",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-6a078ce566ef7ec0767c",
+      "row_id": "V2-ZODIAC-PAIR-SCORPIO-CAPRICORN-CONFLICT"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-AQUARIUS-LONG-TERM",
+      "locale": "en",
+      "run_id": "auto-i18n-en-e6d1e2a8ddea0f665d0d",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-AQUARIUS-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-AQUARIUS-LONG-TERM",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-0b73e9f931d78661399c",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-AQUARIUS-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-AQUARIUS-LONG-TERM",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-5bc5d806917600a7bcf5",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-AQUARIUS-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-SAGITTARIUS-AQUARIUS-LONG-TERM",
+      "locale": "en",
+      "run_id": "auto-i18n-en-91ae2e8f35ecb46d3db7",
+      "row_id": "V2-ZODIAC-PAIR-SAGITTARIUS-AQUARIUS-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-SAGITTARIUS-AQUARIUS-LONG-TERM",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-4829b3bc87944389fb42",
+      "row_id": "V2-ZODIAC-PAIR-SAGITTARIUS-AQUARIUS-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LEO-VIRGO-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-ab6c2b96796dcdc291fd",
+      "row_id": "V2-ZODIAC-PAIR-LEO-VIRGO-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LEO-VIRGO-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-3b617387574d055b200c",
+      "row_id": "V2-ZODIAC-PAIR-LEO-VIRGO-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LEO-CAPRICORN-LONG-TERM",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-e23d7b11d1318ea40d64",
+      "row_id": "V2-ZODIAC-PAIR-LEO-CAPRICORN-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LEO-CAPRICORN-LONG-TERM",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-8992831a0accdfa563e7",
+      "row_id": "V2-ZODIAC-PAIR-LEO-CAPRICORN-LONG-TERM"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISTJ-ISTP-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-f1bb827f8354357f617a",
+      "row_id": "V2-MBTI-PAIR-ISTJ-ISTP-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISTJ-ISTP-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-1e74afb44181fc0305e6",
+      "row_id": "V2-MBTI-PAIR-ISTJ-ISTP-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INFP-ENFJ-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-015d32d8c0a127971bfa",
+      "row_id": "V2-MBTI-PAIR-INFP-ENFJ-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INFP-ENFJ-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-7e0f8eeb42b71fa135d8",
+      "row_id": "V2-MBTI-PAIR-INFP-ENFJ-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENFJ-ESFP-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-7247bcf0ca18ea5380ad",
+      "row_id": "V2-MBTI-PAIR-ENFJ-ESFP-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENFJ-ESFP-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-cb2348e908a1ce866af5",
+      "row_id": "V2-MBTI-PAIR-ENFJ-ESFP-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LEO-VIRGO-LONG-TERM",
+      "locale": "en",
+      "run_id": "auto-i18n-en-9f726dfe3d858af037e0",
+      "row_id": "V2-ZODIAC-PAIR-LEO-VIRGO-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LEO-VIRGO-LONG-TERM",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-fefe12d9afb8e5e0fda2",
+      "row_id": "V2-ZODIAC-PAIR-LEO-VIRGO-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LEO-VIRGO-LONG-TERM",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-76af9a640c57f422d326",
+      "row_id": "V2-ZODIAC-PAIR-LEO-VIRGO-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-GEMINI-LIBRA-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-044e2492a60de532d8a4",
+      "row_id": "V2-ZODIAC-PAIR-GEMINI-LIBRA-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-GEMINI-LIBRA-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-e5b47cb0b9ae0712f8ae",
+      "row_id": "V2-ZODIAC-PAIR-GEMINI-LIBRA-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-GEMINI-LIBRA-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-53f830569810e7cadd67",
+      "row_id": "V2-ZODIAC-PAIR-GEMINI-LIBRA-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-AQUARIUS-FRIENDSHIP",
+      "locale": "en",
+      "run_id": "auto-i18n-en-fd2b577eb0e57fd4ac97",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-AQUARIUS-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-CANCER-LIBRA-LONG-TERM",
+      "locale": "en",
+      "run_id": "auto-i18n-en-1ac87b2914231ce49ca7",
+      "row_id": "V2-ZODIAC-PAIR-CANCER-LIBRA-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-CANCER-LIBRA-LONG-TERM",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-34a3b56dcfc8f1d3b377",
+      "row_id": "V2-ZODIAC-PAIR-CANCER-LIBRA-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-CANCER-LIBRA-LONG-TERM",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-f151f3c07491caef48cd",
+      "row_id": "V2-ZODIAC-PAIR-CANCER-LIBRA-LONG-TERM"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-TEN-MONEY",
+      "locale": "en",
+      "run_id": "auto-i18n-en-088782d13e8288dcbb9e",
+      "row_id": "V2-TAROT-SWORDS-TEN-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-TEN-MONEY",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-2103897fad2c4624691e",
+      "row_id": "V2-TAROT-SWORDS-TEN-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-SWORDS-TEN-MONEY",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-0402bcddbbe90d074643",
+      "row_id": "V2-TAROT-SWORDS-TEN-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-PENTACLES-TEN-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-e56a4a69d1f419ce72db",
+      "row_id": "V2-TAROT-PENTACLES-TEN-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-PENTACLES-TEN-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-451c4905b8b590a16e46",
+      "row_id": "V2-TAROT-PENTACLES-TEN-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-GEMINI-LONG-TERM",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-fc2c077742558e6ae16a",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-GEMINI-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-GEMINI-LONG-TERM",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-55d1eab4d6ef0a838e75",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-GEMINI-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-VIRGO-AQUARIUS-FRIENDSHIP",
+      "locale": "en",
+      "run_id": "auto-i18n-en-00c8edb7d5fb94acf8ae",
+      "row_id": "V2-ZODIAC-PAIR-VIRGO-AQUARIUS-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-VIRGO-AQUARIUS-FRIENDSHIP",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-5f3ebc68a8a31a4df56e",
+      "row_id": "V2-ZODIAC-PAIR-VIRGO-AQUARIUS-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-VIRGO-AQUARIUS-FRIENDSHIP",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-9fec4c05e55d536aeb60",
+      "row_id": "V2-ZODIAC-PAIR-VIRGO-AQUARIUS-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTP-ESFJ-LONG-TERM",
+      "locale": "en",
+      "run_id": "auto-i18n-en-93a1dd5a359f77aef223",
+      "row_id": "V2-MBTI-PAIR-INTP-ESFJ-LONG-TERM"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTP-ESFJ-LONG-TERM",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-c83d9658c486909e68d7",
+      "row_id": "V2-MBTI-PAIR-INTP-ESFJ-LONG-TERM"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTP-ESFJ-LONG-TERM",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-23200bdbf1cc5f49559f",
+      "row_id": "V2-MBTI-PAIR-INTP-ESFJ-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-VIRGO-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-6cb3719c3c7e8698d30d",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-VIRGO-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-VIRGO-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-b963a90d87c83436f3d7",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-VIRGO-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-VIRGO-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-c0ce8e15be78632e791c",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-VIRGO-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-TAURUS-FRIENDSHIP",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-f065721a0550048076da",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-TAURUS-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-ARIES-TAURUS-FRIENDSHIP",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-3e45c2a93aa31000d2e6",
+      "row_id": "V2-ZODIAC-PAIR-ARIES-TAURUS-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-VIRGO-CAPRICORN-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-a62aaaeddf6883308a23",
+      "row_id": "V2-ZODIAC-PAIR-VIRGO-CAPRICORN-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-VIRGO-CAPRICORN-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-8fa240b3641903ae5bf2",
+      "row_id": "V2-ZODIAC-PAIR-VIRGO-CAPRICORN-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-VIRGO-CAPRICORN-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-1f5ca3106012c6639848",
+      "row_id": "V2-ZODIAC-PAIR-VIRGO-CAPRICORN-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ESTJ-ESFJ-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-3613d44f3314a7697392",
+      "row_id": "V2-MBTI-PAIR-ESTJ-ESFJ-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ESTJ-ESFJ-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-8f5674dbc8e07a6f2cfe",
+      "row_id": "V2-MBTI-PAIR-ESTJ-ESFJ-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTJ-INFJ-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-3ac562146d302a658587",
+      "row_id": "V2-MBTI-PAIR-INTJ-INFJ-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTJ-INFJ-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-16a10e1cc4819a969e31",
+      "row_id": "V2-MBTI-PAIR-INTJ-INFJ-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTJ-INFJ-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-3df3dba02e8f07b4e533",
+      "row_id": "V2-MBTI-PAIR-INTJ-INFJ-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LIBRA-LIBRA-FRIENDSHIP",
+      "locale": "en",
+      "run_id": "auto-i18n-en-425433dc6bb1fe9f86a3",
+      "row_id": "V2-ZODIAC-PAIR-LIBRA-LIBRA-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LIBRA-LIBRA-FRIENDSHIP",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-b9d4d2b4ea14c606e6b5",
+      "row_id": "V2-ZODIAC-PAIR-LIBRA-LIBRA-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LIBRA-LIBRA-FRIENDSHIP",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-8730e8498e100d9badf0",
+      "row_id": "V2-ZODIAC-PAIR-LIBRA-LIBRA-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INFJ-ESTP-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-aa7ec2fd0f1367362a3a",
+      "row_id": "V2-MBTI-PAIR-INFJ-ESTP-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INFJ-ESTP-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-9d3f7a0c0f32be6d0cd0",
+      "row_id": "V2-MBTI-PAIR-INFJ-ESTP-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISTJ-ISFP-FRIENDSHIP",
+      "locale": "en",
+      "run_id": "auto-i18n-en-cdcda5288b2903902ab9",
+      "row_id": "V2-MBTI-PAIR-ISTJ-ISFP-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISTJ-ISFP-FRIENDSHIP",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-7bc9021c29f6f446b5f4",
+      "row_id": "V2-MBTI-PAIR-ISTJ-ISFP-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISTJ-ISFP-FRIENDSHIP",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-8833ad96cc7236910584",
+      "row_id": "V2-MBTI-PAIR-ISTJ-ISFP-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INFP-ESTP-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-b00529ce0afa09acd1b1",
+      "row_id": "V2-MBTI-PAIR-INFP-ESTP-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INFP-ESTP-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-26dddb3cebf84a819b16",
+      "row_id": "V2-MBTI-PAIR-INFP-ESTP-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISFJ-ESTP-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-c1917ef696e3699a279c",
+      "row_id": "V2-MBTI-PAIR-ISFJ-ESTP-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISFJ-ESTP-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-8822dd507867223bd39b",
+      "row_id": "V2-MBTI-PAIR-ISFJ-ESTP-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-CAPRICORN-PISCES-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-695ea5631f991622b502",
+      "row_id": "V2-ZODIAC-PAIR-CAPRICORN-PISCES-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-CAPRICORN-PISCES-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-e8e9eba2464bff4cc5d2",
+      "row_id": "V2-ZODIAC-PAIR-CAPRICORN-PISCES-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-CAPRICORN-PISCES-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-42c0fd06d2daedcaa5da",
+      "row_id": "V2-ZODIAC-PAIR-CAPRICORN-PISCES-LOVE"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTP-ISFP-LONG-TERM",
+      "locale": "en",
+      "run_id": "auto-i18n-en-59dd178908fff64b31ae",
+      "row_id": "V2-MBTI-PAIR-ENTP-ISFP-LONG-TERM"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTP-ISFP-LONG-TERM",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-75dabfbf77dff2f95712",
+      "row_id": "V2-MBTI-PAIR-ENTP-ISFP-LONG-TERM"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTP-ISFP-LONG-TERM",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-96f8dc4fba0a6b958068",
+      "row_id": "V2-MBTI-PAIR-ENTP-ISFP-LONG-TERM"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENFJ-ESTJ-LONG-TERM",
+      "locale": "en",
+      "run_id": "auto-i18n-en-262efbd2993f6a728504",
+      "row_id": "V2-MBTI-PAIR-ENFJ-ESTJ-LONG-TERM"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENFJ-ESTJ-LONG-TERM",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-d1277499940a5578d355",
+      "row_id": "V2-MBTI-PAIR-ENFJ-ESTJ-LONG-TERM"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENFJ-ESTJ-LONG-TERM",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-bf7e38d4038b70df36c9",
+      "row_id": "V2-MBTI-PAIR-ENFJ-ESTJ-LONG-TERM"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTP-INTP-CONFLICT",
+      "locale": "en",
+      "run_id": "auto-i18n-en-a8ed05d2e25ee17c2be5",
+      "row_id": "V2-MBTI-PAIR-INTP-INTP-CONFLICT"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTP-INTP-CONFLICT",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-c4af0f0dc50512daf6a0",
+      "row_id": "V2-MBTI-PAIR-INTP-INTP-CONFLICT"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTP-INTP-CONFLICT",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-e0a3a5610da9b44b297f",
+      "row_id": "V2-MBTI-PAIR-INTP-INTP-CONFLICT"
+    },
+    {
+      "article_id": "V2-TAROT-PENTACLES-FOUR-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-9a13b7139c505db44312",
+      "row_id": "V2-TAROT-PENTACLES-FOUR-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-PENTACLES-FOUR-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-ccd37300ac3205a8fe53",
+      "row_id": "V2-TAROT-PENTACLES-FOUR-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-PENTACLES-FOUR-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-fb6df5339d7067b4a70f",
+      "row_id": "V2-TAROT-PENTACLES-FOUR-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-TAURUS-SCORPIO-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-c772fdf2dc1262b112e3",
+      "row_id": "V2-ZODIAC-PAIR-TAURUS-SCORPIO-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-TAURUS-SCORPIO-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-5aa4691da5775e0c3d7b",
+      "row_id": "V2-ZODIAC-PAIR-TAURUS-SCORPIO-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-TAURUS-SCORPIO-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-e25e2038f7ca5b85b91f",
+      "row_id": "V2-ZODIAC-PAIR-TAURUS-SCORPIO-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-VIRGO-AQUARIUS-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-b12ee9f70c871b8a44e2",
+      "row_id": "V2-ZODIAC-PAIR-VIRGO-AQUARIUS-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-VIRGO-AQUARIUS-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-5d230b30c4dc903ace20",
+      "row_id": "V2-ZODIAC-PAIR-VIRGO-AQUARIUS-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-VIRGO-AQUARIUS-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-7d1e4387022d42229926",
+      "row_id": "V2-ZODIAC-PAIR-VIRGO-AQUARIUS-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTP-ISFJ-CONFLICT",
+      "locale": "en",
+      "run_id": "auto-i18n-en-f39fe6325fb4a7fc67a7",
+      "row_id": "V2-MBTI-PAIR-INTP-ISFJ-CONFLICT"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTP-ISFJ-CONFLICT",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-21bcddc917c05c6ef17b",
+      "row_id": "V2-MBTI-PAIR-INTP-ISFJ-CONFLICT"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-SAGITTARIUS-SAGITTARIUS-CONFLICT",
+      "locale": "en",
+      "run_id": "auto-i18n-en-2dde8eec26043427c055",
+      "row_id": "V2-ZODIAC-PAIR-SAGITTARIUS-SAGITTARIUS-CONFLICT"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-SAGITTARIUS-SAGITTARIUS-CONFLICT",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-dd86c2460964617fd644",
+      "row_id": "V2-ZODIAC-PAIR-SAGITTARIUS-SAGITTARIUS-CONFLICT"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-SAGITTARIUS-SAGITTARIUS-CONFLICT",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-b9580254a86c51053a72",
+      "row_id": "V2-ZODIAC-PAIR-SAGITTARIUS-SAGITTARIUS-CONFLICT"
+    },
+    {
+      "article_id": "V2-TAROT-PENTACLES-PAGE-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-bc2981437fc406aa663c",
+      "row_id": "V2-TAROT-PENTACLES-PAGE-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-PENTACLES-PAGE-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-96405ce069aecea36eee",
+      "row_id": "V2-TAROT-PENTACLES-PAGE-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-PENTACLES-PAGE-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-d0dd3552b30fbc705119",
+      "row_id": "V2-TAROT-PENTACLES-PAGE-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INFJ-ISTP-LONG-TERM",
+      "locale": "en",
+      "run_id": "auto-i18n-en-c12f9194de853b1d6efd",
+      "row_id": "V2-MBTI-PAIR-INFJ-ISTP-LONG-TERM"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INFJ-ISTP-LONG-TERM",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-03828a935d8526cfd7fb",
+      "row_id": "V2-MBTI-PAIR-INFJ-ISTP-LONG-TERM"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INFJ-ISTP-LONG-TERM",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-834af1b08702a9270553",
+      "row_id": "V2-MBTI-PAIR-INFJ-ISTP-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-TAURUS-AQUARIUS-FRIENDSHIP",
+      "locale": "en",
+      "run_id": "auto-i18n-en-df03854b4ebdd660eb84",
+      "row_id": "V2-ZODIAC-PAIR-TAURUS-AQUARIUS-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-TAURUS-AQUARIUS-FRIENDSHIP",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-be8b568f9a33a0fd57c3",
+      "row_id": "V2-ZODIAC-PAIR-TAURUS-AQUARIUS-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTJ-ENTJ-LONG-TERM",
+      "locale": "en",
+      "run_id": "auto-i18n-en-d428876dc4fc25f8bc8d",
+      "row_id": "V2-MBTI-PAIR-INTJ-ENTJ-LONG-TERM"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTJ-ENTJ-LONG-TERM",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-d5c0b086e8cec2adb73d",
+      "row_id": "V2-MBTI-PAIR-INTJ-ENTJ-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-GEMINI-SAGITTARIUS-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-db8efe57112fd3c7bbc1",
+      "row_id": "V2-ZODIAC-PAIR-GEMINI-SAGITTARIUS-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-GEMINI-SAGITTARIUS-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-c24afe5bb523028009ef",
+      "row_id": "V2-ZODIAC-PAIR-GEMINI-SAGITTARIUS-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-VIRGO-PISCES-LONG-TERM",
+      "locale": "en",
+      "run_id": "auto-i18n-en-067604ddde2357dd6c76",
+      "row_id": "V2-ZODIAC-PAIR-VIRGO-PISCES-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-VIRGO-PISCES-LONG-TERM",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-123733dbb8dee076d5fb",
+      "row_id": "V2-ZODIAC-PAIR-VIRGO-PISCES-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-VIRGO-PISCES-LONG-TERM",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-7a0972ce0310193cca02",
+      "row_id": "V2-ZODIAC-PAIR-VIRGO-PISCES-LONG-TERM"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENFP-ISTP-FRIENDSHIP",
+      "locale": "en",
+      "run_id": "auto-i18n-en-63ff0df5140aa805f9f8",
+      "row_id": "V2-MBTI-PAIR-ENFP-ISTP-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTJ-ESTJ-FRIENDSHIP",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-8bc6485152a97769d9ac",
+      "row_id": "V2-MBTI-PAIR-INTJ-ESTJ-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-INTJ-ESTJ-FRIENDSHIP",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-48e36016a3b21716a431",
+      "row_id": "V2-MBTI-PAIR-INTJ-ESTJ-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENFJ-ESFP-LONG-TERM",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-5e27db2e918bebfae52e",
+      "row_id": "V2-MBTI-PAIR-ENFJ-ESFP-LONG-TERM"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-TAURUS-SCORPIO-FRIENDSHIP",
+      "locale": "en",
+      "run_id": "auto-i18n-en-f821d9f7a0a96bf15788",
+      "row_id": "V2-ZODIAC-PAIR-TAURUS-SCORPIO-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-TAURUS-SCORPIO-FRIENDSHIP",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-f4e10728e2b2919b5cc1",
+      "row_id": "V2-ZODIAC-PAIR-TAURUS-SCORPIO-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-TAURUS-SCORPIO-FRIENDSHIP",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-94a57419a4723db9091e",
+      "row_id": "V2-ZODIAC-PAIR-TAURUS-SCORPIO-FRIENDSHIP"
+    },
+    {
+      "article_id": "ASTRO-EXPANSION-50E-0083",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-a10a343e592f623c9b8d",
+      "row_id": "MARS-ARIES"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISFP-ISFP-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-f754c70d76214aa1144d",
+      "row_id": "V2-MBTI-PAIR-ISFP-ISFP-LOVE"
+    },
+    {
+      "article_id": "ASTRO-EXPANSION-50E-0079",
+      "locale": "en",
+      "run_id": "auto-i18n-en-84871eee673e103fd725",
+      "row_id": "MERCURY-SAGITTARIUS"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ISFP-ISFP-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-36820aa580be3054a58b",
+      "row_id": "V2-MBTI-PAIR-ISFP-ISFP-LOVE"
+    },
+    {
+      "article_id": "ASTRO-EXPANSION-50E-0079",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-55bd4ffe6a28bfa1f7c1",
+      "row_id": "MERCURY-SAGITTARIUS"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTJ-ESFJ-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-1bde3a35016783185060",
+      "row_id": "V2-MBTI-PAIR-ENTJ-ESFJ-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENTJ-ESFJ-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-a238bfda8d294e602ff9",
+      "row_id": "V2-MBTI-PAIR-ENTJ-ESFJ-WORK"
+    },
+    {
+      "article_id": "ASTRO-EXPANSION-50E-0071",
+      "locale": "en",
+      "run_id": "auto-i18n-en-499beaf92aed7ddf1aee",
+      "row_id": "MERCURY-ARIES"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ENFP-ENFP-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-24f344f915cccba3356f",
+      "row_id": "V2-MBTI-PAIR-ENFP-ENFP-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-SAGITTARIUS-PISCES-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-0e6f4abd9384e970cc5a",
+      "row_id": "V2-ZODIAC-PAIR-SAGITTARIUS-PISCES-LOVE"
+    },
+    {
+      "article_id": "ASTRO-EXPANSION-50E-0073",
+      "locale": "en",
+      "run_id": "auto-i18n-en-fc8823bfd5ca3cb5aab0",
+      "row_id": "MERCURY-GEMINI"
+    },
+    {
+      "article_id": "ASTRO-EXPANSION-50E-0073",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-e4917a8a3e1ffbdc6bda",
+      "row_id": "MERCURY-GEMINI"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-SAGITTARIUS-PISCES-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-e401e21c3aa002c9b593",
+      "row_id": "V2-ZODIAC-PAIR-SAGITTARIUS-PISCES-LOVE"
+    },
+    {
+      "article_id": "ASTRO-EXPANSION-50E-0083",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-6a3ab8c82e7b54e35cb1",
+      "row_id": "MARS-ARIES"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-SAGITTARIUS-PISCES-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-f07a149537188fef1708",
+      "row_id": "V2-ZODIAC-PAIR-SAGITTARIUS-PISCES-LOVE"
+    },
+    {
+      "article_id": "ASTRO-EXPANSION-50E-0071",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-fc069792a36c6f0cffe5",
+      "row_id": "MERCURY-ARIES"
+    },
+    {
+      "article_id": "ASTRO-EXPANSION-50E-0071",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-d8903a58a46adbdd8c78",
+      "row_id": "MERCURY-ARIES"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LEO-SCORPIO-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-a94f7720c5e99993086d",
+      "row_id": "V2-ZODIAC-PAIR-LEO-SCORPIO-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-LEO-SCORPIO-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-77498aa12d0aae50ceb8",
+      "row_id": "V2-ZODIAC-PAIR-LEO-SCORPIO-LOVE"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-CANCER-LIBRA-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-def98e42e7d5423d918d",
+      "row_id": "V2-ZODIAC-PAIR-CANCER-LIBRA-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-CANCER-LIBRA-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-e3f129ccea93fa736c0d",
+      "row_id": "V2-ZODIAC-PAIR-CANCER-LIBRA-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-CANCER-LIBRA-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-d6073db0b2266d1db9cb",
+      "row_id": "V2-ZODIAC-PAIR-CANCER-LIBRA-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ESTP-ESFP-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-118359f082bda073e61b",
+      "row_id": "V2-MBTI-PAIR-ESTP-ESFP-WORK"
+    },
+    {
+      "article_id": "V2-MBTI-PAIR-ESTP-ESFP-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-267aa731e4098e5b8c51",
+      "row_id": "V2-MBTI-PAIR-ESTP-ESFP-WORK"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-GEMINI-VIRGO-FRIENDSHIP",
+      "locale": "en",
+      "run_id": "auto-i18n-en-81e4b876ea252c49bd1c",
+      "row_id": "V2-ZODIAC-PAIR-GEMINI-VIRGO-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-GEMINI-VIRGO-FRIENDSHIP",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-e5d7eeec7dac732d075d",
+      "row_id": "V2-ZODIAC-PAIR-GEMINI-VIRGO-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-ZODIAC-PAIR-GEMINI-VIRGO-FRIENDSHIP",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-3c6edd5290f223b9a83c",
+      "row_id": "V2-ZODIAC-PAIR-GEMINI-VIRGO-FRIENDSHIP"
+    },
+    {
+      "article_id": "V2-TAROT-MAGICIAN-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-c86697b04b1948137c49",
+      "row_id": "V2-TAROT-MAGICIAN-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-MAGICIAN-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-3f450c3f663e7dde91d3",
+      "row_id": "V2-TAROT-MAGICIAN-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-HIGH-PRIESTESS-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-e723e7c4b9b33427cd67",
+      "row_id": "V2-TAROT-HIGH-PRIESTESS-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-EMPRESS-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-bd5e3ab632ed8c576ce7",
+      "row_id": "V2-TAROT-EMPRESS-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-EMPRESS-RELATIONSHIPS",
+      "locale": "en",
+      "run_id": "auto-i18n-en-37c3183e249549fb6d08",
+      "row_id": "V2-TAROT-EMPRESS-RELATIONSHIPS"
+    },
+    {
+      "article_id": "V2-TAROT-EMPRESS-RELATIONSHIPS",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-4a0ffb158d3f88d8e268",
+      "row_id": "V2-TAROT-EMPRESS-RELATIONSHIPS"
+    },
+    {
+      "article_id": "V2-TAROT-EMPRESS-RELATIONSHIPS",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-a8b9a964b581d881e506",
+      "row_id": "V2-TAROT-EMPRESS-RELATIONSHIPS"
+    },
+    {
+      "article_id": "V2-TAROT-EMPRESS-MONEY",
+      "locale": "en",
+      "run_id": "auto-i18n-en-ae1db201c21ca27213e5",
+      "row_id": "V2-TAROT-EMPRESS-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-EMPRESS-MONEY",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-7d1be08e74320e68f7d1",
+      "row_id": "V2-TAROT-EMPRESS-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-EMPRESS-STRESS",
+      "locale": "en",
+      "run_id": "auto-i18n-en-4e2d4cd0320cb571acf8",
+      "row_id": "V2-TAROT-EMPRESS-STRESS"
+    },
+    {
+      "article_id": "V2-TAROT-EMPRESS-STRESS",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-413c861338e46c1a2278",
+      "row_id": "V2-TAROT-EMPRESS-STRESS"
+    },
+    {
+      "article_id": "V2-TAROT-EMPRESS-STRESS",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-c6f62a5dfa56b820630c",
+      "row_id": "V2-TAROT-EMPRESS-STRESS"
+    },
+    {
+      "article_id": "V2-TAROT-EMPEROR-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-0d44b89a266e679ee863",
+      "row_id": "V2-TAROT-EMPEROR-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-EMPEROR-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-e4be42ec0d5f1644dfec",
+      "row_id": "V2-TAROT-EMPEROR-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-EMPEROR-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-bc91660554363e6fdd4f",
+      "row_id": "V2-TAROT-EMPEROR-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-MAGICIAN-RELATIONSHIPS",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-b52b88bfeb5dad9b8b47-replacement-01",
+      "row_id": "V2-TAROT-MAGICIAN-RELATIONSHIPS"
+    },
+    {
+      "article_id": "V2-TAROT-HIEROPHANT-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-ad541d6ad1569d15523e",
+      "row_id": "V2-TAROT-HIEROPHANT-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-HIEROPHANT-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-e86341f10be93e6e5826",
+      "row_id": "V2-TAROT-HIEROPHANT-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-HIEROPHANT-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-baf3de44f8ee3a4d00e2",
+      "row_id": "V2-TAROT-HIEROPHANT-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-LOVERS-STRESS",
+      "locale": "en",
+      "run_id": "auto-i18n-en-f9c8bacff4c03da47e9e",
+      "row_id": "V2-TAROT-LOVERS-STRESS"
+    },
+    {
+      "article_id": "V2-TAROT-LOVERS-STRESS",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-00ed4abfb9a4bf80aee4",
+      "row_id": "V2-TAROT-LOVERS-STRESS"
+    },
+    {
+      "article_id": "V2-TAROT-LOVERS-STRESS",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-9312f038992d6cf92c18",
+      "row_id": "V2-TAROT-LOVERS-STRESS"
+    },
+    {
+      "article_id": "V2-TAROT-CHARIOT-RELATIONSHIPS",
+      "locale": "en",
+      "run_id": "auto-i18n-en-37b4e34875d3cbd1e001",
+      "row_id": "V2-TAROT-CHARIOT-RELATIONSHIPS"
+    },
+    {
+      "article_id": "V2-TAROT-CHARIOT-RELATIONSHIPS",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-45215234d3849c9c61b3",
+      "row_id": "V2-TAROT-CHARIOT-RELATIONSHIPS"
+    },
+    {
+      "article_id": "V2-TAROT-CHARIOT-LOVE",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-2d7a804e995f016481c1",
+      "row_id": "V2-TAROT-CHARIOT-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-CHARIOT-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-71ab0ca3c7a1e707c2c7",
+      "row_id": "V2-TAROT-CHARIOT-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-CHARIOT-STRESS",
+      "locale": "en",
+      "run_id": "auto-i18n-en-733d48f1d9ae22c30a1f",
+      "row_id": "V2-TAROT-CHARIOT-STRESS"
+    },
+    {
+      "article_id": "V2-TAROT-CHARIOT-STRESS",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-c369ac4d9f347f941086",
+      "row_id": "V2-TAROT-CHARIOT-STRESS"
+    },
+    {
+      "article_id": "V2-TAROT-CHARIOT-STRESS",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-643245d72e6b592a22ac",
+      "row_id": "V2-TAROT-CHARIOT-STRESS"
+    },
+    {
+      "article_id": "V2-TAROT-STRENGTH-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-adfb43275f35af5f2ef0",
+      "row_id": "V2-TAROT-STRENGTH-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-STRENGTH-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-9e0818ff96cee55c8d5d",
+      "row_id": "V2-TAROT-STRENGTH-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-CHARIOT-MONEY",
+      "locale": "en",
+      "run_id": "auto-i18n-en-716c23619d20b2125d74",
+      "row_id": "V2-TAROT-CHARIOT-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-CHARIOT-MONEY",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-09244d755baec8a6ebbb",
+      "row_id": "V2-TAROT-CHARIOT-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-CHARIOT-MONEY",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-340c6896e94c19b5251c",
+      "row_id": "V2-TAROT-CHARIOT-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-STRENGTH-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-6ccc20d589c65b12641d",
+      "row_id": "V2-TAROT-STRENGTH-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-STRENGTH-LOVE",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-54efabd5a38f6d59c621",
+      "row_id": "V2-TAROT-STRENGTH-LOVE"
+    },
+    {
+      "article_id": "V2-TAROT-HIGH-PRIESTESS-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-72870aaf3c0f00f87a02-replacement-01",
+      "row_id": "V2-TAROT-HIGH-PRIESTESS-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-HERMIT-MONEY",
+      "locale": "en",
+      "run_id": "auto-i18n-en-13b7947a8656de7efbb3",
+      "row_id": "V2-TAROT-HERMIT-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-HERMIT-MONEY",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-5251e39959775e1248aa",
+      "row_id": "V2-TAROT-HERMIT-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-HERMIT-MONEY",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-7c83a3efe089a0f4ff8e",
+      "row_id": "V2-TAROT-HERMIT-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-HERMIT-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-d53f798b0fdadc13758c",
+      "row_id": "V2-TAROT-HERMIT-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-HERMIT-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-756b037c1be07f1544d4",
+      "row_id": "V2-TAROT-HERMIT-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-WHEEL-OF-FORTUNE-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-b94680e802cd8f3f1fab",
+      "row_id": "V2-TAROT-WHEEL-OF-FORTUNE-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-WHEEL-OF-FORTUNE-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-1d0011d6088d156236ff",
+      "row_id": "V2-TAROT-WHEEL-OF-FORTUNE-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-WHEEL-OF-FORTUNE-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-76f833b397c845d3b168",
+      "row_id": "V2-TAROT-WHEEL-OF-FORTUNE-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-WHEEL-OF-FORTUNE-MONEY",
+      "locale": "en",
+      "run_id": "auto-i18n-en-2bc9b50b375819231f75",
+      "row_id": "V2-TAROT-WHEEL-OF-FORTUNE-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-WHEEL-OF-FORTUNE-MONEY",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-fa9b92fe8990d06989ca",
+      "row_id": "V2-TAROT-WHEEL-OF-FORTUNE-MONEY"
+    },
+    {
+      "article_id": "V2-TAROT-JUSTICE-WORK",
+      "locale": "en",
+      "run_id": "auto-i18n-en-d6d9078d88cb14482dba",
+      "row_id": "V2-TAROT-JUSTICE-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-JUSTICE-WORK",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-bfa6b49d8a959b1969b2",
+      "row_id": "V2-TAROT-JUSTICE-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-JUSTICE-WORK",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-f0011a5875c754becff6",
+      "row_id": "V2-TAROT-JUSTICE-WORK"
+    },
+    {
+      "article_id": "V2-TAROT-WHEEL-OF-FORTUNE-LOVE",
+      "locale": "en",
+      "run_id": "auto-i18n-en-fff8b4967a813ff0d97f",
+      "row_id": "V2-TAROT-WHEEL-OF-FORTUNE-LOVE"
+    }
+  ],
+  "unresolved": [
+    {
+      "article_id": "TAROT-BASE-01",
+      "locale": "en",
+      "run_id": "i18n-native-tarot-en-0006",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "TAROT-BASE-01",
+      "locale": "ja",
+      "run_id": "i18n-native-tarot-ja-0002",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "TAROT-BASE-01",
+      "locale": "ko",
+      "run_id": "i18n-native-tarot-ko-0002",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "CODEX-EMERGENCY-NEW-A-001",
+      "locale": "en",
+      "run_id": "codex-emergency-i18n-20260726-codex-emergency-new-a-001",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "CODEX-EMERGENCY-NEW-A-001",
+      "locale": "ja",
+      "run_id": "codex-emergency-i18n-20260726-codex-emergency-new-a-001",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "CODEX-EMERGENCY-NEW-A-001",
+      "locale": "ko",
+      "run_id": "codex-emergency-i18n-20260726-codex-emergency-new-a-001",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "CODEX-EMERGENCY-NEW-A-002",
+      "locale": "en",
+      "run_id": "codex-emergency-i18n-20260726-codex-emergency-new-a-002",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "CODEX-EMERGENCY-NEW-A-002",
+      "locale": "ja",
+      "run_id": "codex-emergency-i18n-20260726-codex-emergency-new-a-002",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "CODEX-EMERGENCY-NEW-A-002",
+      "locale": "ko",
+      "run_id": "codex-emergency-i18n-20260726-codex-emergency-new-a-002",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "CODEX-EMERGENCY-NEW-B-001",
+      "locale": "en",
+      "run_id": "codex-emergency-i18n-20260726-codex-emergency-new-b-001",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "CODEX-EMERGENCY-NEW-B-001",
+      "locale": "ja",
+      "run_id": "codex-emergency-i18n-20260726-codex-emergency-new-b-001",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "CODEX-EMERGENCY-NEW-B-001",
+      "locale": "ko",
+      "run_id": "codex-emergency-i18n-20260726-codex-emergency-new-b-001",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "CODEX-EMERGENCY-NEW-B-002",
+      "locale": "en",
+      "run_id": "codex-emergency-i18n-20260726-codex-emergency-new-b-002",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "CODEX-EMERGENCY-NEW-B-002",
+      "locale": "ja",
+      "run_id": "codex-emergency-i18n-20260726-codex-emergency-new-b-002",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "CODEX-EMERGENCY-NEW-B-002",
+      "locale": "ko",
+      "run_id": "codex-emergency-i18n-20260726-codex-emergency-new-b-002",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "ASTRO-BASE-02",
+      "locale": "en",
+      "run_id": "codex-emergency-i18n-20260726-astro-base-02",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "ASTRO-BASE-02",
+      "locale": "ja",
+      "run_id": "codex-emergency-i18n-20260726-astro-base-02",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "ASTRO-BASE-02",
+      "locale": "ko",
+      "run_id": "codex-emergency-i18n-20260726-astro-base-02",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "ASTRO-BASE-03",
+      "locale": "en",
+      "run_id": "auto-i18n-en-aa637e1bf05d3ad21429-replacement-01",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "ASTRO-BASE-03",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-720c2bc93ab061fd1caf",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "ASTRO-BASE-03",
+      "locale": "ko",
+      "run_id": "codex-emergency-i18n-20260726-astro-base-03",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "ASTRO-LOVE-01",
+      "locale": "en",
+      "run_id": "auto-i18n-en-4f04d2097863fac9e068",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "THEME-LOVE-05",
+      "locale": "en",
+      "run_id": "auto-i18n-en-499c50533b73ba9c60ce-replacement-01",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "THEME-LOVE-09",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-28e233cc16e1d2d0af97-replacement-01",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "TAROT-M16",
+      "locale": "en",
+      "run_id": "auto-i18n-en-32fdbbd4dfe6f53e5dc1",
+      "candidate_row_ids": [
+        "V2-TAROT-TOWER-LOVE",
+        "V2-TAROT-TOWER-MONEY",
+        "V2-TAROT-TOWER-RELATIONSHIPS",
+        "V2-TAROT-TOWER-STRESS",
+        "V2-TAROT-TOWER-WORK"
+      ],
+      "outside_fixed_matrix": false
+    },
+    {
+      "article_id": "TAROT-M13",
+      "locale": "en",
+      "run_id": "auto-i18n-en-0faa41d295f25f2d8946",
+      "candidate_row_ids": [
+        "V2-TAROT-DEATH-LOVE",
+        "V2-TAROT-DEATH-MONEY",
+        "V2-TAROT-DEATH-RELATIONSHIPS",
+        "V2-TAROT-DEATH-STRESS",
+        "V2-TAROT-DEATH-WORK"
+      ],
+      "outside_fixed_matrix": false
+    },
+    {
+      "article_id": "TAROT-M14",
+      "locale": "en",
+      "run_id": "auto-i18n-en-bd7c3d7eff996a19ee51",
+      "candidate_row_ids": [
+        "V2-TAROT-TEMPERANCE-LOVE",
+        "V2-TAROT-TEMPERANCE-MONEY",
+        "V2-TAROT-TEMPERANCE-RELATIONSHIPS",
+        "V2-TAROT-TEMPERANCE-STRESS",
+        "V2-TAROT-TEMPERANCE-WORK"
+      ],
+      "outside_fixed_matrix": false
+    },
+    {
+      "article_id": "P0-TAROT-B4DD5B9EA806",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-72297bd598a8abee7ef4",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "P0-TAROT-B4DD5B9EA806",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-c4edf5b96e1e07bd433e",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "P0-TAROT-B4DD5B9EA806",
+      "locale": "en",
+      "run_id": "auto-i18n-en-79a9c555d64a1dc197b2",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "ASTRO-LOVE-01",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-391d052f33bf8d4f7b12",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "P0-TAROT-89AC8341A6EF",
+      "locale": "en",
+      "run_id": "auto-i18n-en-4c96a8211ab4d267f216",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "P0-TAROT-89AC8341A6EF",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-dfcf15fcbb25cf97dc16",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "P0-TAROT-89AC8341A6EF",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-f27547593f9ad93030fb-replacement-01",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "ASTRO-EXPANSION-50D-0033",
+      "locale": "en",
+      "run_id": "auto-i18n-en-2bb85b45102ed01d684a",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "ASTRO-EXPANSION-50D-0040",
+      "locale": "en",
+      "run_id": "auto-i18n-en-bc408a1c5d57402377f1",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "ASTRO-EXPANSION-50D-0043",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-73a1a4667ebad8b544ed",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "THEME-CAREER-01",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-e0fe59baef04b77530f7",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "CHART-BASE-01",
+      "locale": "en",
+      "run_id": "auto-i18n-en-1baf5e5e9417be347fbb",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "THEME-CAREER-11",
+      "locale": "en",
+      "run_id": "auto-i18n-en-ac55678b327704847236",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "CHART-BASE-02",
+      "locale": "en",
+      "run_id": "auto-i18n-en-e732ef9876b354d85329",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "CHART-ZIWEI-09",
+      "locale": "en",
+      "run_id": "auto-i18n-en-3b4dff1336ca436acd9a",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "CHART-ZIWEI-11",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-9feceb1481cef6bab2a1",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "CHART-ZIWEI-12",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-fb712dfb02236d7044b1",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "EXPANSION-50D-FORTUNE-0037",
+      "locale": "en",
+      "run_id": "auto-i18n-en-8dc87146ee77173eceb4",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "THEME-CAREER-04",
+      "locale": "en",
+      "run_id": "auto-i18n-en-08b4d82d5775934eaadd",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "THEME-CAREER-04",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-13b326f68b1873800bf3",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "THEME-CAREER-01",
+      "locale": "en",
+      "run_id": "auto-i18n-en-b24f2da52b4ac2649446",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "THEME-CAREER-06",
+      "locale": "en",
+      "run_id": "auto-i18n-en-28412a29320116063017",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "THEME-CAREER-06",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-1449913167692bda225d",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "THEME-CAREER-06",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-9438b00b0161bd286f99",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "THEME-CAREER-05",
+      "locale": "en",
+      "run_id": "auto-i18n-en-d6df9ab34a1edfd1791c",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "THEME-CAREER-05",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-e1849b070aee521966b2",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "THEME-CAREER-08",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-bfd93645a0cfa65b5c6c",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "THEME-CAREER-10",
+      "locale": "en",
+      "run_id": "auto-i18n-en-0e5e942db3c5f801a1c8",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "THEME-CAREER-10",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-e037223aac67187818c2",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "THEME-CAREER-10",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-a44bf890b6af20cd3687",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "CHART-BASE-01",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-9a171b7f7b289cd8430a",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "THEME-CAREER-11",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-a6dd81c8f0001581204f",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "THEME-CAREER-11",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-f956596c77a3e77a115a",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "CHART-BASE-02",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-874fe21e5adc4d26a191",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "CHART-BASE-02",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-8878fd65af20a62dbd8f",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "CHART-ZIWEI-05",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-cbaa72f701ea1c4f9094",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "CHART-ZIWEI-05",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-5afa0b97d486fb2b6bf6",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "CHART-ZIWEI-09",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-f8a74e85b07bc4fe9a84",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "CHART-ZIWEI-12",
+      "locale": "en",
+      "run_id": "auto-i18n-en-2660982d8ea90d5a0617",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "CHART-ZIWEI-STAR-01",
+      "locale": "en",
+      "run_id": "auto-i18n-en-7f2528d9a7672fd777b0",
+      "candidate_row_ids": [
+        "V2-ZIWEI-ZIWEI-LOVE",
+        "V2-ZIWEI-ZIWEI-MONEY",
+        "V2-ZIWEI-ZIWEI-RELATIONSHIPS",
+        "V2-ZIWEI-ZIWEI-STRESS",
+        "V2-ZIWEI-ZIWEI-WORK"
+      ],
+      "outside_fixed_matrix": false
+    },
+    {
+      "article_id": "CHART-ZIWEI-STAR-01",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-6b78c0e42646495a9c0b",
+      "candidate_row_ids": [
+        "V2-ZIWEI-ZIWEI-LOVE",
+        "V2-ZIWEI-ZIWEI-MONEY",
+        "V2-ZIWEI-ZIWEI-RELATIONSHIPS",
+        "V2-ZIWEI-ZIWEI-STRESS",
+        "V2-ZIWEI-ZIWEI-WORK"
+      ],
+      "outside_fixed_matrix": false
+    },
+    {
+      "article_id": "CHART-ZIWEI-11",
+      "locale": "en",
+      "run_id": "auto-i18n-en-66e0371a2857f216de7d",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "CHART-ZIWEI-STAR-05",
+      "locale": "en",
+      "run_id": "auto-i18n-en-3e9fdbc07384e23ebcbc",
+      "candidate_row_ids": [
+        "V2-ZIWEI-TIANTONG-LOVE",
+        "V2-ZIWEI-TIANTONG-MONEY",
+        "V2-ZIWEI-TIANTONG-RELATIONSHIPS",
+        "V2-ZIWEI-TIANTONG-STRESS",
+        "V2-ZIWEI-TIANTONG-WORK"
+      ],
+      "outside_fixed_matrix": false
+    },
+    {
+      "article_id": "CHART-ZIWEI-STAR-05",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-fd33c50c49630a8730ac",
+      "candidate_row_ids": [
+        "V2-ZIWEI-TIANTONG-LOVE",
+        "V2-ZIWEI-TIANTONG-MONEY",
+        "V2-ZIWEI-TIANTONG-RELATIONSHIPS",
+        "V2-ZIWEI-TIANTONG-STRESS",
+        "V2-ZIWEI-TIANTONG-WORK"
+      ],
+      "outside_fixed_matrix": false
+    },
+    {
+      "article_id": "CHART-ZIWEI-STAR-02",
+      "locale": "en",
+      "run_id": "auto-i18n-en-dde5cc15156bec6f4a3f",
+      "candidate_row_ids": [
+        "V2-ZIWEI-TIANJI-LOVE",
+        "V2-ZIWEI-TIANJI-MONEY",
+        "V2-ZIWEI-TIANJI-RELATIONSHIPS",
+        "V2-ZIWEI-TIANJI-STRESS",
+        "V2-ZIWEI-TIANJI-WORK"
+      ],
+      "outside_fixed_matrix": false
+    },
+    {
+      "article_id": "CHART-ZIWEI-STAR-02",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-87e0a32641c1861f617a",
+      "candidate_row_ids": [
+        "V2-ZIWEI-TIANJI-LOVE",
+        "V2-ZIWEI-TIANJI-MONEY",
+        "V2-ZIWEI-TIANJI-RELATIONSHIPS",
+        "V2-ZIWEI-TIANJI-STRESS",
+        "V2-ZIWEI-TIANJI-WORK"
+      ],
+      "outside_fixed_matrix": false
+    },
+    {
+      "article_id": "CHART-ZIWEI-STAR-06",
+      "locale": "en",
+      "run_id": "auto-i18n-en-81ce3c2037cd3739eed8",
+      "candidate_row_ids": [
+        "V2-ZIWEI-LIANZHEN-LOVE",
+        "V2-ZIWEI-LIANZHEN-MONEY",
+        "V2-ZIWEI-LIANZHEN-RELATIONSHIPS",
+        "V2-ZIWEI-LIANZHEN-STRESS",
+        "V2-ZIWEI-LIANZHEN-WORK"
+      ],
+      "outside_fixed_matrix": false
+    },
+    {
+      "article_id": "CHART-ZIWEI-STAR-06",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-cedf1d0de78a7738c0b0",
+      "candidate_row_ids": [
+        "V2-ZIWEI-LIANZHEN-LOVE",
+        "V2-ZIWEI-LIANZHEN-MONEY",
+        "V2-ZIWEI-LIANZHEN-RELATIONSHIPS",
+        "V2-ZIWEI-LIANZHEN-STRESS",
+        "V2-ZIWEI-LIANZHEN-WORK"
+      ],
+      "outside_fixed_matrix": false
+    },
+    {
+      "article_id": "CHART-ZIWEI-STAR-07",
+      "locale": "en",
+      "run_id": "auto-i18n-en-0231db1c3e05a3fd14f7",
+      "candidate_row_ids": [
+        "V2-ZIWEI-TIANFU-LOVE",
+        "V2-ZIWEI-TIANFU-MONEY",
+        "V2-ZIWEI-TIANFU-RELATIONSHIPS",
+        "V2-ZIWEI-TIANFU-STRESS",
+        "V2-ZIWEI-TIANFU-WORK"
+      ],
+      "outside_fixed_matrix": false
+    },
+    {
+      "article_id": "CHART-ZIWEI-STAR-07",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-6819d7cc2fc72d23b1af",
+      "candidate_row_ids": [
+        "V2-ZIWEI-TIANFU-LOVE",
+        "V2-ZIWEI-TIANFU-MONEY",
+        "V2-ZIWEI-TIANFU-RELATIONSHIPS",
+        "V2-ZIWEI-TIANFU-STRESS",
+        "V2-ZIWEI-TIANFU-WORK"
+      ],
+      "outside_fixed_matrix": false
+    },
+    {
+      "article_id": "CHART-BAZI-05",
+      "locale": "en",
+      "run_id": "auto-i18n-en-fee9ba12e7ecbdd95f20",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "CHART-BAZI-05",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-728ec323a0ea48deda9b",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "CHART-BAZI-04",
+      "locale": "en",
+      "run_id": "auto-i18n-en-a2f9c4255cfea85c0e6a",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "EXPANSION-50D-FORTUNE-0033",
+      "locale": "en",
+      "run_id": "auto-i18n-en-78901f930f3b7e6aa5f4",
+      "candidate_row_ids": [
+        "V2-ZIWEI-POJUN-LOVE",
+        "V2-ZIWEI-POJUN-MONEY",
+        "V2-ZIWEI-POJUN-RELATIONSHIPS",
+        "V2-ZIWEI-POJUN-STRESS",
+        "V2-ZIWEI-POJUN-WORK"
+      ],
+      "outside_fixed_matrix": false
+    },
+    {
+      "article_id": "EXPANSION-50D-FORTUNE-0033",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-ba05d4a544856b084e71",
+      "candidate_row_ids": [
+        "V2-ZIWEI-POJUN-LOVE",
+        "V2-ZIWEI-POJUN-MONEY",
+        "V2-ZIWEI-POJUN-RELATIONSHIPS",
+        "V2-ZIWEI-POJUN-STRESS",
+        "V2-ZIWEI-POJUN-WORK"
+      ],
+      "outside_fixed_matrix": false
+    },
+    {
+      "article_id": "THEME-CAREER-01",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-6f249f8a607e186c8412",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "CHART-BAZI-04",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-cd11cf02d52f3ce4dc63",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "EXPANSION-50D-FORTUNE-0030",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-c4de76e76877bbf5a18d",
+      "candidate_row_ids": [
+        "V2-ZIWEI-TIANXIANG-LOVE",
+        "V2-ZIWEI-TIANXIANG-MONEY",
+        "V2-ZIWEI-TIANXIANG-RELATIONSHIPS",
+        "V2-ZIWEI-TIANXIANG-STRESS",
+        "V2-ZIWEI-TIANXIANG-WORK"
+      ],
+      "outside_fixed_matrix": false
+    },
+    {
+      "article_id": "EXPANSION-50D-FORTUNE-0030",
+      "locale": "en",
+      "run_id": "auto-i18n-en-fcf894e798c78f9be256",
+      "candidate_row_ids": [
+        "V2-ZIWEI-TIANXIANG-LOVE",
+        "V2-ZIWEI-TIANXIANG-MONEY",
+        "V2-ZIWEI-TIANXIANG-RELATIONSHIPS",
+        "V2-ZIWEI-TIANXIANG-STRESS",
+        "V2-ZIWEI-TIANXIANG-WORK"
+      ],
+      "outside_fixed_matrix": false
+    },
+    {
+      "article_id": "EXPANSION-50D-FORTUNE-0039",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-e22bae802f201331735e-replacement-01",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "EXPANSION-50D-FORTUNE-0030",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-b55c6c72ac91de55ba30-replacement-01",
+      "candidate_row_ids": [
+        "V2-ZIWEI-TIANXIANG-LOVE",
+        "V2-ZIWEI-TIANXIANG-MONEY",
+        "V2-ZIWEI-TIANXIANG-RELATIONSHIPS",
+        "V2-ZIWEI-TIANXIANG-STRESS",
+        "V2-ZIWEI-TIANXIANG-WORK"
+      ],
+      "outside_fixed_matrix": false
+    },
+    {
+      "article_id": "EXPANSION-50D-FORTUNE-0043",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-b4257514d0ba4579e9a0",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "EXPANSION-50D-FORTUNE-0043",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-ca7f59ae638698d0b19a",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "THEME-INTERPERSONAL-02",
+      "locale": "en",
+      "run_id": "auto-i18n-en-a82f88e0b8ea9ab2b885",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "THEME-INTERPERSONAL-07",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-4ff6e985f6a2735c5d69",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "THEME-INTERPERSONAL-10",
+      "locale": "en",
+      "run_id": "auto-i18n-en-38433a4dc0b9bc372296",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "THEME-INTERPERSONAL-10",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-792487678ea11c8cee3e",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "TAROT-M13",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-d76b3e85cfd6cc1e5bb5",
+      "candidate_row_ids": [
+        "V2-TAROT-DEATH-LOVE",
+        "V2-TAROT-DEATH-MONEY",
+        "V2-TAROT-DEATH-RELATIONSHIPS",
+        "V2-TAROT-DEATH-STRESS",
+        "V2-TAROT-DEATH-WORK"
+      ],
+      "outside_fixed_matrix": false
+    },
+    {
+      "article_id": "TAROT-M13",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-94e9d443cb42b627e545",
+      "candidate_row_ids": [
+        "V2-TAROT-DEATH-LOVE",
+        "V2-TAROT-DEATH-MONEY",
+        "V2-TAROT-DEATH-RELATIONSHIPS",
+        "V2-TAROT-DEATH-STRESS",
+        "V2-TAROT-DEATH-WORK"
+      ],
+      "outside_fixed_matrix": false
+    },
+    {
+      "article_id": "TAROT-M02",
+      "locale": "en",
+      "run_id": "auto-i18n-en-30fd8daaeea55407df81",
+      "candidate_row_ids": [
+        "V2-TAROT-HIGH-PRIESTESS-LOVE",
+        "V2-TAROT-HIGH-PRIESTESS-MONEY",
+        "V2-TAROT-HIGH-PRIESTESS-RELATIONSHIPS",
+        "V2-TAROT-HIGH-PRIESTESS-STRESS",
+        "V2-TAROT-HIGH-PRIESTESS-WORK"
+      ],
+      "outside_fixed_matrix": false
+    },
+    {
+      "article_id": "TAROT-M02",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-d03b05ba91c7fc70339e",
+      "candidate_row_ids": [
+        "V2-TAROT-HIGH-PRIESTESS-LOVE",
+        "V2-TAROT-HIGH-PRIESTESS-MONEY",
+        "V2-TAROT-HIGH-PRIESTESS-RELATIONSHIPS",
+        "V2-TAROT-HIGH-PRIESTESS-STRESS",
+        "V2-TAROT-HIGH-PRIESTESS-WORK"
+      ],
+      "outside_fixed_matrix": false
+    },
+    {
+      "article_id": "TAROT-M14",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-aec1c5a8546276f6b827-replacement-01",
+      "candidate_row_ids": [
+        "V2-TAROT-TEMPERANCE-LOVE",
+        "V2-TAROT-TEMPERANCE-MONEY",
+        "V2-TAROT-TEMPERANCE-RELATIONSHIPS",
+        "V2-TAROT-TEMPERANCE-STRESS",
+        "V2-TAROT-TEMPERANCE-WORK"
+      ],
+      "outside_fixed_matrix": false
+    },
+    {
+      "article_id": "THEME-WEALTH-04",
+      "locale": "ko",
+      "run_id": "auto-i18n-ko-747151f7be99e655b9b8",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "THEME-WEALTH-06",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-860583b1e2a3d646ff9a",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    },
+    {
+      "article_id": "EXPANSION-50D-FORTUNE-0039",
+      "locale": "ja",
+      "run_id": "auto-i18n-ja-d291669657add22f3ff9",
+      "candidate_row_ids": [],
+      "outside_fixed_matrix": true
+    }
+  ],
+  "source_policy_samples": [
+    "V2-TAROT-WANDS-SIX-WORK",
+    "V2-TAROT-WANDS-KING-WORK",
+    "V2-TAROT-CUPS-TEN-RELATIONSHIPS"
+  ],
+  "legacy_missing_policy_sample": "V2-MBTI-ISFJ-LOVE"
+}

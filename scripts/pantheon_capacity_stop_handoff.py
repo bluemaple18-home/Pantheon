@@ -86,16 +86,71 @@ class _IncidentProof:
     mode: str
     result: str
 
+    rollback_journal: str | None = None
+    boot_epoch: int = BOOT
+
+    @property
+    def completed_rollback(self):
+        return self.rollback_journal is not None
+
     @property
     def terminal_window(self):
         return self.incident == runtime.ATTENDED_CAPACITY_INCIDENT
 
     @property
     def reader(self):
-        return guard._file_sha256(Path(runtime.__file__)) if self.terminal_window else READER
+        return guard._file_sha256(Path(runtime.__file__)) if self.terminal_window or self.completed_rollback else READER
+
+
+# 只承接這筆已完成回退的原事故，原動作／程序原件與失敗量測不改寫。
+RESTART_RESERVE_PROOF = _IncidentProof(
+    "capacity-027ad7125d0cc3455ca1",
+    "950ca87d99279733ad347e4409609fc18f462679a3a183dc3e37d19eeb948a39",
+    "6eeaae90c9efe9829206137b22df0c6c5892acf94446b879e92596a9f9afc281",
+    "99b691c9b78ee2fdade7fb1e95191f26afe2d8e8495003beec3446eedd0c9e93",
+    "RESTART_RESERVE_COMPLETE_ROLLBACK", "ATTENDED_RESTART_RESERVE_HANDOFF",
+    "f47f21a110e3076e65fae0a61cb57d5e7056860bafc8b007a5cce0be8337f007",
+    1797400117,
+)
+
+
+RESTART_MANIFEST_SEAL = {
+        "device": 16777240, "inode": 27593484, "mtime_ns": 1797313853254700019,
+        "path": "/Volumes/VibeCode/Development/Codex-Worktrees/pantheon-guard-busy-release-20261215/on-v0.3.1826/formal-manifest.json",
+        "sha256": "d15a7ce10cce87f821fdae181a6aa72387a4399de69fe2eee3fcefd628979b2e", "size": 1440,
+    }
+RESTART_MOUNT = Path("/Volumes/VibeCode")
+RESTART_CURRENT_DEVICE = 16777244
+
+
+def _restart_manifest_seal(record):
+    """僅映射本事故已核對外接卷的重開機 device；其餘原件欄位逐項不變。"""
+    require(record == RESTART_MANIFEST_SEAL, "完成回退原 manifest 封印不符")
+    mount = RESTART_MOUNT
+    before = activation.capture_file_identity(Path(record["path"]))
+    try:
+        volume = subprocess.run(["/usr/sbin/diskutil", "info", "-plist", str(mount)],
+                                capture_output=True, timeout=10)
+        boot = subprocess.run(["/usr/sbin/sysctl", "-n", "kern.bootsessionuuid"],
+                              capture_output=True, text=True, timeout=5)
+        require(volume.returncode == 0 and not volume.stderr and boot.returncode == 0 and not boot.stderr,
+                "完成回退卷或開機身分未知")
+        native = plistlib.loads(volume.stdout)
+        require(isinstance(native, dict), "完成回退卷資料未知")
+    except (OSError, ValueError, plistlib.InvalidFileException, subprocess.SubprocessError) as error:
+        raise Preserve("完成回退卷或開機身分未知") from error
+    require(native.get("MountPoint") == str(mount) and native.get("FilesystemType") == "apfs"
+            and native.get("VolumeUUID") == "30802630-CBA5-404D-8045-7B9952C7658D"
+            and boot.stdout.strip() == "B8925FF5-A605-4551-BB9A-602944809747"
+            and mount.stat().st_dev == RESTART_CURRENT_DEVICE
+            and guard._same_file_identity({**record, "device": RESTART_CURRENT_DEVICE})
+            and activation.file_identity_matches(before), "完成回退原卷或 manifest 漂移")
+    return before
 
 
 def _policy(incident_id):
+    if incident_id == RESTART_RESERVE_PROOF.incident:
+        return RESTART_RESERVE_PROOF
     if incident_id == runtime.ATTENDED_CAPACITY_INCIDENT:
         return _IncidentProof(incident_id, D648_INCIDENT_DIGEST,
                               D648_STOP_JOURNAL,
@@ -292,7 +347,8 @@ def _d648_authority(path, incident):
 def _authority(path, incident):
     if incident["incident_id"] == runtime.ATTENDED_CAPACITY_INCIDENT:
         return _d648_authority(path, incident)
-    return {"incident_id": INCIDENT, "original_digest": ORIGINAL, "queue_state": str(path)}
+    case = _policy(incident["incident_id"])
+    return {"incident_id": case.incident, "original_digest": case.original, "queue_state": str(path)}
 
 
 def terminal_guard_pending(manifest_path, manifest):
@@ -397,31 +453,53 @@ def _read_state(queue):
             and incident["stopped_services"] == incident["stop_targets"]
             and set(incident["stopped_services"]) == set(runtime.SERVICE_LABELS) - {GUARD}
             and incident["attempts_started"] == 1
-            and incident["authorization_blocker"] == "partial_recovery_rollback_unknown"
-            and incident["rollback_action_receipt"] is None
-            and incident["rollback"] == {"reason": "runtime_shutdown_lease_unavailable",
-                                        "services": {}, "status": "ROLLBACK_UNKNOWN"}
-            and BOOT < incident["started_epoch"], "原停線範圍或未執行回退證據不符")
-    rollback = guard._recovery_action_receipt_path(path, incident, "rollback")
-    for candidate in (rollback, rollback.with_name(f".{rollback.name}.processes.json"),
-                      rollback.with_name(f".{rollback.name}.verification-processes.json")):
-        require_absent(candidate)
-    for sealed in (incident["stop_action_receipt"], incident["resume_action_receipt"],
-                   incident["manifest_file"], incident["barrier"]):
+            and BOOT < incident["started_epoch"], "原停線範圍不符")
+    if case.completed_rollback:
+        rollback = incident.get("rollback")
+        require(incident["authorization_blocker"] == "restart_measurement_outside_reserve"
+                and isinstance(rollback, dict) and rollback.get("status") == "ROLLBACK_COMPLETE"
+                and rollback.get("launchd_absent") is True
+                and rollback.get("stopped_labels") == incident["stop_targets"]
+                and set(rollback.get("services", {})) == set(incident["stop_targets"])
+                and all(row.get("post_stop", {}).get("topology") == "ABSENT"
+                        for row in rollback["services"].values())
+                and incident.get("rollback_action_receipt") is not None
+                and incident.get("restart_projected_bytes") == guard.RECOVERY_PROJECTED_RESTART_BYTES
+                and incident["restart_measurement"]["measured_restart_bytes"]
+                    > incident["restart_projected_bytes"], "原完成回退或失敗量測證據不符")
+    else:
+        require(incident["authorization_blocker"] == "partial_recovery_rollback_unknown"
+                and incident["rollback_action_receipt"] is None
+                and incident["rollback"] == {"reason": "runtime_shutdown_lease_unavailable",
+                                            "services": {}, "status": "ROLLBACK_UNKNOWN"},
+                "原未執行回退證據不符")
+        rollback = guard._recovery_action_receipt_path(path, incident, "rollback")
+        for candidate in (rollback, rollback.with_name(f".{rollback.name}.processes.json"),
+                          rollback.with_name(f".{rollback.name}.verification-processes.json")):
+            require_absent(candidate)
+    seals = [incident["stop_action_receipt"], incident["resume_action_receipt"],
+             incident["manifest_file"], incident["barrier"]]
+    if case.completed_rollback:
+        seals.append(incident["rollback_action_receipt"])
+    for sealed in seals:
         if case.terminal_window:
             _d648_historical_seal(sealed)
+        elif case.completed_rollback and sealed == incident["manifest_file"] and not guard._same_file_identity(sealed):
+            _restart_manifest_seal(sealed)
         else:
             require(guard._same_file_identity(sealed), "原動作收據、manifest 或 barrier 已漂移")
     authority = {"schema_version": 1, **{key: incident[key] for key in (
         "generation", "manifest_digest", "runtime_identity_digest", "manifest_file", "barrier", "plists")}}
-    for action, status, journal_sha, suffix in (
-        ("stop", "STOPPED", case.stop_journal, "processes"),
-        ("resume", "STARTED", case.resume_journal, "verification-processes"),
-    ):
+    actions = [("stop", "STOPPED", case.stop_journal, "processes"),
+               ("resume", "STARTED", case.resume_journal, "verification-processes")]
+    if case.completed_rollback:
+        actions.append(("rollback", "STOPPED", case.rollback_journal, "processes"))
+    for action, status, journal_sha, suffix in actions:
         action_path = guard._recovery_action_receipt_path(path, incident, action)
         require(incident[f"{action}_action_receipt"]["path"] == str(action_path), "原動作路徑不符")
         document = activation.load_action_receipt(action_path)
-        require(document["schema_version"] == 1 and document["action"] == f"capacity-{action}"
+        expected_action = "stop" if action == "rollback" else action
+        require(document["schema_version"] == 1 and document["action"] == f"capacity-{expected_action}"
                 and document["status"] == status and document["receipt_path"] == str(action_path)
                 and document["incident_id"] == case.incident and document["authority"] == authority
                 and all(document[key] == incident[key] for key in (
@@ -439,6 +517,13 @@ def _read_state(queue):
                     and document["process_drain"] == incident["canonical_process_drain"]
                     and str(journal) == incident["canonical_process_drain"]["after_bootout"]["journal"],
                     "原 stop 動作未閉合")
+        elif action == "rollback":
+            drain = incident["rollback"]["process_drain"]
+            require(document["stopped_labels"] == incident["stop_targets"]
+                    and document["process_drain"] == drain
+                    and drain["after_bootout"]["status"] == "DRAINED"
+                    and drain["after_bootout"]["active"] == []
+                    and drain["after_bootout"]["journal"] == str(journal), "原 rollback 動作未閉合")
         else:
             require(document["attempted_labels"] == incident["attempted_labels"]
                     and document["started_labels"] == incident["started_labels"]
@@ -574,8 +659,13 @@ def _handoff_matches(proof, manifest, binding=None):
             require(installed["identity"]["sha256"] == plan["staged_plists"][label]["sha256"]
                     and _same_recorded_file(installed["identity"]), f"d648 現役安裝身分漂移：{label}")
     require(proof["original_journal_sha256"] == case.resume_journal
-            and (case.terminal_window or proof["boot_epoch"] == BOOT)
+            and (case.terminal_window or proof["boot_epoch"] == case.boot_epoch)
             and proof["mode"] == case.mode and proof["original_digest"] == case.original, "結案事故來源不符")
+    if case.completed_rollback:
+        persisted = activation.load_action_receipt(Path(plan["request"]["transaction_root"]) / "publisher-guard-receipt.json")
+        require(persisted["plan"] == plan and persisted["plan_digest"] == handoff["plan_digest"]
+                and proof.get("restart_measurement") == _restart_measurement(persisted, manifest),
+                "完成回退的新量測與原交易不符")
     resume = activation.load_action_receipt(Path(incident["resume_action_receipt"]["path"]))
     lineage = activation._load_boundary_record(Path(resume["process_journal_path"]))
     boundaries = ["process_boundary", "previous_process_boundary"]
@@ -815,13 +905,19 @@ def verify_old(request, manifest, commands):
     require(str(request.old_manifest_path) == incident["manifest_file"]["path"]
             and all(guard._same_file_identity(row) for row in incident["plists"].values()),
             "原七服務封存身分已改變")
+    case = _policy(incident["incident_id"])
     guard_plist = request.launch_agents_dir / f"{GUARD}.plist"
-    require(guard._file_sha256(guard_plist) == OLD_GUARD_PLIST, "原 Guard plist 已漂移")
-    _boot(commands)
+    expected_guard = ("8f1cf3e1bc9a3cd41be74dd2e692102287e9826c1634ba5984b29acbbd7b2469"
+                      if case.completed_rollback else OLD_GUARD_PLIST)
+    require(guard._file_sha256(guard_plist) == expected_guard, "原 Guard plist 已漂移")
+    _boot(commands, expected=case.boot_epoch)
     services = _services(request, commands)
-    for label, (resource, jetsam) in OLD_COALITIONS.items():
-        require(not services[label]["pids"] and services[label]["coalitions"] ==
-                {"resource": resource, "jetsam": jetsam}, f"重開機載入證據不符：{label}")
+    if case.completed_rollback:
+        require(all(not row["pids"] for row in services.values()), "完成回退後仍有現行工作")
+    else:
+        for label, (resource, jetsam) in OLD_COALITIONS.items():
+            require(not services[label]["pids"] and services[label]["coalitions"] ==
+                    {"resource": resource, "jetsam": jetsam}, f"重開機載入證據不符：{label}")
     with tempfile.TemporaryDirectory(prefix="capacity-old-observe-", dir=request.transaction_root) as folder:
         _processes(manifest, Path(folder), commands)
     require(_services(request, commands) == services
@@ -965,6 +1061,64 @@ def _processes(manifest, scratch, commands):
     }
 
 
+
+def _restart_measurement(receipt, manifest, *, complete=True):
+    rows = [row for row in receipt["events"] if row["action"] == "restart-capacity-sample"]
+    require(rows and rows[0].get("phase") == "before-bootstrap", "缺少同交易啟動前量測")
+    baseline_index = receipt["events"].index(rows[0])
+    require(not any(row["action"] == "bootstrap" for row in receipt["events"][:baseline_index]),
+            "首次基線晚於啟動動作")
+    if complete:
+        phases = {row.get("phase") for row in rows}
+        require({"after-bootstrap:" + label for label in runtime.SERVICE_LABELS} <= phases
+                and rows[-1].get("phase") == "finalize", "七服務啟動後量測未齊")
+    fields = ("admission_available_bytes", "bytes", "file_count", "rss_bytes", "swap_used_bytes", "disk_total_bytes")
+    for row in rows:
+        sample = row.get("sample", {})
+        require(row.get("outcome") == "READBACK" and row.get("plan_digest") == receipt["plan_digest"]
+                and row.get("manifest_digest") == manifest["manifest_digest"]
+                and row.get("incident_id") == RESTART_RESERVE_PROOF.incident
+                and all(type(sample.get(key)) is int and sample[key] >= 0 for key in fields)
+                and all(sample.get(key) is True for key in ("capacity_available", "rss_available", "swap_available")),
+                "同交易啟動量測未知或身分不符")
+        floor = max(guard.HOST_RESERVE_MIN_BYTES, (sample["disk_total_bytes"] + 9) // 10)
+        require(sample["disk_total_bytes"] > 0 and sample["bytes"] <= guard.MAX_BYTES
+                and sample["file_count"] <= guard.MAX_FILE_COUNT
+                and sample["admission_available_bytes"] - guard.RECOVERY_PROJECTED_RESTART_BYTES >= floor,
+                "同交易啟動容量未過線")
+    baseline = rows[0]["sample"]
+    peak = lambda key: max(max(0, row["sample"][key] - baseline[key]) for row in rows)
+    drop = max(max(0, baseline["admission_available_bytes"] - row["sample"]["admission_available_bytes"]) for row in rows)
+    measured = max(drop, peak("bytes"))
+    require(measured <= guard.RECOVERY_PROJECTED_RESTART_BYTES
+            and peak("rss_bytes") <= guard.RECOVERY_RSS_GROWTH_LIMIT_BYTES
+            and peak("swap_used_bytes") <= guard.RECOVERY_SWAP_GROWTH_LIMIT_BYTES,
+            "新啟動量測仍超出原預留")
+    return {"samples": rows, "measured_restart_bytes": measured,
+            "projected_restart_bytes": guard.RECOVERY_PROJECTED_RESTART_BYTES,
+            "rss_growth_bytes": peak("rss_bytes"), "swap_growth_bytes": peak("swap_used_bytes")}
+
+
+def record_restart_sample(request, receipt, manifest, phase):
+    """只對本事故沿原交易取樣；重入保留首次基線與全部高水位。"""
+    authority = receipt["plan"].get("guard_stop_authority", {})
+    if authority.get("incident_id") != RESTART_RESERVE_PROOF.incident:
+        return None
+    prior = [row for row in receipt["events"] if row["action"] == "restart-capacity-sample"]
+    require(prior or (phase == "before-bootstrap" and not any(
+        row["action"] == "bootstrap" for row in receipt["events"])), "啟動後不得補造基線")
+    require(authority == _authority(Path(manifest["queue_root"]) / "capacity-guard-state.json",
+                                   _read_state(Path(manifest["queue_root"]))[3]), "啟動量測事故權威漂移")
+    sample = guard._snapshot(Path(manifest["queue_root"]), Path(manifest["publisher_state_root"]),
+                             Path(manifest["log_root"]), expected_idle_labels=frozenset(runtime.SERVICE_LABELS[:-1]))
+    from scripts import pantheon_content_runtime_promotion as promotion
+    event = promotion._pg_event(request, receipt, "restart-capacity-sample", phase=phase,
+        incident_id=RESTART_RESERVE_PROOF.incident, plan_digest=receipt["plan_digest"],
+        manifest_digest=manifest["manifest_digest"], sampled_at=time.time(), sample=sample)
+    promotion._pg_finish(request, receipt, event)
+    return _restart_measurement(receipt, manifest, complete=False)
+
+
 def finalize(request, receipt, manifest, commands):
     """同一原生換版交易在新世代就緒後結清舊事故。"""
     commands.deadline = time.monotonic() + 60
@@ -1005,6 +1159,10 @@ def finalize(request, receipt, manifest, commands):
         sample = (_d648_capacity(manifest) if case.terminal_window else
                   guard._snapshot(roots["queue_root"], state, roots["log_root"],
                                   expected_idle_labels=frozenset(runtime.SERVICE_LABELS[:-1])))
+        restart_measurement = None
+        if case.completed_rollback:
+            record_restart_sample(request, receipt, manifest, "finalize")
+            restart_measurement = _restart_measurement(receipt, manifest)
         require(sample["capacity_available"] and sample["rss_available"] and sample["swap_available"]
                 and sample["bytes"] <= guard.MAX_BYTES and sample["file_count"] <= guard.MAX_FILE_COUNT
                 and sample["admission_available_bytes"] - guard.RECOVERY_PROJECTED_RESTART_BYTES >= snapshot["stop_floor_bytes"],
@@ -1034,7 +1192,7 @@ def finalize(request, receipt, manifest, commands):
                 and _read_state(roots["queue_root"])[1:] == (identity, snapshot, incident),
                 "原事故在提交前漂移")
         timestamp = time.time()
-        expected_boot = BOOT
+        expected_boot = case.boot_epoch
         if case.terminal_window:
             observed = [row for row in receipt["events"] if row["action"] == "d648-old-observed"]
             require(len(observed) == 1 and observed[0]["lease"] == receipt["lease"]
@@ -1055,6 +1213,8 @@ def finalize(request, receipt, manifest, commands):
                  "process_boundary": census, "previous_process_boundary": old_census,
                  "original_journal_sha256": case.resume_journal, "handoff": binding,
                  "mode": case.mode, "original_digest": case.original}
+        if case.completed_rollback:
+            proof["restart_measurement"] = restart_measurement
         if case.terminal_window:
             proof["capacity"] = sample
             proof["incident_process_boundary"] = historical_census

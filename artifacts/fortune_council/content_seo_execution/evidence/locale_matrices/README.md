@@ -1,3 +1,15 @@
+# 分語系題庫資料契約與本批候選
+
+## 2026-12-16 現況
+
+本分支 en／ja／ko 的原核准路徑已準備完成／held對表列及各3個本地新題；zh-TW沿原正式題庫，另核3個可選樣本，不新增複本。這是資料候選，尚未整合origin/main、啟動Writer、服務或部署。原source必須核origin/main祖先與Git blob的契約不變。
+
+814筆已核精確對應完整保留在legacyArticleIds；115個語系列的legacyHoldArticleIds保守保留。兩種引用可同時存在，held優先禁止選題，不把列數相加成文章數。79篇固定題庫外舊文保留原inventory，沒有唯一row可註記時不補假關聯。已公開正文與模組不動，不重做HTTP驗收。
+
+外語JSON只納入本批可用新題與有原引用的V2列，MD保留有原引用的legacy列及本批新題。未整理的中文占位仍留draft，不進可寫集合。舊完成／held概念文字不冒稱已完成本地SEO，原選題器須實測僅回傳本地新題。各語SEO-NOTES.md列語彙證據與搜尋量未知限制。
+
+## 歷史資料契約（保留原文，以下數字／狀態以當時為準）
+
 # 分語系矩陣草案與資料契約
 
 固定初始概念基準：main `4bcbab17a5e65094e200e95774933bc99015fb2b`。每個 en/ja/ko 的 draft/ 各有 legacy 219 與 V2 1,720 rows，V2 同 ID 優先，合併 1,939 概念。各檔可獨立編輯，沒有 runtime mapping registry。

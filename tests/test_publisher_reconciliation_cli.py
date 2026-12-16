@@ -242,3 +242,12 @@ def test_normal_publisher_startup_still_blocks_without_automatic_reconciliation(
         publisher.publish_ready_rewrite_runs(release["repo"], release["queue"], release["state"],
                                              git=release["git"], push=False, run_tests=False)
     assert snapshot(release) == before
+
+
+def test_cli_reconciliation_does_not_read_current_locale_policy(cli, monkeypatch, capsys):
+    """歷史補帳只靠原control；目前配置不能重造或阻斷既有結果。"""
+    def forbidden(*args, **kwargs):
+        raise AssertionError('補帳不得讀目前locale配置')
+    monkeypatch.setattr(publisher, 'resolve_locale_policy', forbidden)
+    assert publisher.main() == 0
+    assert json.loads(capsys.readouterr().out)['status'] == 'PUSH_OUTCOME_RECONCILED'

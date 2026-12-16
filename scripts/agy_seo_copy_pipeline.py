@@ -610,6 +610,10 @@ MATRIX_EQUIVALENT_KEYWORDS = {
 class CandidateValidationError(ValueError):
     """候選稿 schema 不符合契約。"""
 
+class LocaleMatrixUnavailable(ValueError):
+    """該語系尚未有核准題庫；不以draft代替，也不阻擋其他語系。"""
+
+
 
 def load_article_publication_policy(path: Path | None = None) -> dict[str, Any]:
     """載入唯一 policy v2 契約；格式漂移時 fail closed。"""
@@ -1251,7 +1255,14 @@ def check_create_run_input(run_dir: Path, queue_root: Path | None, brief: dict[s
     if new_input is not None or "create_input" in state:
         if state.get("run_dir") != str(run_dir.resolve()):
             raise ValueError("registered create input directory differs")
-        return validate_registered_create_input(state, brief)
+        binding = validate_registered_create_input(state, brief)
+        from scripts import agy_content_publisher as publisher
+        if publisher.resolve_locale_policy(CREATE_INPUT_REPO_ROOT) is not None:
+            root_value = os.environ.get("PANTHEON_RUNTIME_PUBLISHER_STATE_ROOT")
+            if not root_value:
+                raise ValueError("locale dispatch requires explicit publisher state root")
+            publisher.assert_locale_dispatch(CREATE_INPUT_REPO_ROOT, root, Path(root_value), state)
+        return binding
     return None
 
 
@@ -2293,12 +2304,24 @@ def _normalize_keyword(value: str) -> str:
 
 def _matrix_rows(plan_text: str) -> list[dict[str, str]]:
     rows: dict[str, dict[str, str]] = {}
+    relation_columns: dict[str, int] = {}
     for line in plan_text.splitlines():
         if not line.startswith("|") or "---" in line:
             continue
         cells = [cell.strip(" `") for cell in line.strip("|").split("|")]
+        if "legacyArticleIds" in cells or "legacyHoldArticleIds" in cells:
+            relation_columns = {key: cells.index(key) for key in ("legacyArticleIds", "legacyHoldArticleIds") if key in cells}
+            continue
         if len(cells) >= 5 and re.search(r"[A-Z]", cells[1]) and "-" in cells[1] and cells[1] != "文章 ID":
             rows[cells[1]] = {"priority": cells[0], "id": cells[1], "primaryKeyword": cells[2], "title": cells[3], "intent": cells[4]}
+            for key, index in relation_columns.items():
+                if index >= len(cells) or not cells[index]:
+                    continue
+                refs = json.loads(cells[index])
+                if not isinstance(refs, list) or any(type(v) is not str or not v for v in refs) or refs != sorted(set(refs)):
+                    raise ValueError("legacy matrix relation is invalid")
+                if refs:
+                    rows[cells[1]][key] = refs
     return list(rows.values())
 
 
@@ -2322,6 +2345,14 @@ def _structured_matrix_payload_rows(payload: dict[str, Any]) -> list[dict[str, s
         if not isinstance(raw, dict) or not required <= set(raw):
             raise ValueError(f"content matrix v2 row {index} is missing required fields")
         row = {str(key): str(value) for key, value in raw.items()}
+        for relation in ("legacyArticleIds", "legacyHoldArticleIds"):
+            if relation not in raw:
+                continue
+            values = raw[relation]
+            if (not isinstance(values, list) or not values or any(type(v) is not str or not v.strip() for v in values)
+                    or values != sorted(set(values))):
+                raise ValueError("legacy matrix relation must contain unique article ids")
+            row[relation] = list(values)
         if not all(row[field].strip() for field in required):
             raise ValueError(f"content matrix v2 row {index} contains an empty required field")
         rows.append(row)
@@ -2393,6 +2424,8 @@ def build_locale_matrix_source(repo_root: Path, locale: str, commit_sha: str) ->
     blobs: dict[str, str] = {}
     for path in paths:
         entry = _locale_matrix_git(repo_root, "ls-tree", "-z", commit_sha, "--", path)
+        if not entry:
+            raise LocaleMatrixUnavailable(f"locale matrix approved path must name a regular Git blob: {path}")
         metadata, separator, name = entry.rstrip("\0").partition("\t")
         parts = metadata.split()
         if (not separator or name != path or len(parts) != 3
@@ -2466,6 +2499,7 @@ const originals = listArticleRecords();
 console.log(JSON.stringify(listArticleLocaleRecords().filter(r => r.locale === LOCALE_VALUE).map(r => {
   const original = originals.find(a => a.id === r.articleId && getArticlePath(a) === r.sourcePath);
   return { id: r.articleId, locale: r.locale, origin: r.origin || 'translation',
+    ...(r.topicRef ? {topicRef: r.topicRef} : {}),
     primaryKeyword: r.primaryKeyword || original?.primaryKeyword || '', title: r.title,
     path: r.origin === 'native' ? r.canonicalPath : localizedArticlePath(r.sourcePath, r.locale),
     slug: r.slug || original?.slug || '', serial: r.serial || original?.serial || '' };
@@ -2476,6 +2510,7 @@ console.log(JSON.stringify(listArticleLocaleRecords().filter(r => r.locale === L
 import { getArticlePath, listArticleRecords } from './app/web/static/article-registry.js';
 console.log(JSON.stringify(listArticleRecords().map((article) => ({
   id: article.id, primaryKeyword: article.primaryKeyword, title: article.title,
+  ...(article.topicRef ? {topicRef: article.topicRef} : {}),
   description: article.description, answer: article.answer,
   path: getArticlePath(article), slug: article.slug,
 }))));
@@ -2521,12 +2556,64 @@ console.log(JSON.stringify(listArticleRecords().map((article) => {
     return payload
 
 
+def locale_topic_exclusions(
+    locale: str, inventory: list[dict[str, Any]], *, rows: list[dict[str, Any]] | None = None,
+) -> set[str]:
+    """原題庫列持有完成／待核引用，舊正文及replacement module SHA完全不動。"""
+    if any(r.get("locale", locale) != locale for r in inventory):
+        raise CandidateValidationError("legacy matrix relation crosses locale")
+    ids = {r["id"] for r in inventory}
+    excluded: set[str] = set()
+    for row in rows or []:
+        for key in ("legacyArticleIds", "legacyHoldArticleIds"):
+            refs = row.get(key, [])
+            if not isinstance(refs, list) or any(type(v) is not str or not v for v in refs):
+                raise CandidateValidationError("legacy matrix relation is invalid")
+            if refs and not set(refs) <= ids:
+                raise CandidateValidationError("legacy matrix article reference is missing from this locale")
+        if row.get("legacyHoldArticleIds"):
+            excluded.add(row["id"])
+    return excluded
+
+
+def locale_topic_available(repo_root: Path, locale: str, row_ids: set[str]) -> bool:
+    """舊pin仍保留；送模／首次准入前另查本語系現行題庫的完成與待核事實。"""
+    commit = _locale_matrix_git(repo_root, "rev-parse", "refs/remotes/origin/main^{commit}").strip()
+    try:
+        source = build_locale_matrix_source(repo_root, locale, commit)
+    except LocaleMatrixUnavailable:
+        return False
+    rows = {r["id"]: r for r in load_pinned_locale_matrix_rows(repo_root, source)}
+    inventory = _registry_inventory(repo_root, locale=locale)
+    held = locale_topic_exclusions(locale, inventory, rows=list(rows.values()))
+    return all(i in rows and i not in held and not _row_is_present(rows[i], inventory) for i in row_ids)
+
+
 def _row_is_present(row: dict[str, str], inventory: list[dict[str, Any]]) -> bool:
-    if any(record.get("id") == row["id"] for record in inventory):
+    """明確題目關聯優先；舊資料未回填者仍沿既有相容匹配。"""
+    completed = row.get("legacyArticleIds", [])
+    if completed:
+        if not isinstance(completed, list) or not set(completed) <= {r["id"] for r in inventory}:
+            raise CandidateValidationError("completed legacy article reference is unavailable")
+        return True
+    legacy = []
+    for record in inventory:
+        if "topicRef" not in record:
+            legacy.append(record)
+            continue
+        reference = record["topicRef"]
+        if (not isinstance(reference, dict) or set(reference) != {"locale", "rowId"}
+                or reference.get("locale") != record.get("locale", "zh-TW")
+                or reference.get("locale") not in {"zh-TW", "en", "ja", "ko"}
+                or type(reference.get("rowId")) is not str or not reference["rowId"].strip()):
+            raise CandidateValidationError("published topic reference is invalid or crosses locale")
+        if reference["rowId"] == row["id"]:
+            return True
+    if any(record.get("id") == row["id"] for record in legacy):
         return True
     keyword = _normalize_keyword(row["primaryKeyword"])
     equivalents = {keyword, *(_normalize_keyword(item) for item in MATRIX_EQUIVALENT_KEYWORDS.get(keyword, set()))}
-    for record in inventory:
+    for record in legacy:
         haystack = _normalize_keyword(f"{record.get('primaryKeyword', '')}{record.get('title', '')}")
         if any(term and term in haystack for term in equivalents):
             return True
@@ -2643,7 +2730,8 @@ def _pinned_matrix_targets(
     if inventory_snapshot is None or as_of_date is None:
         raise ValueError("pinned matrix prepare requires fixed inventory_snapshot and as_of_date")
     rows = load_pinned_locale_matrix_rows(repo_root, matrix_source)
-    backlog = [row for row in rows if not _row_is_present(row, inventory_snapshot)]
+    held = locale_topic_exclusions(matrix_source["locale"], inventory_snapshot, rows=rows)
+    backlog = [row for row in rows if row["id"] not in held and not _row_is_present(row, inventory_snapshot)]
     targets = _matrix_targets(repo_root, backlog, inventory_snapshot=inventory_snapshot, as_of_date=as_of_date)
     if matrix_source["locale"] != "zh-TW":
         for row in backlog:

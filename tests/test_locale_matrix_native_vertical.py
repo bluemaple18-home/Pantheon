@@ -105,6 +105,24 @@ def _fixture_payload(locale: str) -> dict:
     return {"articles": [article]}
 
 
+def _remove_fixture_topic(actor: Path, locale: str) -> None:
+    """私有fixture移除同題既有native及已對題舊翻譯；正式守衛完全保留。"""
+    for contributor in (actor / "app/web/static").glob("article-locale-*.js"):
+        text = contributor.read_text()
+        match = re.fullmatch(r"(.*?export const [A-Z0-9_]+ = )(\[.*\]);\s*", text, re.S)
+        if match is None:
+            continue
+        records = json.loads(match[2])
+        remaining = [record for record in records if not (
+            record.get("locale") == locale and (
+                (record.get("origin") == "native" and record.get("articleId") == ROW_ID)
+                or (record.get("topicRef") or {}).get("rowId") == ROW_ID
+            )
+        )]
+        if len(remaining) != len(records):
+            contributor.write_text(match[1] + json.dumps(remaining, ensure_ascii=False, indent=2) + ";\n")
+
+
 @pytest.fixture
 def native_vertical_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, locale: str) -> Path:
     """私有Git及本機bare origin；draft資料只在fixture成為approved path。"""
@@ -122,19 +140,7 @@ def native_vertical_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, locale
         destination = actor / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(PROJECT_ROOT / relative, destination)
-    # 正式英文題已發布；私有fixture仍須從未發布的同語系slot開始。
-    for contributor in (actor / "app/web/static").glob("article-locale-*.js"):
-        text = contributor.read_text()
-        match = re.fullmatch(r"(.*?export const [A-Z0-9_]+ = )(\[.*\]);\s*", text, re.S)
-        if match is None:
-            continue
-        records = json.loads(match[2])
-        remaining = [record for record in records if not (
-            record.get("origin") == "native" and record.get("articleId") == ROW_ID
-            and record.get("locale") == locale
-        )]
-        if len(remaining) != len(records):
-            contributor.write_text(match[1] + json.dumps(remaining, ensure_ascii=False, indent=2) + ";\n")
+    _remove_fixture_topic(actor, locale)
     draft = json.loads((PROJECT_ROOT / MATRIX_ROOT / "draft/content-matrix-v2.json").read_text())
     row = next(row for row in draft["rows"] if row["id"] == ROW_ID)
     assert row["primaryKeyword"] == "Aries career" and row["entity"] == "Aries"
@@ -143,6 +149,8 @@ def native_vertical_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, locale
         row.update(primaryKeyword=article["primaryKeyword"], title=article["title"],
                    entity={"ja": "牡羊座", "ko": "양자리"}[locale],
                    intent=article["description"])
+    row.pop("legacyArticleIds", None)
+    row.pop("legacyHoldArticleIds", None)
     directory = actor / MATRIX_ROOT.with_name(locale)
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "cluster_plan.md").write_text(

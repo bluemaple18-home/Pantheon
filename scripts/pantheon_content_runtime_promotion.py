@@ -4095,6 +4095,8 @@ def _pg_forward(request, receipt, commands, *, allow_source_push=False):
                         ack_baseline[label] = activation.capture_file_identity(ack) if ack.exists() else None
                     receipt.setdefault("ack_baselines", []).append(ack_baseline)
                     _pg_save(request, receipt)
+                    if request.capacity_stop_handoff:
+                        _pg_capacity_stop().record_restart_sample(request, receipt, manifest, "before-bootstrap")
                     for label in labels:
                         target = request.transaction_root / f"{label}.target.plist"
                         _pg_require(file_sha256(target) == plan["staged_plists"][label]["sha256"], "staged recovery bytes changed")
@@ -4123,6 +4125,8 @@ def _pg_forward(request, receipt, commands, *, allow_source_push=False):
                             binding["capacity_target_binding"] = target_binding
                         _pg_finish(request, receipt, event, after=after, returncode=result.returncode, **binding)
                         _pg_require(result.returncode == 0 and after["topology"] == "LOADED", "bootstrap outcome UNKNOWN")
+                        if request.capacity_stop_handoff:
+                            _pg_capacity_stop().record_restart_sample(request, receipt, manifest, "after-bootstrap:" + label)
                     while True:
                         try:
                             acks = [runtime_manifest._load_readiness_ack(ready / f"{label}.json", manifest, label)

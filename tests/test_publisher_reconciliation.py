@@ -39,6 +39,8 @@ def release(tmp_path, monkeypatch):
         'const ARTICLE_BODY_LIBRARY = ' + json.dumps({record["slug"]: brief["articles"][0]["current_body"]}, ensure_ascii=False) + ';\n'
         'export function buildArticleContent() { return {bodySections: ARTICLE_BODY_LIBRARY[' + json.dumps(record["slug"]) + ']}; }\n'
     )
+    with (static / "article-meta.js").open("a") as stream:
+        stream.write("export const createArticleContentBatch = () => buildArticleContent;\n")
     inventory = publisher._assert_rewrite_source_matches(repo, [candidate])
     assert inventory[article["article_id"]]["record"] == record
     base = {p.relative_to(repo).as_posix(): p.read_text() for p in repo.rglob("*") if p.is_file()}
@@ -322,6 +324,7 @@ def create_release(release):
         f'import {{ AGY_{identifier}_ARTICLE_BODY_LIBRARY }} from "./{Path(module_path).name}";\n'
         f'export function buildArticleContent() {{ return {{bodySections: AGY_{identifier}_ARTICLE_BODY_LIBRARY[{json.dumps(article["slug"])}]}}; }}\n'
     )
+    f["committed"]["app/web/static/article-meta.js"] += "export const createArticleContentBatch = () => buildArticleContent;\n"
     f["evidence"] = f["state"] / "evidence/publish-0.3.99/publish-evidence.json"
     f["control"].update(phase="create", publish_evidence=str(f["evidence"]))
     (f["repo"] / "CHANGELOG.md").write_text(f["base"]["CHANGELOG.md"])
@@ -622,6 +625,8 @@ def test_revision_actual_create_apply_with_canonical_path_can_reconcile(create_r
     registry.write_text(registry.read_text() + '\nexport function getArticlePath(r) { return "/articles/" + r.serial.replace(/-\\d+$/, "") + "/" + r.urlSlug; }\n')
     meta = normal / "app/web/static/article-meta.js"
     meta.write_text(meta.read_text().replace("legacy-001", article["slug"]).replace("return customBody;", "return {bodySections: customBody};"))
+    with meta.open("a") as stream:
+        stream.write("export const createArticleContentBatch = () => buildArticleContent;\n")
     def snapshot():
         return {path.relative_to(normal).as_posix(): path.read_text() for path in normal.rglob("*") if path.is_file()}
     f["base"].clear()

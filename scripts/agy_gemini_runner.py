@@ -786,6 +786,7 @@ def _requeue_stale_processing(
 def _claim_next(
     queue_root: Path,
     exact_run_ids: Iterable[str] | None = None,
+    *, exclude_job_ids: frozenset[str] = frozenset(),
 ) -> Path | None:
     selected_run_ids = _normalize_exact_run_ids(exact_run_ids)
     exact_namespaces = (
@@ -800,6 +801,7 @@ def _claim_next(
     outbox = queue_root / "outbox"
     processing = queue_root / "processing"
     sources = list(outbox.glob("*.json")) if outbox.exists() else []
+    sources = [p for p in sources if p.stem not in exclude_job_ids]
     if exact_namespaces is not None:
         selected_sources: list[Path] = []
         for source in sources:
@@ -836,6 +838,7 @@ def _claim_next(
 def _peek_next_model(
     queue_root: Path,
     exact_run_ids: Iterable[str] | None = None,
+    *, exclude_job_ids: frozenset[str] = frozenset(),
 ) -> tuple[str, str] | None:
     """不 claim 工作，只讀取與 `_claim_next` 相同優先序的 model 與 job id。"""
     selected_run_ids = _normalize_exact_run_ids(exact_run_ids)
@@ -850,6 +853,7 @@ def _peek_next_model(
     _requeue_stale_processing(queue_root, exact_namespaces)
     outbox = queue_root / "outbox"
     sources = list(outbox.glob("*.json")) if outbox.exists() else []
+    sources = [p for p in sources if p.stem not in exclude_job_ids]
     candidates: list[tuple[int, str, str]] = []
     for source in sources:
         try:
@@ -1782,6 +1786,14 @@ def _validate_create_dispatch(queue_root: Path, request: dict[str, Any]) -> None
     binding = pipeline.check_create_run_input(run_dir, root, brief)
     if isinstance(public, dict) and public.get("inputContract") == "locale_matrix" and binding is None:
         raise ValueError("registered create input is missing for new-contract prompt")
+    if binding is None:
+        from scripts import agy_content_publisher as publisher
+        actor = pipeline.CREATE_INPUT_REPO_ROOT
+        if publisher.resolve_locale_policy(actor) is not None:
+            control = os.environ.get("PANTHEON_RUNTIME_PUBLISHER_STATE_ROOT")
+            if not control:
+                raise ValueError("locale dispatch requires explicit publisher state root")
+            publisher.assert_locale_dispatch(actor, root, Path(control), state)
     if binding is not None and request["role"] == "writer":
         allowed = [pipeline.public_model_brief(brief), *(
             pipeline.public_model_brief({**brief, "articles": [article]}) for article in brief["articles"]
@@ -1802,9 +1814,11 @@ def process_once(
     selected_run_ids = _normalize_exact_run_ids(exact_run_ids)
     translation_lock_fd: int | None = None
     translation_content_sha: str | None = None
+    from scripts import agy_content_publisher as publisher
     processing_path: Path | None = None
     archive_path: Path | None = None
     job_id = ""
+    held_job_ids: set[str] = set()
     request: dict[str, Any] = {}
     broker_diagnostic: dict[str, object] | None = None
     credential_pool: dict[str, str] | None = None
@@ -1853,7 +1867,7 @@ def process_once(
         if transport_block is not None:
             return transport_block
         selected = _peek_next_model(queue_root, selected_run_ids)
-        if selected is not None and (selected[0] != "" or _translation_dispatch_lane(queue_root, lane) is not None):
+        while selected is not None and (selected[0] != "" or _translation_dispatch_lane(queue_root, lane) is not None):
             _model, job_id = selected
             try:
                 request = read_closed_json_artifact(
@@ -1873,9 +1887,15 @@ def process_once(
                     except BlockingIOError:
                         return {"status": "busy", "reason": "coordinator_handoff"}
                 translation_content_sha = _validate_translation_dispatch(queue_root, request, lane, translation_content_sha)
+            except publisher.LocaleQuotaFull as error:
+                held_job_ids.add(job_id)
+                selected = _peek_next_model(queue_root, selected_run_ids, exclude_job_ids=frozenset(held_job_ids))
+                if selected is None:
+                    return {"status": "daily_limit", "reason": str(error), "job_id": job_id}
+                continue
             except Exception:
                 # 沿用既有失敗終態，避免舊請求永久卡住同 lane；不建立 provider attempt。
-                processing_path = _claim_next(queue_root, selected_run_ids)
+                processing_path = _claim_next(queue_root, selected_run_ids, **({"exclude_job_ids": frozenset(held_job_ids)} if held_job_ids else {}))
                 if processing_path is None:
                     return {"status": "idle"}
                 if processing_path.stem != job_id:
@@ -1884,6 +1904,7 @@ def process_once(
                     return {"status": "selection_changed"}
                 archive_path = queue_root / "archive" / f"{job_id}.json"
                 raise
+            break
         pool_file = os.environ.get("AGY_GEMINI_CREDENTIAL_POOL_FILE", "").strip()
         provider_admission_enabled = bool(pool_file)
         credential_pool_transport = (
@@ -1908,7 +1929,7 @@ def process_once(
                 return {"status": "idle"}
             selected_model, selected_job_id = selected
             if selected_model == "":
-                processing_path = _claim_next(queue_root, selected_run_ids)
+                processing_path = _claim_next(queue_root, selected_run_ids, **({"exclude_job_ids": frozenset(held_job_ids)} if held_job_ids else {}))
                 if processing_path is None:
                     return {"status": "idle"}
                 job_id = processing_path.stem
@@ -1937,7 +1958,7 @@ def process_once(
                         ),
                         "admission": admission.receipt,
                     }
-            processing_path = _claim_next(queue_root, selected_run_ids)
+            processing_path = _claim_next(queue_root, selected_run_ids, **({"exclude_job_ids": frozenset(held_job_ids)} if held_job_ids else {}))
             if processing_path is None:
                 return {"status": "idle"}
             job_id = processing_path.stem
@@ -1991,7 +2012,7 @@ def process_once(
                 else:
                     admission.commit()
         else:
-            processing_path = _claim_next(queue_root, selected_run_ids)
+            processing_path = _claim_next(queue_root, selected_run_ids, **({"exclude_job_ids": frozenset(held_job_ids)} if held_job_ids else {}))
             if processing_path is None:
                 return {"status": "idle"}
             job_id = processing_path.stem

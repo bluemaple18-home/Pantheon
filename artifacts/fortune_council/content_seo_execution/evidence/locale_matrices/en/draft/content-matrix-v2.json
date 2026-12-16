@@ -2122,7 +2122,10 @@
       "product": "tarot",
       "scenario": "感情",
       "section": "tarot",
-      "title": "塔羅女祭司在感情中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅女祭司在感情中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyHoldArticleIds": [
+        "TAROT-M02"
+      ]
     },
     {
       "category": "tarot",
@@ -2136,7 +2139,13 @@
       "product": "tarot",
       "scenario": "工作",
       "section": "tarot",
-      "title": "塔羅女祭司在工作中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅女祭司在工作中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-HIGH-PRIESTESS-WORK"
+      ],
+      "legacyHoldArticleIds": [
+        "TAROT-M02"
+      ]
     },
     {
       "category": "tarot",
@@ -2150,7 +2159,10 @@
       "product": "tarot",
       "scenario": "人際",
       "section": "tarot",
-      "title": "塔羅女祭司在人際中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅女祭司在人際中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyHoldArticleIds": [
+        "TAROT-M02"
+      ]
     },
     {
       "category": "tarot",
@@ -2164,7 +2176,10 @@
       "product": "tarot",
       "scenario": "金錢",
       "section": "tarot",
-      "title": "塔羅女祭司在金錢中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅女祭司在金錢中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyHoldArticleIds": [
+        "TAROT-M02"
+      ]
     },
     {
       "category": "tarot",
@@ -2178,7 +2193,10 @@
       "product": "tarot",
       "scenario": "低潮",
       "section": "tarot",
-      "title": "塔羅女祭司在低潮中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅女祭司在低潮中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyHoldArticleIds": [
+        "TAROT-M02"
+      ]
     },
     {
       "category": "tarot",
@@ -2220,7 +2238,10 @@
       "product": "tarot",
       "scenario": "人際",
       "section": "tarot",
-      "title": "塔羅皇后在人際中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅皇后在人際中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-EMPRESS-RELATIONSHIPS"
+      ]
     },
     {
       "category": "tarot",
@@ -2234,7 +2255,10 @@
       "product": "tarot",
       "scenario": "金錢",
       "section": "tarot",
-      "title": "塔羅皇后在金錢中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅皇后在金錢中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-EMPRESS-MONEY"
+      ]
     },
     {
       "category": "tarot",
@@ -2248,7 +2272,10 @@
       "product": "tarot",
       "scenario": "低潮",
       "section": "tarot",
-      "title": "塔羅皇后在低潮中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅皇后在低潮中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-EMPRESS-STRESS"
+      ]
     },
     {
       "category": "tarot",
@@ -2262,7 +2289,10 @@
       "product": "tarot",
       "scenario": "感情",
       "section": "tarot",
-      "title": "塔羅皇帝在感情中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅皇帝在感情中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-EMPEROR-LOVE"
+      ]
     },
     {
       "category": "tarot",
@@ -2318,7 +2348,10 @@
       "product": "tarot",
       "scenario": "低潮",
       "section": "tarot",
-      "title": "塔羅皇帝在低潮中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅皇帝在低潮中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-EMPEROR-STRESS"
+      ]
     },
     {
       "category": "tarot",
@@ -2332,7 +2365,10 @@
       "product": "tarot",
       "scenario": "感情",
       "section": "tarot",
-      "title": "塔羅教皇在感情中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅教皇在感情中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-HIEROPHANT-LOVE"
+      ]
     },
     {
       "category": "tarot",
@@ -2346,7 +2382,10 @@
       "product": "tarot",
       "scenario": "工作",
       "section": "tarot",
-      "title": "塔羅教皇在工作中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅教皇在工作中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-HIEROPHANT-WORK"
+      ]
     },
     {
       "category": "tarot",
@@ -2402,7 +2441,10 @@
       "product": "tarot",
       "scenario": "感情",
       "section": "tarot",
-      "title": "塔羅戀人在感情中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅戀人在感情中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-LOVERS-LOVE"
+      ]
     },
     {
       "category": "tarot",
@@ -2458,7 +2500,10 @@
       "product": "tarot",
       "scenario": "低潮",
       "section": "tarot",
-      "title": "塔羅戀人在低潮中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅戀人在低潮中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-LOVERS-STRESS"
+      ]
     },
     {
       "category": "tarot",
@@ -2500,7 +2545,10 @@
       "product": "tarot",
       "scenario": "人際",
       "section": "tarot",
-      "title": "塔羅戰車在人際中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅戰車在人際中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-CHARIOT-RELATIONSHIPS"
+      ]
     },
     {
       "category": "tarot",
@@ -2514,7 +2562,10 @@
       "product": "tarot",
       "scenario": "金錢",
       "section": "tarot",
-      "title": "塔羅戰車在金錢中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅戰車在金錢中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-CHARIOT-MONEY"
+      ]
     },
     {
       "category": "tarot",
@@ -2528,7 +2579,10 @@
       "product": "tarot",
       "scenario": "低潮",
       "section": "tarot",
-      "title": "塔羅戰車在低潮中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅戰車在低潮中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-CHARIOT-STRESS"
+      ]
     },
     {
       "category": "tarot",
@@ -2542,7 +2596,10 @@
       "product": "tarot",
       "scenario": "感情",
       "section": "tarot",
-      "title": "塔羅力量在感情中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅力量在感情中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-STRENGTH-LOVE"
+      ]
     },
     {
       "category": "tarot",
@@ -2556,7 +2613,10 @@
       "product": "tarot",
       "scenario": "工作",
       "section": "tarot",
-      "title": "塔羅力量在工作中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅力量在工作中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-STRENGTH-WORK"
+      ]
     },
     {
       "category": "tarot",
@@ -2626,7 +2686,10 @@
       "product": "tarot",
       "scenario": "工作",
       "section": "tarot",
-      "title": "塔羅隱者在工作中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅隱者在工作中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-HERMIT-WORK"
+      ]
     },
     {
       "category": "tarot",
@@ -2654,7 +2717,10 @@
       "product": "tarot",
       "scenario": "金錢",
       "section": "tarot",
-      "title": "塔羅隱者在金錢中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅隱者在金錢中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-HERMIT-MONEY"
+      ]
     },
     {
       "category": "tarot",
@@ -2682,7 +2748,10 @@
       "product": "tarot",
       "scenario": "感情",
       "section": "tarot",
-      "title": "塔羅命運之輪在感情中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅命運之輪在感情中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-WHEEL-OF-FORTUNE-LOVE"
+      ]
     },
     {
       "category": "tarot",
@@ -2696,7 +2765,10 @@
       "product": "tarot",
       "scenario": "工作",
       "section": "tarot",
-      "title": "塔羅命運之輪在工作中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅命運之輪在工作中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-WHEEL-OF-FORTUNE-WORK"
+      ]
     },
     {
       "category": "tarot",
@@ -2724,7 +2796,10 @@
       "product": "tarot",
       "scenario": "金錢",
       "section": "tarot",
-      "title": "塔羅命運之輪在金錢中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅命運之輪在金錢中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-WHEEL-OF-FORTUNE-MONEY"
+      ]
     },
     {
       "category": "tarot",
@@ -2766,7 +2841,10 @@
       "product": "tarot",
       "scenario": "工作",
       "section": "tarot",
-      "title": "塔羅正義在工作中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅正義在工作中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-JUSTICE-WORK"
+      ]
     },
     {
       "category": "tarot",
@@ -2892,7 +2970,10 @@
       "product": "tarot",
       "scenario": "感情",
       "section": "tarot",
-      "title": "塔羅死神在感情中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅死神在感情中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyHoldArticleIds": [
+        "TAROT-M13"
+      ]
     },
     {
       "category": "tarot",
@@ -2906,7 +2987,10 @@
       "product": "tarot",
       "scenario": "工作",
       "section": "tarot",
-      "title": "塔羅死神在工作中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅死神在工作中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyHoldArticleIds": [
+        "TAROT-M13"
+      ]
     },
     {
       "category": "tarot",
@@ -2920,7 +3004,10 @@
       "product": "tarot",
       "scenario": "人際",
       "section": "tarot",
-      "title": "塔羅死神在人際中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅死神在人際中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyHoldArticleIds": [
+        "TAROT-M13"
+      ]
     },
     {
       "category": "tarot",
@@ -2934,7 +3021,10 @@
       "product": "tarot",
       "scenario": "金錢",
       "section": "tarot",
-      "title": "塔羅死神在金錢中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅死神在金錢中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyHoldArticleIds": [
+        "TAROT-M13"
+      ]
     },
     {
       "category": "tarot",
@@ -2948,7 +3038,10 @@
       "product": "tarot",
       "scenario": "低潮",
       "section": "tarot",
-      "title": "塔羅死神在低潮中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅死神在低潮中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyHoldArticleIds": [
+        "TAROT-M13"
+      ]
     },
     {
       "category": "tarot",
@@ -2962,7 +3055,13 @@
       "product": "tarot",
       "scenario": "感情",
       "section": "tarot",
-      "title": "塔羅節制在感情中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅節制在感情中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-TEMPERANCE-LOVE"
+      ],
+      "legacyHoldArticleIds": [
+        "TAROT-M14"
+      ]
     },
     {
       "category": "tarot",
@@ -2976,7 +3075,10 @@
       "product": "tarot",
       "scenario": "工作",
       "section": "tarot",
-      "title": "塔羅節制在工作中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅節制在工作中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyHoldArticleIds": [
+        "TAROT-M14"
+      ]
     },
     {
       "category": "tarot",
@@ -2990,7 +3092,10 @@
       "product": "tarot",
       "scenario": "人際",
       "section": "tarot",
-      "title": "塔羅節制在人際中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅節制在人際中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyHoldArticleIds": [
+        "TAROT-M14"
+      ]
     },
     {
       "category": "tarot",
@@ -3004,7 +3109,10 @@
       "product": "tarot",
       "scenario": "金錢",
       "section": "tarot",
-      "title": "塔羅節制在金錢中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅節制在金錢中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyHoldArticleIds": [
+        "TAROT-M14"
+      ]
     },
     {
       "category": "tarot",
@@ -3018,7 +3126,10 @@
       "product": "tarot",
       "scenario": "低潮",
       "section": "tarot",
-      "title": "塔羅節制在低潮中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅節制在低潮中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyHoldArticleIds": [
+        "TAROT-M14"
+      ]
     },
     {
       "category": "tarot",
@@ -3102,7 +3213,10 @@
       "product": "tarot",
       "scenario": "感情",
       "section": "tarot",
-      "title": "塔羅高塔在感情中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅高塔在感情中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyHoldArticleIds": [
+        "TAROT-M16"
+      ]
     },
     {
       "category": "tarot",
@@ -3116,7 +3230,10 @@
       "product": "tarot",
       "scenario": "工作",
       "section": "tarot",
-      "title": "塔羅高塔在工作中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅高塔在工作中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyHoldArticleIds": [
+        "TAROT-M16"
+      ]
     },
     {
       "category": "tarot",
@@ -3130,7 +3247,10 @@
       "product": "tarot",
       "scenario": "人際",
       "section": "tarot",
-      "title": "塔羅高塔在人際中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅高塔在人際中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyHoldArticleIds": [
+        "TAROT-M16"
+      ]
     },
     {
       "category": "tarot",
@@ -3144,7 +3264,10 @@
       "product": "tarot",
       "scenario": "金錢",
       "section": "tarot",
-      "title": "塔羅高塔在金錢中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅高塔在金錢中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyHoldArticleIds": [
+        "TAROT-M16"
+      ]
     },
     {
       "category": "tarot",
@@ -3158,7 +3281,10 @@
       "product": "tarot",
       "scenario": "低潮",
       "section": "tarot",
-      "title": "塔羅高塔在低潮中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅高塔在低潮中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyHoldArticleIds": [
+        "TAROT-M16"
+      ]
     },
     {
       "category": "tarot",
@@ -3536,7 +3662,10 @@
       "product": "tarot",
       "scenario": "工作",
       "section": "tarot",
-      "title": "塔羅權杖一在工作中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅權杖一在工作中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-WANDS-ACE-WORK"
+      ]
     },
     {
       "category": "tarot",
@@ -3564,7 +3693,10 @@
       "product": "tarot",
       "scenario": "金錢",
       "section": "tarot",
-      "title": "塔羅權杖一在金錢中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅權杖一在金錢中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-WANDS-ACE-MONEY"
+      ]
     },
     {
       "category": "tarot",
@@ -3676,7 +3808,10 @@
       "product": "tarot",
       "scenario": "工作",
       "section": "tarot",
-      "title": "塔羅權杖三在工作中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅權杖三在工作中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-WANDS-THREE-WORK"
+      ]
     },
     {
       "category": "tarot",
@@ -3802,7 +3937,10 @@
       "product": "tarot",
       "scenario": "感情",
       "section": "tarot",
-      "title": "塔羅權杖五在感情中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅權杖五在感情中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-WANDS-FIVE-LOVE"
+      ]
     },
     {
       "category": "tarot",
@@ -3872,7 +4010,10 @@
       "product": "tarot",
       "scenario": "感情",
       "section": "tarot",
-      "title": "塔羅權杖六在感情中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅權杖六在感情中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-WANDS-SIX-LOVE"
+      ]
     },
     {
       "category": "tarot",
@@ -3886,7 +4027,10 @@
       "product": "tarot",
       "scenario": "工作",
       "section": "tarot",
-      "title": "塔羅權杖六在工作中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅權杖六在工作中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-WANDS-SIX-WORK"
+      ]
     },
     {
       "category": "tarot",
@@ -4194,7 +4338,10 @@
       "product": "tarot",
       "scenario": "金錢",
       "section": "tarot",
-      "title": "塔羅權杖十在金錢中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅權杖十在金錢中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-WANDS-TEN-MONEY"
+      ]
     },
     {
       "category": "tarot",
@@ -4320,7 +4467,10 @@
       "product": "tarot",
       "scenario": "人際",
       "section": "tarot",
-      "title": "塔羅權杖騎士在人際中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅權杖騎士在人際中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-WANDS-KNIGHT-RELATIONSHIPS"
+      ]
     },
     {
       "category": "tarot",
@@ -4376,7 +4526,10 @@
       "product": "tarot",
       "scenario": "工作",
       "section": "tarot",
-      "title": "塔羅權杖皇后在工作中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅權杖皇后在工作中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-WANDS-QUEEN-WORK"
+      ]
     },
     {
       "category": "tarot",
@@ -4404,7 +4557,10 @@
       "product": "tarot",
       "scenario": "金錢",
       "section": "tarot",
-      "title": "塔羅權杖皇后在金錢中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅權杖皇后在金錢中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-WANDS-QUEEN-MONEY"
+      ]
     },
     {
       "category": "tarot",
@@ -4418,7 +4574,10 @@
       "product": "tarot",
       "scenario": "低潮",
       "section": "tarot",
-      "title": "塔羅權杖皇后在低潮中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅權杖皇后在低潮中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-WANDS-QUEEN-STRESS"
+      ]
     },
     {
       "category": "tarot",
@@ -4432,7 +4591,10 @@
       "product": "tarot",
       "scenario": "感情",
       "section": "tarot",
-      "title": "塔羅權杖國王在感情中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅權杖國王在感情中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-WANDS-KING-LOVE"
+      ]
     },
     {
       "category": "tarot",
@@ -4446,7 +4608,10 @@
       "product": "tarot",
       "scenario": "工作",
       "section": "tarot",
-      "title": "塔羅權杖國王在工作中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅權杖國王在工作中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-WANDS-KING-WORK"
+      ]
     },
     {
       "category": "tarot",
@@ -4502,7 +4667,10 @@
       "product": "tarot",
       "scenario": "感情",
       "section": "tarot",
-      "title": "塔羅聖杯一在感情中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅聖杯一在感情中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-CUPS-ACE-LOVE"
+      ]
     },
     {
       "category": "tarot",
@@ -4544,7 +4712,10 @@
       "product": "tarot",
       "scenario": "金錢",
       "section": "tarot",
-      "title": "塔羅聖杯一在金錢中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅聖杯一在金錢中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-CUPS-ACE-MONEY"
+      ]
     },
     {
       "category": "tarot",
@@ -4572,7 +4743,10 @@
       "product": "tarot",
       "scenario": "感情",
       "section": "tarot",
-      "title": "塔羅聖杯二在感情中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅聖杯二在感情中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-CUPS-TWO-LOVE"
+      ]
     },
     {
       "category": "tarot",
@@ -4642,7 +4816,10 @@
       "product": "tarot",
       "scenario": "感情",
       "section": "tarot",
-      "title": "塔羅聖杯三在感情中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅聖杯三在感情中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-CUPS-THREE-LOVE"
+      ]
     },
     {
       "category": "tarot",
@@ -4656,7 +4833,10 @@
       "product": "tarot",
       "scenario": "工作",
       "section": "tarot",
-      "title": "塔羅聖杯三在工作中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅聖杯三在工作中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-CUPS-THREE-WORK"
+      ]
     },
     {
       "category": "tarot",
@@ -4712,7 +4892,10 @@
       "product": "tarot",
       "scenario": "感情",
       "section": "tarot",
-      "title": "塔羅聖杯四在感情中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅聖杯四在感情中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-CUPS-FOUR-LOVE"
+      ]
     },
     {
       "category": "tarot",
@@ -4740,7 +4923,10 @@
       "product": "tarot",
       "scenario": "人際",
       "section": "tarot",
-      "title": "塔羅聖杯四在人際中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅聖杯四在人際中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-CUPS-FOUR-RELATIONSHIPS"
+      ]
     },
     {
       "category": "tarot",
@@ -4838,7 +5024,10 @@
       "product": "tarot",
       "scenario": "低潮",
       "section": "tarot",
-      "title": "塔羅聖杯五在低潮中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅聖杯五在低潮中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-CUPS-FIVE-STRESS"
+      ]
     },
     {
       "category": "tarot",
@@ -4894,7 +5083,10 @@
       "product": "tarot",
       "scenario": "金錢",
       "section": "tarot",
-      "title": "塔羅聖杯六在金錢中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅聖杯六在金錢中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-CUPS-SIX-MONEY"
+      ]
     },
     {
       "category": "tarot",
@@ -4922,7 +5114,10 @@
       "product": "tarot",
       "scenario": "感情",
       "section": "tarot",
-      "title": "塔羅聖杯七在感情中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅聖杯七在感情中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-CUPS-SEVEN-LOVE"
+      ]
     },
     {
       "category": "tarot",
@@ -4936,7 +5131,10 @@
       "product": "tarot",
       "scenario": "工作",
       "section": "tarot",
-      "title": "塔羅聖杯七在工作中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅聖杯七在工作中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-CUPS-SEVEN-WORK"
+      ]
     },
     {
       "category": "tarot",
@@ -4978,7 +5176,10 @@
       "product": "tarot",
       "scenario": "低潮",
       "section": "tarot",
-      "title": "塔羅聖杯七在低潮中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅聖杯七在低潮中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-CUPS-SEVEN-STRESS"
+      ]
     },
     {
       "category": "tarot",
@@ -5006,7 +5207,10 @@
       "product": "tarot",
       "scenario": "工作",
       "section": "tarot",
-      "title": "塔羅聖杯八在工作中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅聖杯八在工作中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-CUPS-EIGHT-WORK"
+      ]
     },
     {
       "category": "tarot",
@@ -5020,7 +5224,10 @@
       "product": "tarot",
       "scenario": "人際",
       "section": "tarot",
-      "title": "塔羅聖杯八在人際中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅聖杯八在人際中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-CUPS-EIGHT-RELATIONSHIPS"
+      ]
     },
     {
       "category": "tarot",
@@ -5034,7 +5241,10 @@
       "product": "tarot",
       "scenario": "金錢",
       "section": "tarot",
-      "title": "塔羅聖杯八在金錢中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅聖杯八在金錢中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-CUPS-EIGHT-MONEY"
+      ]
     },
     {
       "category": "tarot",
@@ -5104,7 +5314,10 @@
       "product": "tarot",
       "scenario": "金錢",
       "section": "tarot",
-      "title": "塔羅聖杯九在金錢中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅聖杯九在金錢中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-CUPS-NINE-MONEY"
+      ]
     },
     {
       "category": "tarot",
@@ -5132,7 +5345,10 @@
       "product": "tarot",
       "scenario": "感情",
       "section": "tarot",
-      "title": "塔羅聖杯十在感情中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅聖杯十在感情中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-CUPS-TEN-LOVE"
+      ]
     },
     {
       "category": "tarot",
@@ -5202,7 +5418,10 @@
       "product": "tarot",
       "scenario": "感情",
       "section": "tarot",
-      "title": "塔羅聖杯侍者在感情中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅聖杯侍者在感情中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-CUPS-PAGE-LOVE"
+      ]
     },
     {
       "category": "tarot",
@@ -5230,7 +5449,10 @@
       "product": "tarot",
       "scenario": "人際",
       "section": "tarot",
-      "title": "塔羅聖杯侍者在人際中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅聖杯侍者在人際中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-CUPS-PAGE-RELATIONSHIPS"
+      ]
     },
     {
       "category": "tarot",
@@ -5244,7 +5466,10 @@
       "product": "tarot",
       "scenario": "金錢",
       "section": "tarot",
-      "title": "塔羅聖杯侍者在金錢中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅聖杯侍者在金錢中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-CUPS-PAGE-MONEY"
+      ]
     },
     {
       "category": "tarot",
@@ -5272,7 +5497,10 @@
       "product": "tarot",
       "scenario": "感情",
       "section": "tarot",
-      "title": "塔羅聖杯騎士在感情中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅聖杯騎士在感情中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-CUPS-KNIGHT-LOVE"
+      ]
     },
     {
       "category": "tarot",
@@ -5314,7 +5542,10 @@
       "product": "tarot",
       "scenario": "金錢",
       "section": "tarot",
-      "title": "塔羅聖杯騎士在金錢中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅聖杯騎士在金錢中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-CUPS-KNIGHT-MONEY"
+      ]
     },
     {
       "category": "tarot",
@@ -5384,7 +5615,10 @@
       "product": "tarot",
       "scenario": "金錢",
       "section": "tarot",
-      "title": "塔羅聖杯皇后在金錢中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅聖杯皇后在金錢中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-CUPS-QUEEN-MONEY"
+      ]
     },
     {
       "category": "tarot",
@@ -5426,7 +5660,10 @@
       "product": "tarot",
       "scenario": "工作",
       "section": "tarot",
-      "title": "塔羅聖杯國王在工作中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅聖杯國王在工作中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-CUPS-KING-WORK"
+      ]
     },
     {
       "category": "tarot",
@@ -5454,7 +5691,10 @@
       "product": "tarot",
       "scenario": "金錢",
       "section": "tarot",
-      "title": "塔羅聖杯國王在金錢中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅聖杯國王在金錢中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-CUPS-KING-MONEY"
+      ]
     },
     {
       "category": "tarot",
@@ -5482,7 +5722,10 @@
       "product": "tarot",
       "scenario": "感情",
       "section": "tarot",
-      "title": "塔羅寶劍一在感情中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅寶劍一在感情中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-SWORDS-ACE-LOVE"
+      ]
     },
     {
       "category": "tarot",
@@ -5524,7 +5767,10 @@
       "product": "tarot",
       "scenario": "金錢",
       "section": "tarot",
-      "title": "塔羅寶劍一在金錢中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅寶劍一在金錢中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-SWORDS-ACE-MONEY"
+      ]
     },
     {
       "category": "tarot",
@@ -5538,7 +5784,10 @@
       "product": "tarot",
       "scenario": "低潮",
       "section": "tarot",
-      "title": "塔羅寶劍一在低潮中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅寶劍一在低潮中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-SWORDS-ACE-STRESS"
+      ]
     },
     {
       "category": "tarot",
@@ -5552,7 +5801,10 @@
       "product": "tarot",
       "scenario": "感情",
       "section": "tarot",
-      "title": "塔羅寶劍二在感情中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅寶劍二在感情中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-SWORDS-TWO-LOVE"
+      ]
     },
     {
       "category": "tarot",
@@ -5594,7 +5846,10 @@
       "product": "tarot",
       "scenario": "金錢",
       "section": "tarot",
-      "title": "塔羅寶劍二在金錢中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅寶劍二在金錢中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-SWORDS-TWO-MONEY"
+      ]
     },
     {
       "category": "tarot",
@@ -5636,7 +5891,10 @@
       "product": "tarot",
       "scenario": "工作",
       "section": "tarot",
-      "title": "塔羅寶劍三在工作中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅寶劍三在工作中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-SWORDS-THREE-WORK"
+      ]
     },
     {
       "category": "tarot",
@@ -5650,7 +5908,10 @@
       "product": "tarot",
       "scenario": "人際",
       "section": "tarot",
-      "title": "塔羅寶劍三在人際中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅寶劍三在人際中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-SWORDS-THREE-RELATIONSHIPS"
+      ]
     },
     {
       "category": "tarot",
@@ -5720,7 +5981,10 @@
       "product": "tarot",
       "scenario": "人際",
       "section": "tarot",
-      "title": "塔羅寶劍四在人際中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅寶劍四在人際中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-SWORDS-FOUR-RELATIONSHIPS"
+      ]
     },
     {
       "category": "tarot",
@@ -5762,7 +6026,10 @@
       "product": "tarot",
       "scenario": "感情",
       "section": "tarot",
-      "title": "塔羅寶劍五在感情中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅寶劍五在感情中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-SWORDS-FIVE-LOVE"
+      ]
     },
     {
       "category": "tarot",
@@ -5860,7 +6127,10 @@
       "product": "tarot",
       "scenario": "人際",
       "section": "tarot",
-      "title": "塔羅寶劍六在人際中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅寶劍六在人際中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-SWORDS-SIX-RELATIONSHIPS"
+      ]
     },
     {
       "category": "tarot",
@@ -5986,7 +6256,10 @@
       "product": "tarot",
       "scenario": "工作",
       "section": "tarot",
-      "title": "塔羅寶劍八在工作中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅寶劍八在工作中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-SWORDS-EIGHT-WORK"
+      ]
     },
     {
       "category": "tarot",
@@ -6000,7 +6273,10 @@
       "product": "tarot",
       "scenario": "人際",
       "section": "tarot",
-      "title": "塔羅寶劍八在人際中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅寶劍八在人際中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-SWORDS-EIGHT-RELATIONSHIPS"
+      ]
     },
     {
       "category": "tarot",
@@ -6084,7 +6360,10 @@
       "product": "tarot",
       "scenario": "金錢",
       "section": "tarot",
-      "title": "塔羅寶劍九在金錢中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅寶劍九在金錢中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-SWORDS-NINE-MONEY"
+      ]
     },
     {
       "category": "tarot",
@@ -6140,7 +6419,10 @@
       "product": "tarot",
       "scenario": "人際",
       "section": "tarot",
-      "title": "塔羅寶劍十在人際中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅寶劍十在人際中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-SWORDS-TEN-RELATIONSHIPS"
+      ]
     },
     {
       "category": "tarot",
@@ -6154,7 +6436,10 @@
       "product": "tarot",
       "scenario": "金錢",
       "section": "tarot",
-      "title": "塔羅寶劍十在金錢中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅寶劍十在金錢中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-SWORDS-TEN-MONEY"
+      ]
     },
     {
       "category": "tarot",
@@ -6182,7 +6467,10 @@
       "product": "tarot",
       "scenario": "感情",
       "section": "tarot",
-      "title": "塔羅寶劍侍者在感情中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅寶劍侍者在感情中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-SWORDS-PAGE-LOVE"
+      ]
     },
     {
       "category": "tarot",
@@ -6238,7 +6526,10 @@
       "product": "tarot",
       "scenario": "低潮",
       "section": "tarot",
-      "title": "塔羅寶劍侍者在低潮中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅寶劍侍者在低潮中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-SWORDS-PAGE-STRESS"
+      ]
     },
     {
       "category": "tarot",
@@ -6322,7 +6613,10 @@
       "product": "tarot",
       "scenario": "感情",
       "section": "tarot",
-      "title": "塔羅寶劍皇后在感情中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅寶劍皇后在感情中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-SWORDS-QUEEN-LOVE"
+      ]
     },
     {
       "category": "tarot",
@@ -6406,7 +6700,10 @@
       "product": "tarot",
       "scenario": "工作",
       "section": "tarot",
-      "title": "塔羅寶劍國王在工作中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅寶劍國王在工作中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-SWORDS-KING-WORK"
+      ]
     },
     {
       "category": "tarot",
@@ -6672,7 +6969,10 @@
       "product": "tarot",
       "scenario": "感情",
       "section": "tarot",
-      "title": "塔羅錢幣四在感情中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅錢幣四在感情中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-PENTACLES-FOUR-LOVE"
+      ]
     },
     {
       "category": "tarot",
@@ -6826,7 +7126,10 @@
       "product": "tarot",
       "scenario": "工作",
       "section": "tarot",
-      "title": "塔羅錢幣六在工作中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅錢幣六在工作中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-PENTACLES-SIX-WORK"
+      ]
     },
     {
       "category": "tarot",
@@ -6910,7 +7213,10 @@
       "product": "tarot",
       "scenario": "人際",
       "section": "tarot",
-      "title": "塔羅錢幣七在人際中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅錢幣七在人際中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-PENTACLES-SEVEN-RELATIONSHIPS"
+      ]
     },
     {
       "category": "tarot",
@@ -7092,7 +7398,10 @@
       "product": "tarot",
       "scenario": "感情",
       "section": "tarot",
-      "title": "塔羅錢幣十在感情中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅錢幣十在感情中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-PENTACLES-TEN-LOVE"
+      ]
     },
     {
       "category": "tarot",
@@ -7148,7 +7457,10 @@
       "product": "tarot",
       "scenario": "低潮",
       "section": "tarot",
-      "title": "塔羅錢幣十在低潮中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅錢幣十在低潮中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-PENTACLES-TEN-STRESS"
+      ]
     },
     {
       "category": "tarot",
@@ -7176,7 +7488,10 @@
       "product": "tarot",
       "scenario": "工作",
       "section": "tarot",
-      "title": "塔羅錢幣侍者在工作中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅錢幣侍者在工作中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-PENTACLES-PAGE-WORK"
+      ]
     },
     {
       "category": "tarot",
@@ -7302,7 +7617,10 @@
       "product": "tarot",
       "scenario": "感情",
       "section": "tarot",
-      "title": "塔羅錢幣皇后在感情中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅錢幣皇后在感情中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-PENTACLES-QUEEN-LOVE"
+      ]
     },
     {
       "category": "tarot",
@@ -7344,7 +7662,10 @@
       "product": "tarot",
       "scenario": "金錢",
       "section": "tarot",
-      "title": "塔羅錢幣皇后在金錢中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅錢幣皇后在金錢中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-PENTACLES-QUEEN-MONEY"
+      ]
     },
     {
       "category": "tarot",
@@ -7414,7 +7735,10 @@
       "product": "tarot",
       "scenario": "金錢",
       "section": "tarot",
-      "title": "塔羅錢幣國王在金錢中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅錢幣國王在金錢中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-PENTACLES-KING-MONEY"
+      ]
     },
     {
       "category": "tarot",
@@ -7428,7 +7752,10 @@
       "product": "tarot",
       "scenario": "低潮",
       "section": "tarot",
-      "title": "塔羅錢幣國王在低潮中代表什麼？先看牌義、處境與不能直接斷定的事"
+      "title": "塔羅錢幣國王在低潮中代表什麼？先看牌義、處境與不能直接斷定的事",
+      "legacyArticleIds": [
+        "V2-TAROT-PENTACLES-KING-STRESS"
+      ]
     },
     {
       "category": "fortune",
@@ -7442,7 +7769,10 @@
       "product": "fortune",
       "scenario": "感情",
       "section": "ziwei",
-      "title": "紫微斗數紫微在感情中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數紫微在感情中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyHoldArticleIds": [
+        "CHART-ZIWEI-STAR-01"
+      ]
     },
     {
       "category": "fortune",
@@ -7456,7 +7786,10 @@
       "product": "fortune",
       "scenario": "工作",
       "section": "ziwei",
-      "title": "紫微斗數紫微在工作中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數紫微在工作中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyHoldArticleIds": [
+        "CHART-ZIWEI-STAR-01"
+      ]
     },
     {
       "category": "fortune",
@@ -7470,7 +7803,10 @@
       "product": "fortune",
       "scenario": "人際",
       "section": "ziwei",
-      "title": "紫微斗數紫微在人際中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數紫微在人際中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyHoldArticleIds": [
+        "CHART-ZIWEI-STAR-01"
+      ]
     },
     {
       "category": "fortune",
@@ -7484,7 +7820,10 @@
       "product": "fortune",
       "scenario": "金錢",
       "section": "ziwei",
-      "title": "紫微斗數紫微在金錢中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數紫微在金錢中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyHoldArticleIds": [
+        "CHART-ZIWEI-STAR-01"
+      ]
     },
     {
       "category": "fortune",
@@ -7498,7 +7837,10 @@
       "product": "fortune",
       "scenario": "低潮",
       "section": "ziwei",
-      "title": "紫微斗數紫微在低潮中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數紫微在低潮中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyHoldArticleIds": [
+        "CHART-ZIWEI-STAR-01"
+      ]
     },
     {
       "category": "fortune",
@@ -7512,7 +7854,10 @@
       "product": "fortune",
       "scenario": "感情",
       "section": "ziwei",
-      "title": "紫微斗數天機在感情中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數天機在感情中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyHoldArticleIds": [
+        "CHART-ZIWEI-STAR-02"
+      ]
     },
     {
       "category": "fortune",
@@ -7526,7 +7871,10 @@
       "product": "fortune",
       "scenario": "工作",
       "section": "ziwei",
-      "title": "紫微斗數天機在工作中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數天機在工作中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyHoldArticleIds": [
+        "CHART-ZIWEI-STAR-02"
+      ]
     },
     {
       "category": "fortune",
@@ -7540,7 +7888,10 @@
       "product": "fortune",
       "scenario": "人際",
       "section": "ziwei",
-      "title": "紫微斗數天機在人際中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數天機在人際中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyHoldArticleIds": [
+        "CHART-ZIWEI-STAR-02"
+      ]
     },
     {
       "category": "fortune",
@@ -7554,7 +7905,13 @@
       "product": "fortune",
       "scenario": "金錢",
       "section": "ziwei",
-      "title": "紫微斗數天機在金錢中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數天機在金錢中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyArticleIds": [
+        "V2-ZIWEI-TIANJI-MONEY"
+      ],
+      "legacyHoldArticleIds": [
+        "CHART-ZIWEI-STAR-02"
+      ]
     },
     {
       "category": "fortune",
@@ -7568,7 +7925,13 @@
       "product": "fortune",
       "scenario": "低潮",
       "section": "ziwei",
-      "title": "紫微斗數天機在低潮中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數天機在低潮中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyArticleIds": [
+        "V2-ZIWEI-TIANJI-STRESS"
+      ],
+      "legacyHoldArticleIds": [
+        "CHART-ZIWEI-STAR-02"
+      ]
     },
     {
       "category": "fortune",
@@ -7624,7 +7987,10 @@
       "product": "fortune",
       "scenario": "金錢",
       "section": "ziwei",
-      "title": "紫微斗數太陽在金錢中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數太陽在金錢中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyArticleIds": [
+        "V2-ZIWEI-TAIYANG-MONEY"
+      ]
     },
     {
       "category": "fortune",
@@ -7638,7 +8004,10 @@
       "product": "fortune",
       "scenario": "低潮",
       "section": "ziwei",
-      "title": "紫微斗數太陽在低潮中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數太陽在低潮中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyArticleIds": [
+        "V2-ZIWEI-TAIYANG-STRESS"
+      ]
     },
     {
       "category": "fortune",
@@ -7680,7 +8049,10 @@
       "product": "fortune",
       "scenario": "人際",
       "section": "ziwei",
-      "title": "紫微斗數武曲在人際中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數武曲在人際中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyArticleIds": [
+        "V2-ZIWEI-WUQU-RELATIONSHIPS"
+      ]
     },
     {
       "category": "fortune",
@@ -7708,7 +8080,10 @@
       "product": "fortune",
       "scenario": "低潮",
       "section": "ziwei",
-      "title": "紫微斗數武曲在低潮中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數武曲在低潮中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyArticleIds": [
+        "V2-ZIWEI-WUQU-STRESS"
+      ]
     },
     {
       "category": "fortune",
@@ -7722,7 +8097,10 @@
       "product": "fortune",
       "scenario": "感情",
       "section": "ziwei",
-      "title": "紫微斗數天同在感情中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數天同在感情中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyHoldArticleIds": [
+        "CHART-ZIWEI-STAR-05"
+      ]
     },
     {
       "category": "fortune",
@@ -7736,7 +8114,13 @@
       "product": "fortune",
       "scenario": "工作",
       "section": "ziwei",
-      "title": "紫微斗數天同在工作中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數天同在工作中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyArticleIds": [
+        "V2-ZIWEI-TIANTONG-WORK"
+      ],
+      "legacyHoldArticleIds": [
+        "CHART-ZIWEI-STAR-05"
+      ]
     },
     {
       "category": "fortune",
@@ -7750,7 +8134,13 @@
       "product": "fortune",
       "scenario": "人際",
       "section": "ziwei",
-      "title": "紫微斗數天同在人際中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數天同在人際中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyArticleIds": [
+        "V2-ZIWEI-TIANTONG-RELATIONSHIPS"
+      ],
+      "legacyHoldArticleIds": [
+        "CHART-ZIWEI-STAR-05"
+      ]
     },
     {
       "category": "fortune",
@@ -7764,7 +8154,10 @@
       "product": "fortune",
       "scenario": "金錢",
       "section": "ziwei",
-      "title": "紫微斗數天同在金錢中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數天同在金錢中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyHoldArticleIds": [
+        "CHART-ZIWEI-STAR-05"
+      ]
     },
     {
       "category": "fortune",
@@ -7778,7 +8171,10 @@
       "product": "fortune",
       "scenario": "低潮",
       "section": "ziwei",
-      "title": "紫微斗數天同在低潮中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數天同在低潮中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyHoldArticleIds": [
+        "CHART-ZIWEI-STAR-05"
+      ]
     },
     {
       "category": "fortune",
@@ -7792,7 +8188,10 @@
       "product": "fortune",
       "scenario": "感情",
       "section": "ziwei",
-      "title": "紫微斗數廉貞在感情中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數廉貞在感情中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyHoldArticleIds": [
+        "CHART-ZIWEI-STAR-06"
+      ]
     },
     {
       "category": "fortune",
@@ -7806,7 +8205,10 @@
       "product": "fortune",
       "scenario": "工作",
       "section": "ziwei",
-      "title": "紫微斗數廉貞在工作中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數廉貞在工作中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyHoldArticleIds": [
+        "CHART-ZIWEI-STAR-06"
+      ]
     },
     {
       "category": "fortune",
@@ -7820,7 +8222,10 @@
       "product": "fortune",
       "scenario": "人際",
       "section": "ziwei",
-      "title": "紫微斗數廉貞在人際中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數廉貞在人際中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyHoldArticleIds": [
+        "CHART-ZIWEI-STAR-06"
+      ]
     },
     {
       "category": "fortune",
@@ -7834,7 +8239,10 @@
       "product": "fortune",
       "scenario": "金錢",
       "section": "ziwei",
-      "title": "紫微斗數廉貞在金錢中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數廉貞在金錢中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyHoldArticleIds": [
+        "CHART-ZIWEI-STAR-06"
+      ]
     },
     {
       "category": "fortune",
@@ -7848,7 +8256,10 @@
       "product": "fortune",
       "scenario": "低潮",
       "section": "ziwei",
-      "title": "紫微斗數廉貞在低潮中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數廉貞在低潮中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyHoldArticleIds": [
+        "CHART-ZIWEI-STAR-06"
+      ]
     },
     {
       "category": "fortune",
@@ -7862,7 +8273,10 @@
       "product": "fortune",
       "scenario": "感情",
       "section": "ziwei",
-      "title": "紫微斗數天府在感情中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數天府在感情中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyHoldArticleIds": [
+        "CHART-ZIWEI-STAR-07"
+      ]
     },
     {
       "category": "fortune",
@@ -7876,7 +8290,10 @@
       "product": "fortune",
       "scenario": "工作",
       "section": "ziwei",
-      "title": "紫微斗數天府在工作中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數天府在工作中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyHoldArticleIds": [
+        "CHART-ZIWEI-STAR-07"
+      ]
     },
     {
       "category": "fortune",
@@ -7890,7 +8307,10 @@
       "product": "fortune",
       "scenario": "人際",
       "section": "ziwei",
-      "title": "紫微斗數天府在人際中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數天府在人際中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyHoldArticleIds": [
+        "CHART-ZIWEI-STAR-07"
+      ]
     },
     {
       "category": "fortune",
@@ -7904,7 +8324,10 @@
       "product": "fortune",
       "scenario": "金錢",
       "section": "ziwei",
-      "title": "紫微斗數天府在金錢中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數天府在金錢中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyHoldArticleIds": [
+        "CHART-ZIWEI-STAR-07"
+      ]
     },
     {
       "category": "fortune",
@@ -7918,7 +8341,13 @@
       "product": "fortune",
       "scenario": "低潮",
       "section": "ziwei",
-      "title": "紫微斗數天府在低潮中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數天府在低潮中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyArticleIds": [
+        "V2-ZIWEI-TIANFU-STRESS"
+      ],
+      "legacyHoldArticleIds": [
+        "CHART-ZIWEI-STAR-07"
+      ]
     },
     {
       "category": "fortune",
@@ -7946,7 +8375,10 @@
       "product": "fortune",
       "scenario": "工作",
       "section": "ziwei",
-      "title": "紫微斗數太陰在工作中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數太陰在工作中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyArticleIds": [
+        "V2-ZIWEI-TAIYIN-WORK"
+      ]
     },
     {
       "category": "fortune",
@@ -8142,7 +8574,13 @@
       "product": "fortune",
       "scenario": "感情",
       "section": "ziwei",
-      "title": "紫微斗數天相在感情中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數天相在感情中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyArticleIds": [
+        "V2-ZIWEI-TIANXIANG-LOVE"
+      ],
+      "legacyHoldArticleIds": [
+        "EXPANSION-50D-FORTUNE-0030"
+      ]
     },
     {
       "category": "fortune",
@@ -8156,7 +8594,10 @@
       "product": "fortune",
       "scenario": "工作",
       "section": "ziwei",
-      "title": "紫微斗數天相在工作中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數天相在工作中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyHoldArticleIds": [
+        "EXPANSION-50D-FORTUNE-0030"
+      ]
     },
     {
       "category": "fortune",
@@ -8170,7 +8611,10 @@
       "product": "fortune",
       "scenario": "人際",
       "section": "ziwei",
-      "title": "紫微斗數天相在人際中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數天相在人際中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyHoldArticleIds": [
+        "EXPANSION-50D-FORTUNE-0030"
+      ]
     },
     {
       "category": "fortune",
@@ -8184,7 +8628,10 @@
       "product": "fortune",
       "scenario": "金錢",
       "section": "ziwei",
-      "title": "紫微斗數天相在金錢中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數天相在金錢中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyHoldArticleIds": [
+        "EXPANSION-50D-FORTUNE-0030"
+      ]
     },
     {
       "category": "fortune",
@@ -8198,7 +8645,10 @@
       "product": "fortune",
       "scenario": "低潮",
       "section": "ziwei",
-      "title": "紫微斗數天相在低潮中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數天相在低潮中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyHoldArticleIds": [
+        "EXPANSION-50D-FORTUNE-0030"
+      ]
     },
     {
       "category": "fortune",
@@ -8254,7 +8704,10 @@
       "product": "fortune",
       "scenario": "金錢",
       "section": "ziwei",
-      "title": "紫微斗數天梁在金錢中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數天梁在金錢中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyArticleIds": [
+        "V2-ZIWEI-TIANLIANG-MONEY"
+      ]
     },
     {
       "category": "fortune",
@@ -8282,7 +8735,10 @@
       "product": "fortune",
       "scenario": "感情",
       "section": "ziwei",
-      "title": "紫微斗數七殺在感情中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數七殺在感情中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyArticleIds": [
+        "V2-ZIWEI-QISHA-LOVE"
+      ]
     },
     {
       "category": "fortune",
@@ -8352,7 +8808,10 @@
       "product": "fortune",
       "scenario": "感情",
       "section": "ziwei",
-      "title": "紫微斗數破軍在感情中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數破軍在感情中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyHoldArticleIds": [
+        "EXPANSION-50D-FORTUNE-0033"
+      ]
     },
     {
       "category": "fortune",
@@ -8366,7 +8825,10 @@
       "product": "fortune",
       "scenario": "工作",
       "section": "ziwei",
-      "title": "紫微斗數破軍在工作中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數破軍在工作中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyHoldArticleIds": [
+        "EXPANSION-50D-FORTUNE-0033"
+      ]
     },
     {
       "category": "fortune",
@@ -8380,7 +8842,13 @@
       "product": "fortune",
       "scenario": "人際",
       "section": "ziwei",
-      "title": "紫微斗數破軍在人際中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數破軍在人際中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyArticleIds": [
+        "V2-ZIWEI-POJUN-RELATIONSHIPS"
+      ],
+      "legacyHoldArticleIds": [
+        "EXPANSION-50D-FORTUNE-0033"
+      ]
     },
     {
       "category": "fortune",
@@ -8394,7 +8862,10 @@
       "product": "fortune",
       "scenario": "金錢",
       "section": "ziwei",
-      "title": "紫微斗數破軍在金錢中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數破軍在金錢中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyHoldArticleIds": [
+        "EXPANSION-50D-FORTUNE-0033"
+      ]
     },
     {
       "category": "fortune",
@@ -8408,7 +8879,10 @@
       "product": "fortune",
       "scenario": "低潮",
       "section": "ziwei",
-      "title": "紫微斗數破軍在低潮中的表現怎麼看？從生活線索理解優勢與限制"
+      "title": "紫微斗數破軍在低潮中的表現怎麼看？從生活線索理解優勢與限制",
+      "legacyHoldArticleIds": [
+        "EXPANSION-50D-FORTUNE-0033"
+      ]
     },
     {
       "category": "fortune",
@@ -8506,7 +8980,10 @@
       "product": "fortune",
       "scenario": "工作",
       "section": "bazi",
-      "title": "八字十神劫財在工作中的表現怎麼看？從生活線索理解傾向與限制"
+      "title": "八字十神劫財在工作中的表現怎麼看？從生活線索理解傾向與限制",
+      "legacyArticleIds": [
+        "V2-BAZI-JIECAI-WORK"
+      ]
     },
     {
       "category": "fortune",
@@ -8674,7 +9151,10 @@
       "product": "fortune",
       "scenario": "金錢",
       "section": "bazi",
-      "title": "八字十神傷官在金錢中的表現怎麼看？從生活線索理解傾向與限制"
+      "title": "八字十神傷官在金錢中的表現怎麼看？從生活線索理解傾向與限制",
+      "legacyArticleIds": [
+        "V2-BAZI-SHANGGUAN-MONEY"
+      ]
     },
     {
       "category": "fortune",
@@ -9168,7 +9648,10 @@
       "product": "personality",
       "scenario": "衝突",
       "section": "mbti",
-      "title": "INTJ和INTJ衝突適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "INTJ和INTJ衝突適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-INTJ-INTJ-CONFLICT"
+      ]
     },
     {
       "category": "personality",
@@ -9213,7 +9696,10 @@
       "product": "personality",
       "scenario": "朋友",
       "section": "mbti",
-      "title": "INTJ和INTP朋友適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "INTJ和INTP朋友適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-INTJ-INTP-FRIENDSHIP"
+      ]
     },
     {
       "category": "personality",
@@ -9333,7 +9819,10 @@
       "product": "personality",
       "scenario": "長期相處",
       "section": "mbti",
-      "title": "INTJ和ENTJ長期相處適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "INTJ和ENTJ長期相處適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-INTJ-ENTJ-LONG-TERM"
+      ]
     },
     {
       "category": "personality",
@@ -9453,7 +9942,10 @@
       "product": "personality",
       "scenario": "工作",
       "section": "mbti",
-      "title": "INTJ和INFJ工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "INTJ和INFJ工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-INTJ-INFJ-WORK"
+      ]
     },
     {
       "category": "personality",
@@ -9498,7 +9990,10 @@
       "product": "personality",
       "scenario": "戀愛",
       "section": "mbti",
-      "title": "INTJ和INFP戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "INTJ和INFP戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-INTJ-INFP-LOVE"
+      ]
     },
     {
       "category": "personality",
@@ -9588,7 +10083,10 @@
       "product": "personality",
       "scenario": "朋友",
       "section": "mbti",
-      "title": "INTJ和ENFJ朋友適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "INTJ和ENFJ朋友適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-INTJ-ENFJ-FRIENDSHIP"
+      ]
     },
     {
       "category": "personality",
@@ -9798,7 +10296,10 @@
       "product": "personality",
       "scenario": "戀愛",
       "section": "mbti",
-      "title": "INTJ和ISFJ戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "INTJ和ISFJ戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-INTJ-ISFJ-LOVE"
+      ]
     },
     {
       "category": "personality",
@@ -9978,7 +10479,10 @@
       "product": "personality",
       "scenario": "工作",
       "section": "mbti",
-      "title": "INTJ和ESFJ工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "INTJ和ESFJ工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-INTJ-ESFJ-WORK"
+      ]
     },
     {
       "category": "personality",
@@ -10038,7 +10542,10 @@
       "product": "personality",
       "scenario": "朋友",
       "section": "mbti",
-      "title": "INTJ和ISTP朋友適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "INTJ和ISTP朋友適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-INTJ-ISTP-FRIENDSHIP"
+      ]
     },
     {
       "category": "personality",
@@ -10353,7 +10860,10 @@
       "product": "personality",
       "scenario": "工作",
       "section": "mbti",
-      "title": "INTP和INTP工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "INTP和INTP工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-INTP-INTP-WORK"
+      ]
     },
     {
       "category": "personality",
@@ -10368,7 +10878,10 @@
       "product": "personality",
       "scenario": "衝突",
       "section": "mbti",
-      "title": "INTP和INTP衝突適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "INTP和INTP衝突適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-INTP-INTP-CONFLICT"
+      ]
     },
     {
       "category": "personality",
@@ -10398,7 +10911,10 @@
       "product": "personality",
       "scenario": "戀愛",
       "section": "mbti",
-      "title": "INTP和ENTJ戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "INTP和ENTJ戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-INTP-ENTJ-LOVE"
+      ]
     },
     {
       "category": "personality",
@@ -10503,7 +11019,10 @@
       "product": "personality",
       "scenario": "工作",
       "section": "mbti",
-      "title": "INTP和ENTP工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "INTP和ENTP工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-INTP-ENTP-WORK"
+      ]
     },
     {
       "category": "personality",
@@ -10608,7 +11127,10 @@
       "product": "personality",
       "scenario": "長期相處",
       "section": "mbti",
-      "title": "INTP和INFJ長期相處適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "INTP和INFJ長期相處適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-INTP-INFJ-LONG-TERM"
+      ]
     },
     {
       "category": "personality",
@@ -10623,7 +11145,10 @@
       "product": "personality",
       "scenario": "戀愛",
       "section": "mbti",
-      "title": "INTP和INFP戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "INTP和INFP戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-INTP-INFP-LOVE"
+      ]
     },
     {
       "category": "personality",
@@ -10668,7 +11193,10 @@
       "product": "personality",
       "scenario": "衝突",
       "section": "mbti",
-      "title": "INTP和INFP衝突適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "INTP和INFP衝突適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-INTP-INFP-CONFLICT"
+      ]
     },
     {
       "category": "personality",
@@ -10728,7 +11256,10 @@
       "product": "personality",
       "scenario": "工作",
       "section": "mbti",
-      "title": "INTP和ENFJ工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "INTP和ENFJ工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-INTP-ENFJ-WORK"
+      ]
     },
     {
       "category": "personality",
@@ -10923,7 +11454,10 @@
       "product": "personality",
       "scenario": "戀愛",
       "section": "mbti",
-      "title": "INTP和ISFJ戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "INTP和ISFJ戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-INTP-ISFJ-LOVE"
+      ]
     },
     {
       "category": "personality",
@@ -10968,7 +11502,10 @@
       "product": "personality",
       "scenario": "衝突",
       "section": "mbti",
-      "title": "INTP和ISFJ衝突適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "INTP和ISFJ衝突適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-INTP-ISFJ-CONFLICT"
+      ]
     },
     {
       "category": "personality",
@@ -10998,7 +11535,10 @@
       "product": "personality",
       "scenario": "戀愛",
       "section": "mbti",
-      "title": "INTP和ESTJ戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "INTP和ESTJ戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-INTP-ESTJ-LOVE"
+      ]
     },
     {
       "category": "personality",
@@ -11058,7 +11598,10 @@
       "product": "personality",
       "scenario": "長期相處",
       "section": "mbti",
-      "title": "INTP和ESTJ長期相處適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "INTP和ESTJ長期相處適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-INTP-ESTJ-LONG-TERM"
+      ]
     },
     {
       "category": "personality",
@@ -11133,7 +11676,10 @@
       "product": "personality",
       "scenario": "長期相處",
       "section": "mbti",
-      "title": "INTP和ESFJ長期相處適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "INTP和ESFJ長期相處適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-INTP-ESFJ-LONG-TERM"
+      ]
     },
     {
       "category": "personality",
@@ -11208,7 +11754,10 @@
       "product": "personality",
       "scenario": "長期相處",
       "section": "mbti",
-      "title": "INTP和ISTP長期相處適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "INTP和ISTP長期相處適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-INTP-ISTP-LONG-TERM"
+      ]
     },
     {
       "category": "personality",
@@ -11253,7 +11802,10 @@
       "product": "personality",
       "scenario": "工作",
       "section": "mbti",
-      "title": "INTP和ISFP工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "INTP和ISFP工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-INTP-ISFP-WORK"
+      ]
     },
     {
       "category": "personality",
@@ -11553,7 +12105,10 @@
       "product": "personality",
       "scenario": "工作",
       "section": "mbti",
-      "title": "ENTJ和ENTP工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ENTJ和ENTP工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ENTJ-ENTP-WORK"
+      ]
     },
     {
       "category": "personality",
@@ -11613,7 +12168,10 @@
       "product": "personality",
       "scenario": "朋友",
       "section": "mbti",
-      "title": "ENTJ和INFJ朋友適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ENTJ和INFJ朋友適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ENTJ-INFJ-FRIENDSHIP"
+      ]
     },
     {
       "category": "personality",
@@ -11703,7 +12261,10 @@
       "product": "personality",
       "scenario": "工作",
       "section": "mbti",
-      "title": "ENTJ和INFP工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ENTJ和INFP工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ENTJ-INFP-WORK"
+      ]
     },
     {
       "category": "personality",
@@ -11868,7 +12429,10 @@
       "product": "personality",
       "scenario": "衝突",
       "section": "mbti",
-      "title": "ENTJ和ENFP衝突適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ENTJ和ENFP衝突適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ENTJ-ENFP-CONFLICT"
+      ]
     },
     {
       "category": "personality",
@@ -11898,7 +12462,10 @@
       "product": "personality",
       "scenario": "戀愛",
       "section": "mbti",
-      "title": "ENTJ和ISTJ戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ENTJ和ISTJ戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ENTJ-ISTJ-LOVE"
+      ]
     },
     {
       "category": "personality",
@@ -11988,7 +12555,10 @@
       "product": "personality",
       "scenario": "朋友",
       "section": "mbti",
-      "title": "ENTJ和ISFJ朋友適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ENTJ和ISFJ朋友適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ENTJ-ISFJ-FRIENDSHIP"
+      ]
     },
     {
       "category": "personality",
@@ -12003,7 +12573,10 @@
       "product": "personality",
       "scenario": "工作",
       "section": "mbti",
-      "title": "ENTJ和ISFJ工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ENTJ和ISFJ工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ENTJ-ISFJ-WORK"
+      ]
     },
     {
       "category": "personality",
@@ -12153,7 +12726,10 @@
       "product": "personality",
       "scenario": "工作",
       "section": "mbti",
-      "title": "ENTJ和ESFJ工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ENTJ和ESFJ工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ENTJ-ESFJ-WORK"
+      ]
     },
     {
       "category": "personality",
@@ -12213,7 +12789,10 @@
       "product": "personality",
       "scenario": "朋友",
       "section": "mbti",
-      "title": "ENTJ和ISTP朋友適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ENTJ和ISTP朋友適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ENTJ-ISTP-FRIENDSHIP"
+      ]
     },
     {
       "category": "personality",
@@ -12273,7 +12852,10 @@
       "product": "personality",
       "scenario": "戀愛",
       "section": "mbti",
-      "title": "ENTJ和ISFP戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ENTJ和ISFP戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ENTJ-ISFP-LOVE"
+      ]
     },
     {
       "category": "personality",
@@ -12393,7 +12975,10 @@
       "product": "personality",
       "scenario": "衝突",
       "section": "mbti",
-      "title": "ENTJ和ESTP衝突適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ENTJ和ESTP衝突適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ENTJ-ESTP-CONFLICT"
+      ]
     },
     {
       "category": "personality",
@@ -12423,7 +13008,10 @@
       "product": "personality",
       "scenario": "戀愛",
       "section": "mbti",
-      "title": "ENTJ和ESFP戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ENTJ和ESFP戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ENTJ-ESFP-LOVE"
+      ]
     },
     {
       "category": "personality",
@@ -12543,7 +13131,10 @@
       "product": "personality",
       "scenario": "衝突",
       "section": "mbti",
-      "title": "ENTP和ENTP衝突適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ENTP和ENTP衝突適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ENTP-ENTP-CONFLICT"
+      ]
     },
     {
       "category": "personality",
@@ -12648,7 +13239,10 @@
       "product": "personality",
       "scenario": "戀愛",
       "section": "mbti",
-      "title": "ENTP和INFP戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ENTP和INFP戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ENTP-INFP-LOVE"
+      ]
     },
     {
       "category": "personality",
@@ -12663,7 +13257,10 @@
       "product": "personality",
       "scenario": "朋友",
       "section": "mbti",
-      "title": "ENTP和INFP朋友適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ENTP和INFP朋友適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ENTP-INFP-FRIENDSHIP"
+      ]
     },
     {
       "category": "personality",
@@ -12723,7 +13320,10 @@
       "product": "personality",
       "scenario": "戀愛",
       "section": "mbti",
-      "title": "ENTP和ENFJ戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ENTP和ENFJ戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ENTP-ENFJ-LOVE"
+      ]
     },
     {
       "category": "personality",
@@ -12813,7 +13413,10 @@
       "product": "personality",
       "scenario": "朋友",
       "section": "mbti",
-      "title": "ENTP和ENFP朋友適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ENTP和ENFP朋友適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ENTP-ENFP-FRIENDSHIP"
+      ]
     },
     {
       "category": "personality",
@@ -12873,7 +13476,10 @@
       "product": "personality",
       "scenario": "戀愛",
       "section": "mbti",
-      "title": "ENTP和ISTJ戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ENTP和ISTJ戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ENTP-ISTJ-LOVE"
+      ]
     },
     {
       "category": "personality",
@@ -12933,7 +13539,10 @@
       "product": "personality",
       "scenario": "長期相處",
       "section": "mbti",
-      "title": "ENTP和ISTJ長期相處適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ENTP和ISTJ長期相處適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ENTP-ISTJ-LONG-TERM"
+      ]
     },
     {
       "category": "personality",
@@ -13053,7 +13662,10 @@
       "product": "personality",
       "scenario": "工作",
       "section": "mbti",
-      "title": "ENTP和ESTJ工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ENTP和ESTJ工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ENTP-ESTJ-WORK"
+      ]
     },
     {
       "category": "personality",
@@ -13158,7 +13770,10 @@
       "product": "personality",
       "scenario": "長期相處",
       "section": "mbti",
-      "title": "ENTP和ESFJ長期相處適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ENTP和ESFJ長期相處適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ENTP-ESFJ-LONG-TERM"
+      ]
     },
     {
       "category": "personality",
@@ -13233,7 +13848,10 @@
       "product": "personality",
       "scenario": "長期相處",
       "section": "mbti",
-      "title": "ENTP和ISTP長期相處適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ENTP和ISTP長期相處適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ENTP-ISTP-LONG-TERM"
+      ]
     },
     {
       "category": "personality",
@@ -13308,7 +13926,10 @@
       "product": "personality",
       "scenario": "長期相處",
       "section": "mbti",
-      "title": "ENTP和ISFP長期相處適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ENTP和ISFP長期相處適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ENTP-ISFP-LONG-TERM"
+      ]
     },
     {
       "category": "personality",
@@ -13548,7 +14169,10 @@
       "product": "personality",
       "scenario": "戀愛",
       "section": "mbti",
-      "title": "INFJ和INFP戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "INFJ和INFP戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-INFJ-INFP-LOVE"
+      ]
     },
     {
       "category": "personality",
@@ -13578,7 +14202,10 @@
       "product": "personality",
       "scenario": "工作",
       "section": "mbti",
-      "title": "INFJ和INFP工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "INFJ和INFP工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-INFJ-INFP-WORK"
+      ]
     },
     {
       "category": "personality",
@@ -14058,7 +14685,10 @@
       "product": "personality",
       "scenario": "長期相處",
       "section": "mbti",
-      "title": "INFJ和ESFJ長期相處適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "INFJ和ESFJ長期相處適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-INFJ-ESFJ-LONG-TERM"
+      ]
     },
     {
       "category": "personality",
@@ -14088,7 +14718,10 @@
       "product": "personality",
       "scenario": "朋友",
       "section": "mbti",
-      "title": "INFJ和ISTP朋友適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "INFJ和ISTP朋友適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-INFJ-ISTP-FRIENDSHIP"
+      ]
     },
     {
       "category": "personality",
@@ -14133,7 +14766,10 @@
       "product": "personality",
       "scenario": "長期相處",
       "section": "mbti",
-      "title": "INFJ和ISTP長期相處適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "INFJ和ISTP長期相處適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-INFJ-ISTP-LONG-TERM"
+      ]
     },
     {
       "category": "personality",
@@ -14163,7 +14799,10 @@
       "product": "personality",
       "scenario": "朋友",
       "section": "mbti",
-      "title": "INFJ和ISFP朋友適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "INFJ和ISFP朋友適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-INFJ-ISFP-FRIENDSHIP"
+      ]
     },
     {
       "category": "personality",
@@ -14193,7 +14832,10 @@
       "product": "personality",
       "scenario": "衝突",
       "section": "mbti",
-      "title": "INFJ和ISFP衝突適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "INFJ和ISFP衝突適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-INFJ-ISFP-CONFLICT"
+      ]
     },
     {
       "category": "personality",
@@ -14223,7 +14865,10 @@
       "product": "personality",
       "scenario": "戀愛",
       "section": "mbti",
-      "title": "INFJ和ESTP戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "INFJ和ESTP戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-INFJ-ESTP-LOVE"
+      ]
     },
     {
       "category": "personality",
@@ -14478,7 +15123,10 @@
       "product": "personality",
       "scenario": "工作",
       "section": "mbti",
-      "title": "INFP和ENFJ工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "INFP和ENFJ工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-INFP-ENFJ-WORK"
+      ]
     },
     {
       "category": "personality",
@@ -14778,7 +15426,10 @@
       "product": "personality",
       "scenario": "工作",
       "section": "mbti",
-      "title": "INFP和ESTJ工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "INFP和ESTJ工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-INFP-ESTJ-WORK"
+      ]
     },
     {
       "category": "personality",
@@ -14793,7 +15444,10 @@
       "product": "personality",
       "scenario": "衝突",
       "section": "mbti",
-      "title": "INFP和ESTJ衝突適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "INFP和ESTJ衝突適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-INFP-ESTJ-CONFLICT"
+      ]
     },
     {
       "category": "personality",
@@ -15003,7 +15657,10 @@
       "product": "personality",
       "scenario": "工作",
       "section": "mbti",
-      "title": "INFP和ISFP工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "INFP和ISFP工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-INFP-ISFP-WORK"
+      ]
     },
     {
       "category": "personality",
@@ -15048,7 +15705,10 @@
       "product": "personality",
       "scenario": "戀愛",
       "section": "mbti",
-      "title": "INFP和ESTP戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "INFP和ESTP戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-INFP-ESTP-LOVE"
+      ]
     },
     {
       "category": "personality",
@@ -15153,7 +15813,10 @@
       "product": "personality",
       "scenario": "工作",
       "section": "mbti",
-      "title": "INFP和ESFP工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "INFP和ESFP工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-INFP-ESFP-WORK"
+      ]
     },
     {
       "category": "personality",
@@ -15393,7 +16056,10 @@
       "product": "personality",
       "scenario": "衝突",
       "section": "mbti",
-      "title": "ENFJ和ISTJ衝突適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ENFJ和ISTJ衝突適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ENFJ-ISTJ-CONFLICT"
+      ]
     },
     {
       "category": "personality",
@@ -15423,7 +16089,10 @@
       "product": "personality",
       "scenario": "戀愛",
       "section": "mbti",
-      "title": "ENFJ和ISFJ戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ENFJ和ISFJ戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ENFJ-ISFJ-LOVE"
+      ]
     },
     {
       "category": "personality",
@@ -15513,7 +16182,10 @@
       "product": "personality",
       "scenario": "朋友",
       "section": "mbti",
-      "title": "ENFJ和ESTJ朋友適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ENFJ和ESTJ朋友適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ENFJ-ESTJ-FRIENDSHIP"
+      ]
     },
     {
       "category": "personality",
@@ -15558,7 +16230,10 @@
       "product": "personality",
       "scenario": "長期相處",
       "section": "mbti",
-      "title": "ENFJ和ESTJ長期相處適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ENFJ和ESTJ長期相處適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ENFJ-ESTJ-LONG-TERM"
+      ]
     },
     {
       "category": "personality",
@@ -15813,7 +16488,10 @@
       "product": "personality",
       "scenario": "朋友",
       "section": "mbti",
-      "title": "ENFJ和ESTP朋友適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ENFJ和ESTP朋友適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ENFJ-ESTP-FRIENDSHIP"
+      ]
     },
     {
       "category": "personality",
@@ -15858,7 +16536,10 @@
       "product": "personality",
       "scenario": "長期相處",
       "section": "mbti",
-      "title": "ENFJ和ESTP長期相處適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ENFJ和ESTP長期相處適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ENFJ-ESTP-LONG-TERM"
+      ]
     },
     {
       "category": "personality",
@@ -15903,7 +16584,10 @@
       "product": "personality",
       "scenario": "工作",
       "section": "mbti",
-      "title": "ENFJ和ESFP工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ENFJ和ESFP工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ENFJ-ESFP-WORK"
+      ]
     },
     {
       "category": "personality",
@@ -15978,7 +16662,10 @@
       "product": "personality",
       "scenario": "工作",
       "section": "mbti",
-      "title": "ENFP和ENFP工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ENFP和ENFP工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ENFP-ENFP-WORK"
+      ]
     },
     {
       "category": "personality",
@@ -16188,7 +16875,10 @@
       "product": "personality",
       "scenario": "朋友",
       "section": "mbti",
-      "title": "ENFP和ESTJ朋友適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ENFP和ESTJ朋友適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ENFP-ESTJ-FRIENDSHIP"
+      ]
     },
     {
       "category": "personality",
@@ -16278,7 +16968,10 @@
       "product": "personality",
       "scenario": "工作",
       "section": "mbti",
-      "title": "ENFP和ESFJ工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ENFP和ESFJ工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ENFP-ESFJ-WORK"
+      ]
     },
     {
       "category": "personality",
@@ -16338,7 +17031,10 @@
       "product": "personality",
       "scenario": "朋友",
       "section": "mbti",
-      "title": "ENFP和ISTP朋友適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ENFP和ISTP朋友適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ENFP-ISTP-FRIENDSHIP"
+      ]
     },
     {
       "category": "personality",
@@ -16518,7 +17214,10 @@
       "product": "personality",
       "scenario": "衝突",
       "section": "mbti",
-      "title": "ENFP和ESTP衝突適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ENFP和ESTP衝突適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ENFP-ESTP-CONFLICT"
+      ]
     },
     {
       "category": "personality",
@@ -16773,7 +17472,10 @@
       "product": "personality",
       "scenario": "戀愛",
       "section": "mbti",
-      "title": "ISTJ和ESTJ戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ISTJ和ESTJ戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ISTJ-ESTJ-LOVE"
+      ]
     },
     {
       "category": "personality",
@@ -16923,7 +17625,10 @@
       "product": "personality",
       "scenario": "戀愛",
       "section": "mbti",
-      "title": "ISTJ和ISTP戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ISTJ和ISTP戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ISTJ-ISTP-LOVE"
+      ]
     },
     {
       "category": "personality",
@@ -17013,7 +17718,10 @@
       "product": "personality",
       "scenario": "朋友",
       "section": "mbti",
-      "title": "ISTJ和ISFP朋友適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ISTJ和ISFP朋友適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ISTJ-ISFP-FRIENDSHIP"
+      ]
     },
     {
       "category": "personality",
@@ -17148,7 +17856,10 @@
       "product": "personality",
       "scenario": "戀愛",
       "section": "mbti",
-      "title": "ISTJ和ESFP戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ISTJ和ESFP戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ISTJ-ESFP-LOVE"
+      ]
     },
     {
       "category": "personality",
@@ -17163,7 +17874,10 @@
       "product": "personality",
       "scenario": "朋友",
       "section": "mbti",
-      "title": "ISTJ和ESFP朋友適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ISTJ和ESFP朋友適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ISTJ-ESFP-FRIENDSHIP"
+      ]
     },
     {
       "category": "personality",
@@ -17193,7 +17907,10 @@
       "product": "personality",
       "scenario": "衝突",
       "section": "mbti",
-      "title": "ISTJ和ESFP衝突適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ISTJ和ESFP衝突適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ISTJ-ESFP-CONFLICT"
+      ]
     },
     {
       "category": "personality",
@@ -17238,7 +17955,10 @@
       "product": "personality",
       "scenario": "朋友",
       "section": "mbti",
-      "title": "ISFJ和ISFJ朋友適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ISFJ和ISFJ朋友適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ISFJ-ISFJ-FRIENDSHIP"
+      ]
     },
     {
       "category": "personality",
@@ -17388,7 +18108,10 @@
       "product": "personality",
       "scenario": "朋友",
       "section": "mbti",
-      "title": "ISFJ和ESFJ朋友適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ISFJ和ESFJ朋友適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ISFJ-ESFJ-FRIENDSHIP"
+      ]
     },
     {
       "category": "personality",
@@ -17568,7 +18291,10 @@
       "product": "personality",
       "scenario": "衝突",
       "section": "mbti",
-      "title": "ISFJ和ISFP衝突適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ISFJ和ISFP衝突適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ISFJ-ISFP-CONFLICT"
+      ]
     },
     {
       "category": "personality",
@@ -17583,7 +18309,10 @@
       "product": "personality",
       "scenario": "長期相處",
       "section": "mbti",
-      "title": "ISFJ和ISFP長期相處適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ISFJ和ISFP長期相處適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ISFJ-ISFP-LONG-TERM"
+      ]
     },
     {
       "category": "personality",
@@ -17688,7 +18417,10 @@
       "product": "personality",
       "scenario": "朋友",
       "section": "mbti",
-      "title": "ISFJ和ESFP朋友適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ISFJ和ESFP朋友適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ISFJ-ESFP-FRIENDSHIP"
+      ]
     },
     {
       "category": "personality",
@@ -17853,7 +18585,10 @@
       "product": "personality",
       "scenario": "工作",
       "section": "mbti",
-      "title": "ESTJ和ESFJ工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ESTJ和ESFJ工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ESTJ-ESFJ-WORK"
+      ]
     },
     {
       "category": "personality",
@@ -18108,7 +18843,10 @@
       "product": "personality",
       "scenario": "長期相處",
       "section": "mbti",
-      "title": "ESTJ和ESTP長期相處適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ESTJ和ESTP長期相處適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ESTJ-ESTP-LONG-TERM"
+      ]
     },
     {
       "category": "personality",
@@ -18213,7 +18951,10 @@
       "product": "personality",
       "scenario": "朋友",
       "section": "mbti",
-      "title": "ESFJ和ESFJ朋友適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ESFJ和ESFJ朋友適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ESFJ-ESFJ-FRIENDSHIP"
+      ]
     },
     {
       "category": "personality",
@@ -18528,7 +19269,10 @@
       "product": "personality",
       "scenario": "工作",
       "section": "mbti",
-      "title": "ESFJ和ESFP工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ESFJ和ESFP工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ESFJ-ESFP-WORK"
+      ]
     },
     {
       "category": "personality",
@@ -18708,7 +19452,10 @@
       "product": "personality",
       "scenario": "長期相處",
       "section": "mbti",
-      "title": "ISTP和ISFP長期相處適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ISTP和ISFP長期相處適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ISTP-ISFP-LONG-TERM"
+      ]
     },
     {
       "category": "personality",
@@ -18723,7 +19470,10 @@
       "product": "personality",
       "scenario": "戀愛",
       "section": "mbti",
-      "title": "ISTP和ESTP戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ISTP和ESTP戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ISTP-ESTP-LOVE"
+      ]
     },
     {
       "category": "personality",
@@ -18798,7 +19548,10 @@
       "product": "personality",
       "scenario": "戀愛",
       "section": "mbti",
-      "title": "ISTP和ESFP戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ISTP和ESFP戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ISTP-ESFP-LOVE"
+      ]
     },
     {
       "category": "personality",
@@ -18873,7 +19626,10 @@
       "product": "personality",
       "scenario": "戀愛",
       "section": "mbti",
-      "title": "ISFP和ISFP戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ISFP和ISFP戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ISFP-ISFP-LOVE"
+      ]
     },
     {
       "category": "personality",
@@ -19008,7 +19764,10 @@
       "product": "personality",
       "scenario": "長期相處",
       "section": "mbti",
-      "title": "ISFP和ESTP長期相處適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ISFP和ESTP長期相處適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ISFP-ESTP-LONG-TERM"
+      ]
     },
     {
       "category": "personality",
@@ -19143,7 +19902,10 @@
       "product": "personality",
       "scenario": "衝突",
       "section": "mbti",
-      "title": "ESTP和ESTP衝突適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ESTP和ESTP衝突適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ESTP-ESTP-CONFLICT"
+      ]
     },
     {
       "category": "personality",
@@ -19293,7 +20055,10 @@
       "product": "personality",
       "scenario": "衝突",
       "section": "mbti",
-      "title": "ESFP和ESFP衝突適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "ESFP和ESFP衝突適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-MBTI-PAIR-ESFP-ESFP-CONFLICT"
+      ]
     },
     {
       "category": "personality",
@@ -19458,7 +20223,10 @@
       "product": "astro",
       "scenario": "長期相處",
       "section": "astro",
-      "title": "牡羊座和金牛座長期相處適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "牡羊座和金牛座長期相處適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-ARIES-TAURUS-LONG-TERM"
+      ]
     },
     {
       "category": "astrology",
@@ -19473,7 +20241,10 @@
       "product": "astro",
       "scenario": "戀愛",
       "section": "astro",
-      "title": "牡羊座和雙子座戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "牡羊座和雙子座戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-ARIES-GEMINI-LOVE"
+      ]
     },
     {
       "category": "astrology",
@@ -19488,7 +20259,10 @@
       "product": "astro",
       "scenario": "朋友",
       "section": "astro",
-      "title": "牡羊座和雙子座朋友適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "牡羊座和雙子座朋友適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-ARIES-GEMINI-FRIENDSHIP"
+      ]
     },
     {
       "category": "astrology",
@@ -19503,7 +20277,10 @@
       "product": "astro",
       "scenario": "工作",
       "section": "astro",
-      "title": "牡羊座和雙子座工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "牡羊座和雙子座工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-ARIES-GEMINI-WORK"
+      ]
     },
     {
       "category": "astrology",
@@ -19608,7 +20385,10 @@
       "product": "astro",
       "scenario": "長期相處",
       "section": "astro",
-      "title": "牡羊座和巨蟹座長期相處適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "牡羊座和巨蟹座長期相處適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-ARIES-CANCER-LONG-TERM"
+      ]
     },
     {
       "category": "astrology",
@@ -19623,7 +20403,10 @@
       "product": "astro",
       "scenario": "戀愛",
       "section": "astro",
-      "title": "牡羊座和獅子座戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "牡羊座和獅子座戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-ARIES-LEO-LOVE"
+      ]
     },
     {
       "category": "astrology",
@@ -19668,7 +20451,10 @@
       "product": "astro",
       "scenario": "衝突",
       "section": "astro",
-      "title": "牡羊座和獅子座衝突適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "牡羊座和獅子座衝突適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-ARIES-LEO-CONFLICT"
+      ]
     },
     {
       "category": "astrology",
@@ -19728,7 +20514,10 @@
       "product": "astro",
       "scenario": "工作",
       "section": "astro",
-      "title": "牡羊座和處女座工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "牡羊座和處女座工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-ARIES-VIRGO-WORK"
+      ]
     },
     {
       "category": "astrology",
@@ -19803,7 +20592,10 @@
       "product": "astro",
       "scenario": "工作",
       "section": "astro",
-      "title": "牡羊座和天秤座工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "牡羊座和天秤座工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-ARIES-LIBRA-WORK"
+      ]
     },
     {
       "category": "astrology",
@@ -19953,7 +20745,10 @@
       "product": "astro",
       "scenario": "工作",
       "section": "astro",
-      "title": "牡羊座和射手座工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "牡羊座和射手座工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-ARIES-SAGITTARIUS-WORK"
+      ]
     },
     {
       "category": "astrology",
@@ -20028,7 +20823,10 @@
       "product": "astro",
       "scenario": "工作",
       "section": "astro",
-      "title": "牡羊座和摩羯座工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "牡羊座和摩羯座工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-ARIES-CAPRICORN-WORK"
+      ]
     },
     {
       "category": "astrology",
@@ -20088,7 +20886,10 @@
       "product": "astro",
       "scenario": "朋友",
       "section": "astro",
-      "title": "牡羊座和水瓶座朋友適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "牡羊座和水瓶座朋友適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-ARIES-AQUARIUS-FRIENDSHIP"
+      ]
     },
     {
       "category": "astrology",
@@ -20103,7 +20904,10 @@
       "product": "astro",
       "scenario": "工作",
       "section": "astro",
-      "title": "牡羊座和水瓶座工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "牡羊座和水瓶座工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-ARIES-AQUARIUS-WORK"
+      ]
     },
     {
       "category": "astrology",
@@ -20133,7 +20937,10 @@
       "product": "astro",
       "scenario": "長期相處",
       "section": "astro",
-      "title": "牡羊座和水瓶座長期相處適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "牡羊座和水瓶座長期相處適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-ARIES-AQUARIUS-LONG-TERM"
+      ]
     },
     {
       "category": "astrology",
@@ -20148,7 +20955,10 @@
       "product": "astro",
       "scenario": "戀愛",
       "section": "astro",
-      "title": "牡羊座和雙魚座戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "牡羊座和雙魚座戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-ARIES-PISCES-LOVE"
+      ]
     },
     {
       "category": "astrology",
@@ -20208,7 +21018,10 @@
       "product": "astro",
       "scenario": "長期相處",
       "section": "astro",
-      "title": "牡羊座和雙魚座長期相處適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "牡羊座和雙魚座長期相處適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-ARIES-PISCES-LONG-TERM"
+      ]
     },
     {
       "category": "astrology",
@@ -20328,7 +21141,10 @@
       "product": "astro",
       "scenario": "工作",
       "section": "astro",
-      "title": "金牛座和雙子座工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "金牛座和雙子座工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-TAURUS-GEMINI-WORK"
+      ]
     },
     {
       "category": "astrology",
@@ -20418,7 +21234,10 @@
       "product": "astro",
       "scenario": "衝突",
       "section": "astro",
-      "title": "金牛座和巨蟹座衝突適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "金牛座和巨蟹座衝突適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-TAURUS-CANCER-CONFLICT"
+      ]
     },
     {
       "category": "astrology",
@@ -20508,7 +21327,10 @@
       "product": "astro",
       "scenario": "長期相處",
       "section": "astro",
-      "title": "金牛座和獅子座長期相處適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "金牛座和獅子座長期相處適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-TAURUS-LEO-LONG-TERM"
+      ]
     },
     {
       "category": "astrology",
@@ -20583,7 +21405,10 @@
       "product": "astro",
       "scenario": "長期相處",
       "section": "astro",
-      "title": "金牛座和處女座長期相處適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "金牛座和處女座長期相處適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-TAURUS-VIRGO-LONG-TERM"
+      ]
     },
     {
       "category": "astrology",
@@ -20598,7 +21423,10 @@
       "product": "astro",
       "scenario": "戀愛",
       "section": "astro",
-      "title": "金牛座和天秤座戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "金牛座和天秤座戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-TAURUS-LIBRA-LOVE"
+      ]
     },
     {
       "category": "astrology",
@@ -20658,7 +21486,10 @@
       "product": "astro",
       "scenario": "長期相處",
       "section": "astro",
-      "title": "金牛座和天秤座長期相處適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "金牛座和天秤座長期相處適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-TAURUS-LIBRA-LONG-TERM"
+      ]
     },
     {
       "category": "astrology",
@@ -20673,7 +21504,10 @@
       "product": "astro",
       "scenario": "戀愛",
       "section": "astro",
-      "title": "金牛座和天蠍座戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "金牛座和天蠍座戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-TAURUS-SCORPIO-LOVE"
+      ]
     },
     {
       "category": "astrology",
@@ -20688,7 +21522,10 @@
       "product": "astro",
       "scenario": "朋友",
       "section": "astro",
-      "title": "金牛座和天蠍座朋友適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "金牛座和天蠍座朋友適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-TAURUS-SCORPIO-FRIENDSHIP"
+      ]
     },
     {
       "category": "astrology",
@@ -20703,7 +21540,10 @@
       "product": "astro",
       "scenario": "工作",
       "section": "astro",
-      "title": "金牛座和天蠍座工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "金牛座和天蠍座工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-TAURUS-SCORPIO-WORK"
+      ]
     },
     {
       "category": "astrology",
@@ -20718,7 +21558,10 @@
       "product": "astro",
       "scenario": "衝突",
       "section": "astro",
-      "title": "金牛座和天蠍座衝突適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "金牛座和天蠍座衝突適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-TAURUS-SCORPIO-CONFLICT"
+      ]
     },
     {
       "category": "astrology",
@@ -20838,7 +21681,10 @@
       "product": "astro",
       "scenario": "朋友",
       "section": "astro",
-      "title": "金牛座和摩羯座朋友適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "金牛座和摩羯座朋友適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-TAURUS-CAPRICORN-FRIENDSHIP"
+      ]
     },
     {
       "category": "astrology",
@@ -20913,7 +21759,10 @@
       "product": "astro",
       "scenario": "朋友",
       "section": "astro",
-      "title": "金牛座和水瓶座朋友適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "金牛座和水瓶座朋友適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-TAURUS-AQUARIUS-FRIENDSHIP"
+      ]
     },
     {
       "category": "astrology",
@@ -20928,7 +21777,10 @@
       "product": "astro",
       "scenario": "工作",
       "section": "astro",
-      "title": "金牛座和水瓶座工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "金牛座和水瓶座工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-TAURUS-AQUARIUS-WORK"
+      ]
     },
     {
       "category": "astrology",
@@ -20988,7 +21840,10 @@
       "product": "astro",
       "scenario": "朋友",
       "section": "astro",
-      "title": "金牛座和雙魚座朋友適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "金牛座和雙魚座朋友適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-TAURUS-PISCES-FRIENDSHIP"
+      ]
     },
     {
       "category": "astrology",
@@ -21018,7 +21873,10 @@
       "product": "astro",
       "scenario": "衝突",
       "section": "astro",
-      "title": "金牛座和雙魚座衝突適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "金牛座和雙魚座衝突適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-TAURUS-PISCES-CONFLICT"
+      ]
     },
     {
       "category": "astrology",
@@ -21033,7 +21891,10 @@
       "product": "astro",
       "scenario": "長期相處",
       "section": "astro",
-      "title": "金牛座和雙魚座長期相處適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "金牛座和雙魚座長期相處適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-TAURUS-PISCES-LONG-TERM"
+      ]
     },
     {
       "category": "astrology",
@@ -21228,7 +22089,10 @@
       "product": "astro",
       "scenario": "工作",
       "section": "astro",
-      "title": "雙子座和獅子座工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "雙子座和獅子座工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-GEMINI-LEO-WORK"
+      ]
     },
     {
       "category": "astrology",
@@ -21273,7 +22137,10 @@
       "product": "astro",
       "scenario": "戀愛",
       "section": "astro",
-      "title": "雙子座和處女座戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "雙子座和處女座戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-GEMINI-VIRGO-LOVE"
+      ]
     },
     {
       "category": "astrology",
@@ -21288,7 +22155,10 @@
       "product": "astro",
       "scenario": "朋友",
       "section": "astro",
-      "title": "雙子座和處女座朋友適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "雙子座和處女座朋友適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-GEMINI-VIRGO-FRIENDSHIP"
+      ]
     },
     {
       "category": "astrology",
@@ -21303,7 +22173,10 @@
       "product": "astro",
       "scenario": "工作",
       "section": "astro",
-      "title": "雙子座和處女座工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "雙子座和處女座工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-GEMINI-VIRGO-WORK"
+      ]
     },
     {
       "category": "astrology",
@@ -21348,7 +22221,10 @@
       "product": "astro",
       "scenario": "戀愛",
       "section": "astro",
-      "title": "雙子座和天秤座戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "雙子座和天秤座戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-GEMINI-LIBRA-LOVE"
+      ]
     },
     {
       "category": "astrology",
@@ -21453,7 +22329,10 @@
       "product": "astro",
       "scenario": "工作",
       "section": "astro",
-      "title": "雙子座和天蠍座工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "雙子座和天蠍座工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-GEMINI-SCORPIO-WORK"
+      ]
     },
     {
       "category": "astrology",
@@ -21513,7 +22392,10 @@
       "product": "astro",
       "scenario": "朋友",
       "section": "astro",
-      "title": "雙子座和射手座朋友適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "雙子座和射手座朋友適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-GEMINI-SAGITTARIUS-FRIENDSHIP"
+      ]
     },
     {
       "category": "astrology",
@@ -21588,7 +22470,10 @@
       "product": "astro",
       "scenario": "朋友",
       "section": "astro",
-      "title": "雙子座和摩羯座朋友適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "雙子座和摩羯座朋友適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-GEMINI-CAPRICORN-FRIENDSHIP"
+      ]
     },
     {
       "category": "astrology",
@@ -21678,7 +22563,10 @@
       "product": "astro",
       "scenario": "工作",
       "section": "astro",
-      "title": "雙子座和水瓶座工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "雙子座和水瓶座工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-GEMINI-AQUARIUS-WORK"
+      ]
     },
     {
       "category": "astrology",
@@ -21828,7 +22716,10 @@
       "product": "astro",
       "scenario": "工作",
       "section": "astro",
-      "title": "巨蟹座和巨蟹座工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "巨蟹座和巨蟹座工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-CANCER-CANCER-WORK"
+      ]
     },
     {
       "category": "astrology",
@@ -21873,7 +22764,10 @@
       "product": "astro",
       "scenario": "戀愛",
       "section": "astro",
-      "title": "巨蟹座和獅子座戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "巨蟹座和獅子座戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-CANCER-LEO-LOVE"
+      ]
     },
     {
       "category": "astrology",
@@ -21948,7 +22842,10 @@
       "product": "astro",
       "scenario": "戀愛",
       "section": "astro",
-      "title": "巨蟹座和處女座戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "巨蟹座和處女座戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-CANCER-VIRGO-LOVE"
+      ]
     },
     {
       "category": "astrology",
@@ -22008,7 +22905,10 @@
       "product": "astro",
       "scenario": "長期相處",
       "section": "astro",
-      "title": "巨蟹座和處女座長期相處適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "巨蟹座和處女座長期相處適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-CANCER-VIRGO-LONG-TERM"
+      ]
     },
     {
       "category": "astrology",
@@ -22038,7 +22938,10 @@
       "product": "astro",
       "scenario": "朋友",
       "section": "astro",
-      "title": "巨蟹座和天秤座朋友適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "巨蟹座和天秤座朋友適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-CANCER-LIBRA-FRIENDSHIP"
+      ]
     },
     {
       "category": "astrology",
@@ -22053,7 +22956,10 @@
       "product": "astro",
       "scenario": "工作",
       "section": "astro",
-      "title": "巨蟹座和天秤座工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "巨蟹座和天秤座工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-CANCER-LIBRA-WORK"
+      ]
     },
     {
       "category": "astrology",
@@ -22083,7 +22989,10 @@
       "product": "astro",
       "scenario": "長期相處",
       "section": "astro",
-      "title": "巨蟹座和天秤座長期相處適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "巨蟹座和天秤座長期相處適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-CANCER-LIBRA-LONG-TERM"
+      ]
     },
     {
       "category": "astrology",
@@ -22098,7 +23007,10 @@
       "product": "astro",
       "scenario": "戀愛",
       "section": "astro",
-      "title": "巨蟹座和天蠍座戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "巨蟹座和天蠍座戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-CANCER-SCORPIO-LOVE"
+      ]
     },
     {
       "category": "astrology",
@@ -22158,7 +23070,10 @@
       "product": "astro",
       "scenario": "長期相處",
       "section": "astro",
-      "title": "巨蟹座和天蠍座長期相處適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "巨蟹座和天蠍座長期相處適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-CANCER-SCORPIO-LONG-TERM"
+      ]
     },
     {
       "category": "astrology",
@@ -22248,7 +23163,10 @@
       "product": "astro",
       "scenario": "戀愛",
       "section": "astro",
-      "title": "巨蟹座和摩羯座戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "巨蟹座和摩羯座戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-CANCER-CAPRICORN-LOVE"
+      ]
     },
     {
       "category": "astrology",
@@ -22323,7 +23241,10 @@
       "product": "astro",
       "scenario": "戀愛",
       "section": "astro",
-      "title": "巨蟹座和水瓶座戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "巨蟹座和水瓶座戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-CANCER-AQUARIUS-LOVE"
+      ]
     },
     {
       "category": "astrology",
@@ -22548,7 +23469,10 @@
       "product": "astro",
       "scenario": "戀愛",
       "section": "astro",
-      "title": "獅子座和處女座戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "獅子座和處女座戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-LEO-VIRGO-LOVE"
+      ]
     },
     {
       "category": "astrology",
@@ -22578,7 +23502,10 @@
       "product": "astro",
       "scenario": "工作",
       "section": "astro",
-      "title": "獅子座和處女座工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "獅子座和處女座工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-LEO-VIRGO-WORK"
+      ]
     },
     {
       "category": "astrology",
@@ -22608,7 +23535,10 @@
       "product": "astro",
       "scenario": "長期相處",
       "section": "astro",
-      "title": "獅子座和處女座長期相處適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "獅子座和處女座長期相處適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-LEO-VIRGO-LONG-TERM"
+      ]
     },
     {
       "category": "astrology",
@@ -22623,7 +23553,10 @@
       "product": "astro",
       "scenario": "戀愛",
       "section": "astro",
-      "title": "獅子座和天秤座戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "獅子座和天秤座戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-LEO-LIBRA-LOVE"
+      ]
     },
     {
       "category": "astrology",
@@ -22683,7 +23616,10 @@
       "product": "astro",
       "scenario": "長期相處",
       "section": "astro",
-      "title": "獅子座和天秤座長期相處適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "獅子座和天秤座長期相處適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-LEO-LIBRA-LONG-TERM"
+      ]
     },
     {
       "category": "astrology",
@@ -22803,7 +23739,10 @@
       "product": "astro",
       "scenario": "工作",
       "section": "astro",
-      "title": "獅子座和射手座工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "獅子座和射手座工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-LEO-SAGITTARIUS-WORK"
+      ]
     },
     {
       "category": "astrology",
@@ -22848,7 +23787,10 @@
       "product": "astro",
       "scenario": "戀愛",
       "section": "astro",
-      "title": "獅子座和摩羯座戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "獅子座和摩羯座戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-LEO-CAPRICORN-LOVE"
+      ]
     },
     {
       "category": "astrology",
@@ -22863,7 +23805,10 @@
       "product": "astro",
       "scenario": "朋友",
       "section": "astro",
-      "title": "獅子座和摩羯座朋友適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "獅子座和摩羯座朋友適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-LEO-CAPRICORN-FRIENDSHIP"
+      ]
     },
     {
       "category": "astrology",
@@ -23373,7 +24318,10 @@
       "product": "astro",
       "scenario": "戀愛",
       "section": "astro",
-      "title": "處女座和摩羯座戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "處女座和摩羯座戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-VIRGO-CAPRICORN-LOVE"
+      ]
     },
     {
       "category": "astrology",
@@ -23418,7 +24366,10 @@
       "product": "astro",
       "scenario": "衝突",
       "section": "astro",
-      "title": "處女座和摩羯座衝突適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "處女座和摩羯座衝突適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-VIRGO-CAPRICORN-CONFLICT"
+      ]
     },
     {
       "category": "astrology",
@@ -23433,7 +24384,10 @@
       "product": "astro",
       "scenario": "長期相處",
       "section": "astro",
-      "title": "處女座和摩羯座長期相處適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "處女座和摩羯座長期相處適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-VIRGO-CAPRICORN-LONG-TERM"
+      ]
     },
     {
       "category": "astrology",
@@ -23463,7 +24417,10 @@
       "product": "astro",
       "scenario": "朋友",
       "section": "astro",
-      "title": "處女座和水瓶座朋友適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "處女座和水瓶座朋友適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-VIRGO-AQUARIUS-FRIENDSHIP"
+      ]
     },
     {
       "category": "astrology",
@@ -23478,7 +24435,10 @@
       "product": "astro",
       "scenario": "工作",
       "section": "astro",
-      "title": "處女座和水瓶座工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "處女座和水瓶座工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-VIRGO-AQUARIUS-WORK"
+      ]
     },
     {
       "category": "astrology",
@@ -23553,7 +24513,10 @@
       "product": "astro",
       "scenario": "工作",
       "section": "astro",
-      "title": "處女座和雙魚座工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "處女座和雙魚座工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-VIRGO-PISCES-WORK"
+      ]
     },
     {
       "category": "astrology",
@@ -23583,7 +24546,10 @@
       "product": "astro",
       "scenario": "長期相處",
       "section": "astro",
-      "title": "處女座和雙魚座長期相處適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "處女座和雙魚座長期相處適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-VIRGO-PISCES-LONG-TERM"
+      ]
     },
     {
       "category": "astrology",
@@ -23613,7 +24579,10 @@
       "product": "astro",
       "scenario": "朋友",
       "section": "astro",
-      "title": "天秤座和天秤座朋友適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "天秤座和天秤座朋友適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-LIBRA-LIBRA-FRIENDSHIP"
+      ]
     },
     {
       "category": "astrology",
@@ -23628,7 +24597,10 @@
       "product": "astro",
       "scenario": "工作",
       "section": "astro",
-      "title": "天秤座和天秤座工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "天秤座和天秤座工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-LIBRA-LIBRA-WORK"
+      ]
     },
     {
       "category": "astrology",
@@ -23643,7 +24615,10 @@
       "product": "astro",
       "scenario": "衝突",
       "section": "astro",
-      "title": "天秤座和天秤座衝突適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "天秤座和天秤座衝突適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-LIBRA-LIBRA-CONFLICT"
+      ]
     },
     {
       "category": "astrology",
@@ -23688,7 +24663,10 @@
       "product": "astro",
       "scenario": "朋友",
       "section": "astro",
-      "title": "天秤座和天蠍座朋友適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "天秤座和天蠍座朋友適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-LIBRA-SCORPIO-FRIENDSHIP"
+      ]
     },
     {
       "category": "astrology",
@@ -23943,7 +24921,10 @@
       "product": "astro",
       "scenario": "衝突",
       "section": "astro",
-      "title": "天秤座和水瓶座衝突適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "天秤座和水瓶座衝突適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-LIBRA-AQUARIUS-CONFLICT"
+      ]
     },
     {
       "category": "astrology",
@@ -24033,7 +25014,10 @@
       "product": "astro",
       "scenario": "長期相處",
       "section": "astro",
-      "title": "天秤座和雙魚座長期相處適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "天秤座和雙魚座長期相處適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-LIBRA-PISCES-LONG-TERM"
+      ]
     },
     {
       "category": "astrology",
@@ -24093,7 +25077,10 @@
       "product": "astro",
       "scenario": "衝突",
       "section": "astro",
-      "title": "天蠍座和天蠍座衝突適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "天蠍座和天蠍座衝突適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-SCORPIO-SCORPIO-CONFLICT"
+      ]
     },
     {
       "category": "astrology",
@@ -24183,7 +25170,10 @@
       "product": "astro",
       "scenario": "長期相處",
       "section": "astro",
-      "title": "天蠍座和射手座長期相處適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "天蠍座和射手座長期相處適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-SCORPIO-SAGITTARIUS-LONG-TERM"
+      ]
     },
     {
       "category": "astrology",
@@ -24243,7 +25233,10 @@
       "product": "astro",
       "scenario": "衝突",
       "section": "astro",
-      "title": "天蠍座和摩羯座衝突適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "天蠍座和摩羯座衝突適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-SCORPIO-CAPRICORN-CONFLICT"
+      ]
     },
     {
       "category": "astrology",
@@ -24363,7 +25356,10 @@
       "product": "astro",
       "scenario": "朋友",
       "section": "astro",
-      "title": "天蠍座和雙魚座朋友適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "天蠍座和雙魚座朋友適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-SCORPIO-PISCES-FRIENDSHIP"
+      ]
     },
     {
       "category": "astrology",
@@ -24378,7 +25374,10 @@
       "product": "astro",
       "scenario": "工作",
       "section": "astro",
-      "title": "天蠍座和雙魚座工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "天蠍座和雙魚座工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-SCORPIO-PISCES-WORK"
+      ]
     },
     {
       "category": "astrology",
@@ -24423,7 +25422,10 @@
       "product": "astro",
       "scenario": "戀愛",
       "section": "astro",
-      "title": "射手座和射手座戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "射手座和射手座戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-SAGITTARIUS-SAGITTARIUS-LOVE"
+      ]
     },
     {
       "category": "astrology",
@@ -24453,7 +25455,10 @@
       "product": "astro",
       "scenario": "工作",
       "section": "astro",
-      "title": "射手座和射手座工作適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "射手座和射手座工作適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-SAGITTARIUS-SAGITTARIUS-WORK"
+      ]
     },
     {
       "category": "astrology",
@@ -24468,7 +25473,10 @@
       "product": "astro",
       "scenario": "衝突",
       "section": "astro",
-      "title": "射手座和射手座衝突適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "射手座和射手座衝突適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-SAGITTARIUS-SAGITTARIUS-CONFLICT"
+      ]
     },
     {
       "category": "astrology",
@@ -24618,7 +25626,10 @@
       "product": "astro",
       "scenario": "衝突",
       "section": "astro",
-      "title": "射手座和水瓶座衝突適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "射手座和水瓶座衝突適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-SAGITTARIUS-AQUARIUS-CONFLICT"
+      ]
     },
     {
       "category": "astrology",
@@ -24633,7 +25644,10 @@
       "product": "astro",
       "scenario": "長期相處",
       "section": "astro",
-      "title": "射手座和水瓶座長期相處適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "射手座和水瓶座長期相處適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-SAGITTARIUS-AQUARIUS-LONG-TERM"
+      ]
     },
     {
       "category": "astrology",
@@ -24648,7 +25662,10 @@
       "product": "astro",
       "scenario": "戀愛",
       "section": "astro",
-      "title": "射手座和雙魚座戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "射手座和雙魚座戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-SAGITTARIUS-PISCES-LOVE"
+      ]
     },
     {
       "category": "astrology",
@@ -24768,7 +25785,10 @@
       "product": "astro",
       "scenario": "衝突",
       "section": "astro",
-      "title": "摩羯座和摩羯座衝突適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "摩羯座和摩羯座衝突適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-CAPRICORN-CAPRICORN-CONFLICT"
+      ]
     },
     {
       "category": "astrology",
@@ -24873,7 +25893,10 @@
       "product": "astro",
       "scenario": "戀愛",
       "section": "astro",
-      "title": "摩羯座和雙魚座戀愛適合嗎？從互動差異、優勢與磨合方式判斷"
+      "title": "摩羯座和雙魚座戀愛適合嗎？從互動差異、優勢與磨合方式判斷",
+      "legacyArticleIds": [
+        "V2-ZODIAC-PAIR-CAPRICORN-PISCES-LOVE"
+      ]
     },
     {
       "category": "astrology",

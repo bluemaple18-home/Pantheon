@@ -55,6 +55,7 @@ RUNTIME_ARTIFACT_PATHS = (
     "artifacts/fortune_council/four_lane_runtime_execution/PANTHEON-G8-TRANSITION-EDGE-MAP-V1-20260821.md",
 )
 TRANSACTION_RUNTIME_PATHS = (
+    "config/agy_content_locale_policy.json",
     "app/core/article_publication_policy_v2.json",
     "scripts/agy_content_publisher.py",
     "scripts/pantheon_pages_deploy.py",
@@ -955,6 +956,11 @@ class PublishBlocked(ValueError):
     """發布 gate fail-closed。"""
 
 
+class LocaleQuotaFull(PublishBlocked):
+    """正常日量已滿；不是發布故障或重新派工理由。"""
+
+
+
 class TransactionLifecycleBusy(PublishBlocked):
     """僅代表交易生命週期的非阻塞取鎖競爭。"""
 
@@ -1492,6 +1498,7 @@ def _publication_records(
     commit_sha: str, base_sha: str, changed: list[str], article_count: int,
     published_at: str, pushed: bool, policy_version: str | None = None,
     create_inputs: dict[str, dict[str, Any]] | None = None,
+    independent_run_ids: Iterable[str] = (),
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """正常發布與補帳共用的 canonical 身份欄位；翻譯交接另外記錄。"""
     id_key = "id" if phase == "create" else "article_id"
@@ -1523,6 +1530,17 @@ def _publication_records(
                 if entry["create_input"]["source"]["locale"] in {"en", "ja", "ko"}:
                     entry["translation_seed_status"] = "seeded"
                     entry["translation_run_ids"] = []
+    independent = set(independent_run_ids)
+    if independent:
+        if not independent <= {e["run_id"] for e in entries}:
+            raise PublishBlocked("independent publication run identity differs")
+        evidence["independent_run_ids"] = sorted(independent)
+        for entry in entries:
+            if entry["run_id"] in independent:
+                entry["publication_mode"] = "independent_locales"
+                entry["translation_seed_status"] = "not_required"
+                entry["translation_seed_policy"] = "independent_locales"
+                entry["translation_run_ids"] = []
     return entries, evidence
 
 
@@ -1549,6 +1567,8 @@ def _reconciliation_records(
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """舊 control 由 queue、hash-bound review、parent source 與 committed release 交叉證明。"""
     phase, sha, version, run_ids = (control[key] for key in ("phase", "candidate_sha", "version", "run_ids"))
+    if control.get("publication_mode") not in {None, "independent_locales"}:
+        raise PublishBlocked("reconciliation publication mode is invalid")
     if queue_root is None or phase not in {"create", "rewrite"}:
         raise PublishBlocked("reconciliation source unavailable: complete create/rewrite queue artifacts required")
     states: dict[str, Path] = {}
@@ -1663,6 +1683,7 @@ def _reconciliation_records(
         changed=changed, article_count=len(inventory), pushed=True,
         published_at=git(repo_root, ["show", "-s", "--format=%cI", sha], None),
         policy_version=policies.pop(), create_inputs=create_inputs,
+        **({"independent_run_ids": run_ids} if control.get("publication_mode") == "independent_locales" else {}),
     )
     # 舊版本沒有保存歷史 backlog／seed 結果；不以現在的 queue 偽造當時狀態。
     evidence["reconciliation_source"] = "committed_release_and_retained_queue"
@@ -1768,8 +1789,16 @@ def _reconcile_unresolved_push_locked(
             raise PublishBlocked("reconciliation existing ledger identity differs")
         if matches and matches[0].get("create_input") != entry.get("create_input"):
             raise PublishBlocked("reconciliation existing ledger create input differs")
-        if matches and (not matches[0].get("published_at") or matches[0].get("translation_seed_status") not in {"pending", "seeded"}):
+        if matches and (not matches[0].get("published_at") or matches[0].get("translation_seed_status") not in {"pending", "seeded", "not_required"}):
             raise PublishBlocked("reconciliation existing ledger contract is incomplete")
+        if matches and matches[0].get("publication_mode") != entry.get("publication_mode"):
+            raise PublishBlocked("reconciliation existing publication mode differs")
+        if matches and entry.get("publication_mode") == "independent_locales" and any(
+            matches[0].get(key) != entry[key] for key in ("translation_seed_status", "translation_seed_policy")
+        ):
+            raise PublishBlocked("reconciliation existing independent translation contract differs")
+        if matches and matches[0].get("translation_seed_status") == "not_required" and matches[0].get("translation_seed_policy") != "independent_locales":
+            raise PublishBlocked("reconciliation translation waiver is not explicit")
         if not matches:
             missing.append(entry)
     evidence_exists = evidence_path.exists()
@@ -1777,6 +1806,8 @@ def _reconcile_unresolved_push_locked(
     if evidence_exists and not isinstance(evidence, dict):
         raise PublishBlocked("reconciliation existing publish evidence must be an object")
     identity_keys = ("schema_version", "status", "base_sha", "commit_sha", "version", "run_ids", "article_ids", "public_article_count", "pushed", "policy_version", "validator_result", "failure_codes", "input_hash")
+    if evidence is not None and evidence.get("independent_run_ids") != expected.get("independent_run_ids"):
+        raise PublishBlocked("reconciliation existing publication mode evidence differs")
     if evidence is not None and evidence.get("create_inputs") != expected.get("create_inputs"):
         raise PublishBlocked("reconciliation existing evidence create input differs")
     if evidence is not None and any(evidence.get(key) != expected[key] for key in identity_keys):
@@ -3544,7 +3575,7 @@ def _recoverable_publish(phase: str, count_key: str) -> Callable[[Callable[..., 
                     if phase == "translation" and control.get("status") == "PUSH_PREPARED" and selected == frozenset({str(control.get("run_id"))}):
                         return _resume_prepared_translation(repo_root, queue_root, state_root, git, control, _mutation_journal=journal)
                     _assert_no_unresolved_push(state_root)
-                if continuous_day is not None:
+                if continuous_day is not None and resolve_locale_policy(repo_root) is None:
                     count, _ = _continuous_daily_usage(queue_root, state_root, continuous_day)
                     if count >= CONTINUOUS_DAILY_MAX_ARTICLES:
                         return {
@@ -3855,6 +3886,316 @@ def _continuous_daily_usage(
     return count, last_lane
 
 
+LOCALE_POLICY_PATH = Path("config/agy_content_locale_policy.json")
+LOCALE_POLICY_ENV = "PANTHEON_CONTENT_LOCALE_POLICY_FILE"
+
+
+def resolve_locale_policy(
+    repo_root: Path, *, daily_total: int | None = None,
+    enabled_locales: Iterable[str] | None = None, path: Path | None = None,
+) -> dict[str, Any] | None:
+    """兩個服務及所有入口共讀同一actor配置；未啟用時完整保留舊caller。"""
+    selected = path or os.environ.get(LOCALE_POLICY_ENV)
+    authority = _TRANSACTION_RUNTIME_AUTHORITY.get()
+    actor = authority[0] if authority is not None and repo_root.resolve() == authority[1] else repo_root.resolve()
+    if not selected and (actor / LOCALE_POLICY_PATH).exists():
+        selected = actor / LOCALE_POLICY_PATH
+    explicit = daily_total is not None or enabled_locales is not None
+    value = None
+    if selected:
+        file = Path(selected)
+        if not file.is_absolute():
+            file = actor / file
+        try:
+            if file.is_symlink() or file.resolve(strict=True) != actor / LOCALE_POLICY_PATH:
+                raise ValueError("locale policy must use the actor's single configuration file")
+            value = _read_json(file)
+        except (OSError, ValueError) as error:
+            raise PublishBlocked("locale policy is missing or not the shared actor configuration") from error
+        if not isinstance(value, dict) or set(value) != {"enabled", "daily_total", "enabled_locales"}:
+            raise PublishBlocked("locale policy fields are invalid")
+        enabled = value.pop("enabled")
+        if type(enabled) is not bool:
+            raise PublishBlocked("locale policy enabled must be boolean")
+        if not enabled:
+            value = None
+    if explicit:
+        if daily_total is None or enabled_locales is None:
+            raise PublishBlocked("locale quota requires explicit total and enabled locales")
+        requested = {"daily_total": daily_total, "enabled_locales": list(enabled_locales)}
+        if value is not None and requested != value:
+            raise PublishBlocked("locale quota caller differs from shared configuration")
+        value = requested
+    if value is None:
+        return None
+    total, locales = value["daily_total"], value["enabled_locales"]
+    if (type(total) is not int or total < 0 or not isinstance(locales, list)
+            or any(type(l) is not str or l not in {"zh-TW", "en", "ja", "ko"} for l in locales)
+            or len(locales) != len(set(locales))):
+        raise PublishBlocked("locale policy values are invalid")
+    return {"daily_total": total, "enabled_locales": tuple(locales)}
+
+
+def assert_locale_dispatch(
+    repo_root: Path, queue_root: Path, state_root: Path, state: dict[str, Any],
+    *, publisher_journal: MutationJournal | None = None,
+) -> None:
+    """原送模前重讀已存在的占位／回件；正常滿額不claim、不失敗、不重派。"""
+    policy = resolve_locale_policy(repo_root)
+    if policy is None:
+        return
+    journal = publisher_journal or MutationJournal(repo_root, run_git)
+    with journal.state_scope(state_root, blocking=False) as admitted:
+        if not admitted:
+            raise LocaleQuotaFull("publisher busy; retain queued work")
+        journal._acquire_state(blocking=False)
+        usage = locale_daily_quota_usage(repo_root, queue_root, state_root,
+            datetime.now(CONTINUOUS_TIMEZONE).date().isoformat(), **policy)
+        identity = state.get("identity_envelope") or {}
+        mode = identity.get("mode")
+        brief = _read_json(Path(state["run_dir"]) / "brief.json")
+        binding = state.get("create_input")
+        targets = ({a["locale"] for a in brief["articles"]} if mode == "translate_existing" else
+                   {binding["source"]["locale"] if binding else "zh-TW"})
+        for locale in targets:
+            if locale not in policy["enabled_locales"]:
+                raise LocaleQuotaFull("locale_disabled")
+            if mode == "create" and usage["legacy_in_flight"][locale]:
+                raise LocaleQuotaFull("legacy_drain")
+        if mode == "create" and state["run_id"] not in usage["eligible_run_ids"]:
+            raise LocaleQuotaFull("legacy_topic_completed_or_held")
+        if state["run_id"] not in usage["dispatch_run_ids"]:
+            raise LocaleQuotaFull("daily_limit; retain excess admitted work for later")
+
+
+def locale_daily_quota_usage(
+    repo_root: Path, queue_root: Path, state_root: Path, day: str, *,
+    daily_total: int, enabled_locales: Iterable[str],
+) -> dict[str, Any]:
+    """原queue保留所有權；日額只計已驗身分且目前可寫的在途槽，不另建帳。"""
+    from scripts import agy_gemini_coordinator as coordinator
+
+    known = ("zh-TW", "en", "ja", "ko")
+    locales = tuple(enabled_locales)
+    if (type(daily_total) is not int or daily_total < 0
+            or len(set(locales)) != len(locales) or any(locale not in known for locale in locales)):
+        raise PublishBlocked("locale quota configuration is invalid")
+    global_published, _ = _continuous_daily_usage(queue_root, state_root, day)
+    ledger = _load_ledger(state_root)
+    states = {}
+    state_paths = {}
+    for path in _run_files(queue_root):
+        if path.is_symlink():
+            raise PublishBlocked("locale quota registry is not canonical")
+        state = _read_json(path)
+        if not isinstance(state, dict) or type(state.get("run_id")) is not str:
+            raise PublishBlocked("locale quota registry identity is invalid")
+        if state["run_id"] in states:
+            raise PublishBlocked("locale quota registry identity is duplicated")
+        states[state["run_id"]] = state
+        state_paths[state["run_id"]] = path
+    published = {locale: 0 for locale in known}
+    last_activity = {locale: 0.0 for locale in known}
+    retry_attempts = {locale: 0 for locale in known}
+    finished = set()
+    for bucket in ("published_runs", "rewrite_released_runs", "translation_published_runs"):
+        for entry in ledger[bucket]:
+            run_id = entry["run_id"]
+            finished.add(run_id)
+            if datetime.fromisoformat(entry["published_at"]).astimezone(CONTINUOUS_TIMEZONE).date().isoformat() != day:
+                continue
+            state = states[run_id]
+            candidate = _read_json(Path(state["run_dir"]) / "candidate.json")
+            binding = state.get("create_input")
+            pinned_locale = binding["source"]["locale"] if isinstance(binding, dict) else None
+            for article in candidate["articles"]:
+                locale = article.get("locale", "zh-TW")
+                if locale not in known or (pinned_locale is not None and locale != pinned_locale):
+                    raise PublishBlocked("locale quota published identity differs from first binding")
+                published[locale] += 1
+                last_activity[locale] = max(last_activity[locale], datetime.fromisoformat(entry["published_at"]).timestamp())
+    if sum(published.values()) != global_published:
+        raise PublishBlocked("locale quota differs from global published facts")
+    jobs = set()
+    for queue in [queue_root, *sorted((queue_root / "lanes").glob("*"))]:
+        for kind in ("approved", "outbox", "processing"):
+            for path in (queue / kind).glob("*.json"):
+                if path.is_symlink():
+                    raise PublishBlocked("locale quota job is not canonical")
+                request = _read_json(path)
+                if not isinstance(request, dict) or type(request.get("namespace")) is not str:
+                    raise PublishBlocked("locale quota job namespace is unknown")
+                jobs.add(request["namespace"])
+    pending = {locale: set() for locale in known}
+    owned_pending = {locale: set() for locale in known}
+    eligible_run_ids = set()
+    legacy = {locale: set() for locale in known}
+    held_legacy = {str(e.get("run_id")) for key in ("translation_deferred_runs", "quarantined_runs", "superseded_runs") for e in ledger[key]}
+    owner_facts, _ = _locale_named_owner_facts(queue_root, state_root, ledger=ledger)
+    history_context: dict[str, Any] = {"known_namespaces": {f["namespace"] for f in owner_facts
+        if f["valid"] and f["kind"] != "pending_seed"}}
+    for run_id, state in states.items():
+        if run_id in finished:
+            continue
+        identity = state.get("identity_envelope")
+        # 未activate的run-ID保留尚不可dispatch；必須在activate的共同鎖內重新准入。
+        if state.get("status") == "reserved" and identity is None:
+            continue
+        try:
+            if coordinator._verified_closed_run_history(queue_root,
+                    state_paths[run_id], state, history_context):
+                continue
+        except ValueError as error:
+            raise PublishBlocked(str(error)) from error
+        if not isinstance(identity, dict):
+            raise PublishBlocked("locale quota pending identity is unknown")
+        try:
+            coordinator._validate_identity_envelope(identity)
+            run_dir = Path(state["run_dir"])
+            if not run_dir.is_absolute() or run_dir.resolve() != run_dir:
+                raise ValueError("run directory is not canonical")
+            brief = _read_json(run_dir / "brief.json")
+            if (coordinator._identity_envelope_from_brief(brief) != identity
+                    or (state.get("mode"), state.get("lane")) != (identity["mode"], identity["lane"])
+                    or brief.get("run_id") != run_id):
+                raise ValueError("run identity differs")
+            if state.get("status") not in {"active", "complete", "failed"}:
+                raise ValueError("run status is unknown")
+            binding = pipeline.validate_registered_create_input(state, brief, repo_root=repo_root)
+            # 原envelope、routing、brief與首次create綁定都同意後才可排除非native。
+            if identity["mode"] in {"translate_existing", "rewrite_existing_body"}:
+                targets = ({a["locale"] for a in brief["articles"]} if identity["mode"] == "translate_existing" else {"zh-TW"})
+                if not targets <= set(known):
+                    raise ValueError("legacy drain locale is unknown")
+                if state["status"] in {"active", "complete"} and run_id not in held_legacy:
+                    for target in targets:
+                        legacy[target].add(run_id)
+                continue
+            locale = binding["source"]["locale"] if binding is not None else "zh-TW"
+        except (OSError, KeyError, TypeError, ValueError) as error:
+            raise PublishBlocked("locale quota pending identity is unknown") from error
+        if locale not in known or state.get("status") not in {"active", "complete", "failed"}:
+            raise PublishBlocked("locale quota pending state is unknown")
+        retry = _retry_path(state_root, "create", run_id)
+        if retry.is_file() and not retry.is_symlink():
+            try:
+                hint = _read_json(retry)
+                stamped = datetime.fromisoformat(hint["last_attempt_at"])
+                if stamped.tzinfo is not None and type(hint.get("attempts")) is int and hint["attempts"] >= 0:
+                    last_activity[locale] = max(last_activity[locale], stamped.timestamp())
+                    retry_attempts[locale] += hint["attempts"]
+            except (OSError, ValueError, KeyError, TypeError):
+                pass  # 排序線索非准入證據；原retry eligibility仍會拒絕壞資料。
+        if state["status"] == "failed":
+            residual = (state.get("last_job_id") or state.get("result") or state.get("failed_external_job_replacement")
+                        or state.get("error_code") or hashlib.sha256(run_id.encode()).hexdigest()[:24] in jobs
+                        or any(path.name not in {"brief.json", "public-brief.json", ".approved-stage.lock"}
+                               for path in run_dir.iterdir()))
+            if not residual:
+                continue
+        owned_pending[locale].update(identity["article_ids"])
+        if locale not in locales:
+            continue
+        # 先驗完原件／首次綁定才判已知不可寫；舊無pin工作與redraft保留原占位。
+        if binding is not None and not state.get("create_redraft"):
+            row_ids = {a.get("matrix", {}).get("id", a.get("target", {}).get("id")) for a in brief["articles"]}
+            if not pipeline.locale_topic_available(repo_root, locale, row_ids):
+                continue
+        pending[locale].update(identity["article_ids"])
+        eligible_run_ids.add(run_id)
+    usage = {"day": day, "daily_total": daily_total,
+            "per_locale_limit": daily_total // len(locales) if locales else 0,
+            "enabled_locales": list(locales), "global_published": global_published,
+            "legacy_in_flight": {l: sorted(ids) for l, ids in legacy.items()},
+            "published": published, "in_flight": {locale: sorted(ids) for locale, ids in pending.items()},
+            "owned_in_flight": {locale: sorted(ids) for locale, ids in owned_pending.items()},
+            "eligible_run_ids": sorted(eligible_run_ids),
+            "last_activity": last_activity, "retry_attempts": retry_attempts}
+    remaining = {l: max(0, usage["per_locale_limit"] - usage["published"][l]) for l in locales}
+    global_remaining = max(0, daily_total - usage["global_published"])
+    allowed: set[str] = set()
+    for current in sorted(states.values(), key=lambda item: (str(item.get("registered_at") or ""), item["run_id"])):
+        current_identity = current.get("identity_envelope") or {}
+        current_mode = current_identity.get("mode")
+        if current_mode == "create":
+            ref = current.get("create_input")
+            lang = ref["source"]["locale"] if ref else "zh-TW"
+            ids = current_identity.get("article_ids", [])
+            if (lang not in remaining or not ids or usage["legacy_in_flight"][lang]
+                    or current["run_id"] not in usage["eligible_run_ids"]):
+                continue
+            counts = {lang: len(ids)}
+        elif current_mode in {"translate_existing", "rewrite_existing_body"}:
+            if not any(current["run_id"] in ids for ids in usage["legacy_in_flight"].values()):
+                continue
+            old = _read_json(Path(current["run_dir"]) / "brief.json")
+            counts: dict[str, int] = {}
+            for article in old["articles"]:
+                lang = article.get("locale", "zh-TW")
+                counts[lang] = counts.get(lang, 0) + 1
+            if any(l not in remaining or current["run_id"] not in usage["legacy_in_flight"][l] for l in counts):
+                continue
+        else:
+            continue
+        weight = sum(counts.values())
+        if weight <= global_remaining and all(n <= remaining[l] for l, n in counts.items()):
+            allowed.add(current["run_id"])
+            global_remaining -= weight
+            for l, n in counts.items():
+                remaining[l] -= n
+    usage["dispatch_run_ids"] = sorted(allowed)
+    try:
+        coordinator._assert_closed_history_unchanged(history_context)
+    except ValueError as error:
+        raise PublishBlocked(str(error)) from error
+    return usage
+
+
+def assert_locale_quota(
+    journal: MutationJournal, queue_root: Path, state_root: Path,
+    article_slots: Iterable[tuple[str, str]], *, daily_total: int,
+    enabled_locales: Iterable[str], publishing: bool = False, day: str | None = None, existing_release: bool = False,
+) -> dict[str, Any]:
+    """原共同鎖內驗准入或發布；發布把自己的占位轉已發，不能再加一次占位。"""
+    if (not journal._scope_active or journal._locks is None or journal._state_root is None
+            or journal._state_root.resolve() != state_root.resolve()):
+        raise PublishBlocked("locale quota requires the original publisher lock scope")
+    slots = list(article_slots)
+    if (not slots or len(set(slots)) != len(slots)
+            or any(type(id) is not str or not id.strip() for _, id in slots)):
+        raise PublishBlocked("locale quota article slots are invalid")
+    usage = locale_daily_quota_usage(journal.repo_root, queue_root, state_root,
+        day or datetime.now(CONTINUOUS_TIMEZONE).date().isoformat(), daily_total=daily_total,
+        enabled_locales=enabled_locales)
+    requested = {locale: [] for locale in usage["enabled_locales"]}
+    for locale, id in slots:
+        if locale not in {"zh-TW", "en", "ja", "ko"}:
+            raise PublishBlocked("locale quota article locale is unknown")
+        if locale not in requested:
+            raise LocaleQuotaFull("locale_disabled")
+        requested[locale].append(id)
+    occupied = 0 if publishing else sum(
+        min(len(usage["in_flight"][locale]), max(0, usage["per_locale_limit"] - usage["published"][locale]))
+        for locale in requested)
+    if usage["global_published"] + occupied + len(slots) > daily_total:
+        raise LocaleQuotaFull("global daily quota limit reached")
+    for locale, ids in requested.items():
+        if not ids:
+            continue
+        pending = set(usage["in_flight"][locale])
+        if not publishing and usage["legacy_in_flight"][locale]:
+            raise LocaleQuotaFull("legacy_drain")
+        if publishing and not existing_release:
+            if not set(ids) <= set(usage["owned_in_flight"][locale]):
+                raise PublishBlocked("publication lacks a registered locale quota slot")
+            # 原Guard已開始套用本次候選後，DOM不是已發布事實；仍驗原登記所有權及實際日量。
+            if not journal.mutation_started and not set(ids) <= pending:
+                raise LocaleQuotaFull("legacy_topic_completed_or_held")
+        if usage["published"][locale] + (0 if publishing else len(pending)) + len(ids) > usage["per_locale_limit"]:
+            raise LocaleQuotaFull("locale daily quota limit reached")
+    return usage
+
+
 def _ledger_article_ids(entry: object, label: str) -> list[str]:
     if not isinstance(entry, dict):
         raise PublishBlocked(f"{label} ledger identity mismatch")
@@ -3979,6 +4320,53 @@ console.log(JSON.stringify([...originals, ...localized]));
         raise PublishBlocked("locale slot published metadata is unknown") from error
 
 
+def _locale_named_owner_facts(
+    queue_root: Path, state_root: Path | None, *, ledger: dict[str, Any] | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """搬移原slot的pending／ledger具名判讀；只回傳本次記憶體facts。"""
+    facts: list[dict[str, Any]] = []
+    def fact(kind: str, ids: list[str], locale: str | None, run_id: str, valid: bool = True) -> None:
+        facts.append({"kind": kind, "ids": ids, "locale": locale, "run_id": run_id, "valid": valid,
+                      "namespace": hashlib.sha256(run_id.encode()).hexdigest()[:24] if isinstance(run_id, str) else None})
+    for path in sorted((queue_root / "translation-pending-dependencies").glob("*.json")):
+        try:
+            if path.is_symlink():
+                raise ValueError("symlink")
+            row = _read_json(path)
+            if not isinstance(row, dict):
+                raise ValueError("not an object")
+        except (OSError, ValueError) as error:
+            raise PublishBlocked(f"locale slot identity is unknown: {path}") from error
+        ids, locale, run_id = [row.get("source_article_id")], row.get("locale"), row.get("run_id")
+        valid = (isinstance(ids[0], str) and bool(ids[0]) and isinstance(run_id, str) and bool(run_id)
+                 and locale in ("en", "ja", "ko")
+                 and row.get("payload_digest") == pipeline.article_sha256({k: v for k, v in row.items() if k != "payload_digest"}))
+        fact("pending_dependency", ids, locale, run_id, valid)
+    if ledger is None:
+        ledger = _load_ledger(state_root) if state_root is not None else {}
+    for bucket in ("published_runs", "rewrite_released_runs"):
+        for row in ledger.get(bucket, []):
+            ids, run_id = row.get("article_ids"), row.get("run_id")
+            if (not isinstance(ids, list) or not ids or any(not isinstance(value, str) or not value for value in ids)
+                    or not isinstance(run_id, str)):
+                raise PublishBlocked("locale slot ledger article identity is unknown")
+            binding = row.get("create_input")
+            locale = (binding.get("source") or {}).get("locale") if isinstance(binding, dict) else "zh-TW"
+            if bucket == "published_runs":
+                for source_id in ids:
+                    fact("published_ledger", [source_id], locale, run_id)
+            for source_id in ids:
+                for seed_locale in ("en", "ja", "ko"):
+                    translation_id = multilingual.translation_run_id(run_id, source_id, seed_locale)
+                    if translation_id in row.get("translation_run_ids", []):
+                        fact("seeded_translation", [source_id], seed_locale, translation_id)
+            if row.get("translation_seed_status") == "pending" or row.get("translation_seed_errors"):
+                for source_id in ids:
+                    for seed_locale in ("en", "ja", "ko"):
+                        fact("pending_seed", [source_id], seed_locale, run_id)
+    return facts, ledger
+
+
 def locale_slot_owners(
     repo_root: Path, queue_root: Path, state_root: Path, article_id: str, locale: str, *,
     exclude_run_ids: frozenset[str] = frozenset(), target: dict[str, Any] | None = None,
@@ -3987,6 +4375,9 @@ def locale_slot_owners(
     if not article_id or locale not in ("zh-TW", "en", "ja", "ko"):
         raise PublishBlocked("locale slot identity is unknown")
     target_url = (("" if locale == "zh-TW" else f"/{locale}") + _article_path(target)) if target else None
+    from scripts import agy_gemini_coordinator as coordinator
+
+    history_context: dict[str, Any] = {}
     owners: list[dict[str, Any]] = []
     named: list[dict[str, Any]] = []
 
@@ -4058,44 +4449,19 @@ def locale_slot_owners(
         named.append({"ids": ids, "locale": fact_locale, "run_id": run_id,
                       "namespace": hashlib.sha256(run_id.encode()).hexdigest()[:24], "url": url})
 
-    for path in sorted((queue_root / "translation-pending-dependencies").glob("*.json")):
-        row = read(path)
-        ids, fact_locale, run_id = [row.get("source_article_id")], row.get("locale"), row.get("run_id")
-        url = source_url(ids, fact_locale)
-        valid = (isinstance(ids[0], str) and bool(ids[0]) and isinstance(run_id, str) and bool(run_id)
-                 and fact_locale in ("en", "ja", "ko")
-                 and row.get("payload_digest") == pipeline.article_sha256({k: v for k, v in row.items() if k != "payload_digest"}))
-        if valid:
+    owner_facts, ledger = _locale_named_owner_facts(queue_root, state_root)
+    for item in owner_facts:
+        kind, ids, fact_locale, run_id = item["kind"], item["ids"], item["locale"], item["run_id"]
+        url = published_url(ids[0], fact_locale) if kind == "published_ledger" else source_url(ids, fact_locale)
+        if item["valid"] and kind != "pending_seed":
             remember(ids, fact_locale, run_id, url)
+            history_context.setdefault("known_namespaces", set()).add(item["namespace"])
         if unrelated(ids, fact_locale, url):
             continue
-        if not valid:
+        if not item["valid"]:
             raise PublishBlocked("locale slot related pending identity is unknown")
-        add("pending_dependency", ids, fact_locale, run_id, url)
-
-    ledger = _load_ledger(state_root)
-    for bucket in ("published_runs", "rewrite_released_runs"):
-        for row in ledger[bucket]:
-            ids, run_id = row.get("article_ids"), row.get("run_id")
-            if (not isinstance(ids, list) or not ids or any(not isinstance(value, str) or not value for value in ids)
-                    or not isinstance(run_id, str)):
-                raise PublishBlocked("locale slot ledger article identity is unknown")
-            binding = row.get("create_input")
-            fact_locale = (binding.get("source") or {}).get("locale") if isinstance(binding, dict) else "zh-TW"
-            if bucket == "published_runs":
-                for source_id in ids:
-                    url = published_url(source_id, fact_locale)
-                    remember([source_id], fact_locale, run_id, url)
-                    add("published_ledger", [source_id], fact_locale, run_id, url)
-            for source_id in ids:
-                for seed_locale in ("en", "ja", "ko"):
-                    translation_id = multilingual.translation_run_id(run_id, source_id, seed_locale)
-                    if translation_id in row.get("translation_run_ids", []):
-                        remember([source_id], seed_locale, translation_id, source_url([source_id], seed_locale))
-            if row.get("translation_seed_status") == "pending" or row.get("translation_seed_errors"):
-                for source_id in ids:
-                    for seed_locale in ("en", "ja", "ko"):
-                        add("pending_seed", [source_id], seed_locale, run_id, source_url([source_id], seed_locale))
+        if kind != "seeded_translation":
+            add(kind, ids, fact_locale, run_id, url)
     for row in ledger["translation_published_runs"]:
         ids, fact_locale = [row.get("article_id")], row.get("locale")
         if unrelated(ids, fact_locale, source_url(ids, fact_locale)):
@@ -4127,26 +4493,11 @@ def locale_slot_owners(
         # 單純 run-ID reservation 尚無具名文章，不能占未知未來 topic。
         if state.get("status") == "reserved" and identity is None:
             continue
-        terminal = state.get("dangling_active_terminalization")
-        if (identity is None and state.get("status") == "failed"
-                and state.get("error_type") == "DanglingActiveRunTerminalized"
-                and isinstance(terminal, dict) and isinstance(run_id, str)
-                and isinstance(state.get("run_dir"), str)):
-            from scripts import agy_gemini_coordinator as coordinator
-
-            try:
-                if path == coordinator._state_path(run_id, queue_root):
-                    proof = coordinator.read_dangling_active_terminalization(
-                        queue_root, expected_run_id=run_id,
-                        expected_run_dir=Path(state["run_dir"]),
-                        expected_registry_digest=str(terminal.get("before_digest") or ""),
-                        reason=str(terminal.get("reason") or ""),
-                    )
-                    if proof.get("status") == "already_terminalized":
-                        # 沿原唯讀 proof 略過已封定、無可回復身份的歷史；不回填或改寫。
-                        continue
-            except (OSError, TypeError, ValueError):
-                pass  # 未閉合仍走原 unknown／hints 拒絕規則。
+        try:
+            if coordinator._verified_closed_run_history(queue_root, path, state, history_context):
+                continue
+        except ValueError as error:
+            raise PublishBlocked(str(error)) from error
         if not isinstance(identity, dict) or not isinstance(identity.get("article_ids"), list):
             hints = [fact for fact in named if fact["namespace"] == path.stem]
             if hints and all(unrelated(fact["ids"], fact["locale"], fact["url"]) for fact in hints):
@@ -4209,6 +4560,10 @@ def locale_slot_owners(
             raise PublishBlocked("locale slot executable work has no known metadata identity")
         for fact in hints:
             add(job["kind"], fact["ids"], fact["locale"], fact["run_id"], fact["url"])
+    try:
+        coordinator._assert_closed_history_unchanged(history_context)
+    except ValueError as error:
+        raise PublishBlocked(str(error)) from error
     return owners
 
 
@@ -5309,12 +5664,29 @@ def _seed_pending_translations(
 ) -> list[str]:
     """獨立交接每個已發布來源；錯誤留 pending，I/O 故障不可偽裝成功。"""
     ledger = _load_ledger(state_root)
+    independent = resolve_locale_policy(repo_root) is not None
     seeded_run_ids: list[str] = []
     items = [
         *((item, "i18n-new") for item in ledger["published_runs"]),
         *((item, "i18n-rewrite") for item in ledger["rewrite_released_runs"]),
     ]
     for item, lane in items:
+        if item.get("translation_seed_status") not in {None, "pending", "seeded", "not_required"}:
+            raise PublishBlocked("translation handoff status is unknown")
+        if item.get("publication_mode") == "independent_locales" and item.get("translation_seed_status") != "not_required":
+            raise PublishBlocked("independent publication cannot recreate a translation obligation")
+        if item.get("translation_seed_status") == "not_required":
+            if item.get("translation_seed_policy") != "independent_locales":
+                raise PublishBlocked("translation waiver policy is unknown")
+            continue
+        if independent and item.get("translation_seed_status") != "seeded":
+            # 只免除尚未建立的新義務；既有run IDs、錯誤、queue與回件完整保留，照原接點排空。
+            item["translation_seed_previous_status"] = item.get("translation_seed_status")
+            item["translation_seed_status"] = "not_required"
+            item["translation_seed_policy"] = "independent_locales"
+            item["translation_seed_waived_at"] = _now()
+            (_atomic_write_json if atomic_ledger else _write_json)(_ledger_path(state_root), ledger)
+            continue
         if item.get("translation_seed_status") == "seeded":
             continue
         if lane == "i18n-new" and item.get("translation_seed_status") != "pending":
@@ -5359,8 +5731,10 @@ def _translation_seed_evidence(state_root: Path) -> dict[str, Any]:
     ledger = _load_ledger(state_root)
     pending = [item for key in ("published_runs", "rewrite_released_runs") for item in ledger[key]
                if item.get("translation_seed_status") == "pending"]
+    waived = [i["run_id"] for key in ("published_runs", "rewrite_released_runs") for i in ledger[key] if i.get("translation_seed_status") == "not_required"]
     return {
-        "translation_seed_status": "pending" if pending else "seeded",
+        "translation_seed_status": "pending" if pending else "not_required" if waived else "seeded",
+        **({"translation_waived_run_ids": waived} if waived else {}),
         "translation_seed_errors": {str(item["run_id"]): item.get("translation_seed_errors", []) for item in pending},
     }
 
@@ -5705,6 +6079,7 @@ def _stage_commit_tag_push(
     revalidate: Callable[[], None] | None = None,
     mutation_journal: MutationJournal | None = None,
     before_push: Callable[[], None] | None = None,
+    publication_mode: str | None = None,
 ) -> str:
     with _publisher_writer_scope(repo_root, state_root, git, mutation_journal):
         if revalidate is not None:
@@ -5765,6 +6140,10 @@ def _stage_commit_tag_push(
                 "run_ids": list(run_ids), "recorded_at": _now(),
                 "publish_evidence": str(outcome_evidence_dir / ("publish-evidence.json" if phase == "create" else "rewrite-evidence.json")),
             }
+            if publication_mode is not None:
+                if publication_mode != "independent_locales":
+                    raise PublishBlocked("publication mode is invalid")
+                control_payload["publication_mode"] = publication_mode
             try:
                 _atomic_write_json(control_path, control_payload)
             except Exception:
@@ -5838,6 +6217,7 @@ def _stage_commit_tag_push(
                         {
                             **outcome,
                             "phase": phase,
+                            **({"publication_mode": publication_mode} if publication_mode is not None else {}),
                             "run_ids": list(run_ids),
                             "outcome_evidence": str(evidence_path),
                             "publish_evidence": str(evidence_dir / evidence_name),
@@ -6042,7 +6422,16 @@ def publish_ready_runs(
     exact_run_ids: Iterable[str] | None = None,
     seed_translations: bool = True,
     batch_day: str | None = None,
+    daily_total: int | None = None, enabled_locales: Iterable[str] | None = None,
 ) -> dict[str, Any]:
+    policy = resolve_locale_policy(repo_root, daily_total=daily_total, enabled_locales=enabled_locales)
+    if policy is not None:
+        daily_total, enabled_locales = policy["daily_total"], policy["enabled_locales"]
+        seed_translations = False
+    if daily_total is not None or enabled_locales is not None:
+        if daily_total is None or enabled_locales is None:
+            raise PublishBlocked("locale quota requires explicit total and enabled locales")
+        enabled_locales = tuple(enabled_locales)
     selected_run_ids = _normalize_exact_run_ids(exact_run_ids)
     if batch_day is not None and (
         not 2 <= max_runs <= 10 or selected_run_ids is not None
@@ -6084,9 +6473,22 @@ def publish_ready_runs(
                 "base_sha": base_sha,
                 "seeded_translation_runs": recovered_translation_runs,
             }
+        if policy is None and any(state.get("publication_mode") == "independent_locales" for state, _, _ in ready):
+            raise PublishBlocked("independent registered work requires its locale quota configuration")
         run_ids = [str(state["run_id"]) for state, _, _ in ready]
         namespace_plan = plan_release_namespace(repo_root, git)
         journal.select_runs(run_ids)
+        quota_slots = [(article.get("locale", "zh-TW"), article["id"])
+                       for _, candidate, _ in ready for article in candidate["articles"]]
+        if daily_total is not None:
+            try:
+                if resolve_locale_policy(repo_root) is not None:
+                    for state, _, _ in ready:
+                        assert_locale_dispatch(repo_root, queue_root, state_root, state, publisher_journal=journal)
+                assert_locale_quota(journal, queue_root, state_root, quota_slots,
+                    daily_total=daily_total, enabled_locales=enabled_locales, publishing=True)
+            except LocaleQuotaFull:
+                return {"schema_version": SCHEMA_VERSION, "status": "daily_limit", "published": 0}
         if dry_run:
             return {
                 "schema_version": SCHEMA_VERSION,
@@ -6108,6 +6510,12 @@ def publish_ready_runs(
             def revalidate() -> None:
                 frozen_revalidate()
                 _batch_new_guard(queue_root, state_root, batch_day, len(ready))
+        if daily_total is not None:
+            quota_revalidate = revalidate
+            def revalidate() -> None:
+                quota_revalidate()
+                assert_locale_quota(journal, queue_root, state_root, quota_slots,
+                    daily_total=daily_total, enabled_locales=enabled_locales, publishing=True)
         journal.prepare()
         journal.begin()
         changed: list[str] = []
@@ -6181,6 +6589,7 @@ def publish_ready_runs(
             state_root=state_root,
             phase="create",
             run_ids=run_ids,
+            **({"publication_mode": "independent_locales"} if policy is not None else {}),
             before_push=(
                 (lambda: _batch_new_guard(queue_root, state_root, batch_day, len(ready)))
                 if batch_day is not None else None
@@ -6192,6 +6601,7 @@ def publish_ready_runs(
             commit_sha=commit_sha, base_sha=base_sha, changed=changed,
             article_count=article_count, published_at=_now(), pushed=push,
             create_inputs={state["run_id"]: state["create_input"] for state, _, _ in ready if "create_input" in state},
+            **({"independent_run_ids": run_ids} if policy is not None else {}),
         )
         write_handoff_json = _atomic_write_json if len(ready) > 1 else _write_json
         ledger["published_runs"].extend(entries)
@@ -6229,6 +6639,7 @@ def publish_ready_rewrite_runs(
     _mutation_journal: MutationJournal | None = None,
     exact_run_ids: Iterable[str] | None = None,
 ) -> dict[str, Any]:
+    policy = resolve_locale_policy(repo_root)
     selected_run_ids = _normalize_exact_run_ids(exact_run_ids)
     _exact_publish_lane(queue_root, state_root, selected_run_ids, max_runs, "rewrite")
     state_root.mkdir(parents=True, exist_ok=True)
@@ -6277,6 +6688,15 @@ def publish_ready_rewrite_runs(
         article_ids = [str(article["article_id"]) for candidate in candidates for article in candidate["articles"]]
         namespace_plan = plan_release_namespace(repo_root, git)
         journal.select_runs(run_ids)
+
+        quota_slots = [] if policy is None else [(a.get("locale", "zh-TW"), a["article_id"])
+                       for candidate in candidates for a in candidate["articles"]]
+        if policy is not None:
+            try:
+                assert_locale_quota(journal, queue_root, state_root, quota_slots,
+                    **policy, publishing=True, existing_release=True)
+            except LocaleQuotaFull as error:
+                return {"schema_version": SCHEMA_VERSION, "status": "daily_limit", "reason": str(error)}
         if dry_run:
             return {
                 "schema_version": SCHEMA_VERSION,
@@ -6294,6 +6714,12 @@ def publish_ready_rewrite_runs(
         revalidate = _freeze_publish_revalidation(
             repo_root, queue_root, state_root, ready, base_sha, "rewrite", git, journal=journal, exact_run_ids=selected_run_ids
         )
+        if policy is not None:
+            prior_revalidate = revalidate
+            def revalidate() -> None:
+                prior_revalidate()
+                assert_locale_quota(journal, queue_root, state_root, quota_slots,
+                    **policy, publishing=True, existing_release=True)
         journal.prepare()
         journal.begin()
         release_id = _next_rewrite_release_id(repo_root)
@@ -6348,12 +6774,14 @@ def publish_ready_rewrite_runs(
             state_root=state_root,
             phase="rewrite",
             run_ids=run_ids,
+            **({"publication_mode": "independent_locales"} if policy is not None else {}),
         )
         ledger = _load_ledger(state_root)
         entries, evidence = _publication_records(
             "rewrite", candidates, version=version, commit_sha=commit_sha,
             base_sha=base_sha, changed=changed, article_count=article_count,
             published_at=_now(), pushed=push,
+            **({"independent_run_ids": run_ids} if policy is not None else {}),
         )
         ledger["rewrite_released_runs"].extend(entries)
         _write_json(_ledger_path(state_root), ledger)
@@ -6389,6 +6817,7 @@ def publish_ready_translation_runs(
     exact_run_ids: Iterable[str] | None = None,
 ) -> dict[str, Any]:
     """發布所有已通過的單語 run；退件留待最後修復且不阻塞通過者。"""
+    policy = resolve_locale_policy(repo_root)
     selected_run_ids = _normalize_exact_run_ids(exact_run_ids)
     _exact_publish_lane(queue_root, state_root, selected_run_ids, max_runs, "translation")
     state_root.mkdir(parents=True, exist_ok=True)
@@ -6413,6 +6842,15 @@ def publish_ready_translation_runs(
         ready_run_ids = [str(state["run_id"]) for state, _, _, _ in ready]
         namespace_plan = plan_release_namespace(repo_root, git)
         journal.select_runs(ready_run_ids)
+
+        quota_slots = [] if policy is None else [(a.get("locale", "zh-TW"), a["source_article_id"])
+                       for _, _, candidate, _ in ready for a in candidate["articles"]]
+        if policy is not None:
+            try:
+                assert_locale_quota(journal, queue_root, state_root, quota_slots,
+                    **policy, publishing=True, existing_release=True)
+            except LocaleQuotaFull as error:
+                return {"schema_version": SCHEMA_VERSION, "status": "daily_limit", "reason": str(error)}
         if dry_run:
             replacements = []
             for state, _brief, candidate, _review in ready:
@@ -6434,6 +6872,12 @@ def publish_ready_translation_runs(
         revalidate = _freeze_publish_revalidation(
             repo_root, queue_root, state_root, ready, base_sha, "translation", git, journal=journal, exact_run_ids=selected_run_ids
         )
+        if policy is not None:
+            prior_revalidate = revalidate
+            def revalidate() -> None:
+                prior_revalidate()
+                assert_locale_quota(journal, queue_root, state_root, quota_slots,
+                    **policy, publishing=True, existing_release=True)
         journal.prepare()
         journal.begin()
         changed: list[str] = []
@@ -6728,11 +7172,109 @@ def _continuous_blocker(
     return result
 
 
+def _quota_ready_new_runs(
+    repo_root: Path, queue_root: Path, state_root: Path, usage: dict[str, Any],
+    *, record_attempt: bool = True,
+) -> list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]:
+    """在原collector的limit之前限域語系；成功及失敗都由原facts讓位。"""
+    locales = usage["enabled_locales"]
+    ordered = sorted(locales, key=lambda locale: (
+        usage["last_activity"][locale], usage["published"][locale] + usage["retry_attempts"][locale],
+        locales.index(locale)))
+    states = [_read_json(path) for path in _run_files(queue_root)]
+    for locale in ordered:
+        remaining = min(usage["per_locale_limit"] - usage["published"][locale],
+                        usage["daily_total"] - usage["global_published"])
+        if remaining <= 0 or usage["legacy_in_flight"][locale]:
+            continue
+        exact = []
+        for state in states:
+            binding = state.get("create_input")
+            state_locale = (binding.get("source") or {}).get("locale") if isinstance(binding, dict) else "zh-TW"
+            identity = state.get("identity_envelope") or {}
+            if (state.get("status") == "complete" and state_locale == locale
+                    and identity.get("mode") == "create" and identity.get("article_ids")
+                    and state["run_id"] in usage["dispatch_run_ids"]
+                    and _retry_eligible(state_root, "create", state["run_id"])):
+                exact.append(state["run_id"])
+        if not exact:
+            continue
+        try:
+            ready = collect_ready_runs(queue_root, state_root, limit=len(exact), repo_root=repo_root, exact_run_ids=exact)
+        except OSError as error:
+            import errno
+            # 只讓位已驗身分run內可證的暫時artifact讀錯；共享／無範圍錯誤仍原樣阻擋。
+            if (error.errno not in {errno.EAGAIN, errno.EBUSY, errno.EINTR, errno.ETIMEDOUT}
+                    or not isinstance(error.filename, str) or error.filename2 is not None):
+                raise
+            failed_file = Path(error.filename)
+            affected = [state["run_id"] for state in states if state["run_id"] in exact
+                        and failed_file in {Path(state["run_dir"]) / "candidate.json", Path(state["run_dir"]) / "review.json"}
+                        and failed_file.resolve() == failed_file]
+            if len(affected) != 1:
+                raise
+            if record_attempt:
+                _record_retry_failure(state_root, "create", affected, error, failed_file)
+            continue
+        for item in ready:
+            articles = item[1]["articles"]
+            if (len(articles) <= remaining
+                    and all(article.get("locale", "zh-TW") == locale for article in articles)):
+                return [item]
+    return []
+
+
+def _quota_ready_existing_runs(
+    repo_root: Path, queue_root: Path, state_root: Path, usage: dict[str, Any], lane: str,
+) -> list:
+    """只排空已登記的舊lane，先依啟用語系限域再套原collector。"""
+    from scripts import agy_gemini_coordinator as coordinator
+    selected = set(usage["dispatch_run_ids"])
+    exact = []
+    for file in _run_files(queue_root):
+        state = _read_json(file)
+        identity = state.get("identity_envelope") or {}
+        if state["run_id"] not in selected or state.get("status") != "complete" or identity.get("lane") != lane:
+            continue
+        brief = _read_json(Path(state["run_dir"]) / "brief.json")
+        locales = ({a["locale"] for a in brief["articles"]} if identity["mode"] == "translate_existing" else {"zh-TW"})
+        if locales <= set(usage["enabled_locales"]):
+            exact.append(state["run_id"])
+    if not exact:
+        return []
+    if lane == "rewrite":
+        records = legacy_article_records(repo_root)
+        ready = collect_ready_rewrite_runs(queue_root, state_root, limit=len(exact), repo_root=repo_root,
+            allowed_article_ids={str(a["id"]) for a in records}, exact_run_ids=exact)
+        ready = _filter_rewrite_runs_with_current_sources(repo_root, state_root, ready, quarantine=True)
+    else:
+        ready = collect_ready_translation_runs(repo_root, queue_root, state_root, limit=len(exact), lane=lane, exact_run_ids=exact)
+    for item in ready:
+        candidate = item[1] if lane == "rewrite" else item[2]
+        counts: dict[str, int] = {}
+        for article in candidate["articles"]:
+            locale = article.get("locale", "zh-TW")
+            counts[locale] = counts.get(locale, 0) + 1
+        if (usage["global_published"] + sum(counts.values()) <= usage["daily_total"]
+                and all(usage["published"][l] + n <= usage["per_locale_limit"] for l,n in counts.items())):
+            return [item]
+    return []
+
+
 def _select_continuous_run(
     repo_root: Path, queue_root: Path, state_root: Path,
     start: int, git: GitRunner, *, record_attempt: bool = True,
+    daily_total: int | None = None, enabled_locales: Iterable[str] | None = None,
 ) -> tuple[str, str, str] | None | str:
     """鎖內先記線別嘗試，讓例外與交易失敗也能在下個 tick 讓位。"""
+    configured_policy = resolve_locale_policy(repo_root)
+    policy = resolve_locale_policy(repo_root, daily_total=daily_total, enabled_locales=enabled_locales)
+    if policy is not None:
+        daily_total, enabled_locales = policy["daily_total"], policy["enabled_locales"]
+    if daily_total is not None or enabled_locales is not None:
+        if daily_total is None or enabled_locales is None:
+            raise PublishBlocked("locale quota requires explicit total and enabled locales")
+        enabled_locales = tuple(enabled_locales)
     journal = MutationJournal(repo_root, git)
     with journal.state_scope(state_root) as admitted:
         if not admitted:
@@ -6751,11 +7293,16 @@ def _select_continuous_run(
             except (OSError, ValueError, TypeError) as error:
                 raise PublishBlocked("continuous publisher attempt state is invalid") from error
             start = (CONTINUOUS_LANES.index(cursor["last_attempted_lane"]) + 1) % len(CONTINUOUS_LANES)
-        if record_attempt:
+        if record_attempt and daily_total is None:
             # 單篇 exact 發布略過翻譯交接，由正常週期沿同一鎖補交既有來源。
+            _seed_pending_translations(repo_root, queue_root, state_root, atomic_ledger=True, publisher_journal=journal)
+        if configured_policy is not None and record_attempt:
             _seed_pending_translations(repo_root, queue_root, state_root, atomic_ledger=True, publisher_journal=journal)
         for offset in range(len(CONTINUOUS_LANES)):
             lane = CONTINUOUS_LANES[(start + offset) % len(CONTINUOUS_LANES)]
+            if daily_total is not None and configured_policy is None and lane != "new":
+                # 明示隔離語系配置只選native新文；既有翻譯工作留原件，不結案或清queue。
+                continue
             if record_attempt:
                 # 線別查詢也可能拋錯；先落盤，不宣稱已套用或取得重試授權。
                 _atomic_write_json(cursor_file, {
@@ -6763,10 +7310,19 @@ def _select_continuous_run(
                     "attempted_at": datetime.now(CONTINUOUS_TIMEZONE).isoformat(),
                 })
             if lane == "new":
-                ready = collect_ready_runs(
-                    queue_root, state_root, limit=1, repo_root=repo_root,
-                )
+                if daily_total is None:
+                    ready = collect_ready_runs(queue_root, state_root, limit=1, repo_root=repo_root)
+                else:
+                    usage = locale_daily_quota_usage(repo_root, queue_root, state_root,
+                        datetime.now(CONTINUOUS_TIMEZONE).date().isoformat(),
+                        daily_total=daily_total, enabled_locales=enabled_locales)
+                    ready = _quota_ready_new_runs(repo_root, queue_root, state_root, usage, record_attempt=record_attempt)
                 phase = "create"
+            elif configured_policy is not None:
+                usage = locale_daily_quota_usage(repo_root, queue_root, state_root,
+                    datetime.now(CONTINUOUS_TIMEZONE).date().isoformat(), **configured_policy)
+                ready = _quota_ready_existing_runs(repo_root, queue_root, state_root, usage, lane)
+                phase = "rewrite" if lane == "rewrite" else "translation"
             elif lane == "rewrite":
                 legacy_records = legacy_article_records(repo_root)
                 ready = collect_ready_rewrite_runs(
@@ -6972,6 +7528,9 @@ def publish_continuous_tick(
     prefer_new_batch_size: int | None = None,
 ) -> dict[str, Any]:
     """四線輪流，每次只交一個既有 G1 exact 交易。"""
+    policy = resolve_locale_policy(repo_root)
+    if policy is not None and prefer_new_batch_size is not None:
+        raise PublishBlocked("independent locale tick uses original single-run publication, not legacy mixed batch")
     if max_runs != 1 or (not dry_run and not push):
         raise PublishBlocked("continuous tick requires max_runs=1 and push")
     if prefer_new_batch_size is not None and (
@@ -6997,7 +7556,10 @@ def publish_continuous_tick(
             )
     day = datetime.now(CONTINUOUS_TIMEZONE).date().isoformat()
     before, last_lane = _continuous_daily_usage(queue_root, state_root, day)
-    if before >= CONTINUOUS_DAILY_MAX_ARTICLES:
+    limit = policy["daily_total"] if policy is not None else CONTINUOUS_DAILY_MAX_ARTICLES
+    if policy is not None and (not policy["enabled_locales"] or before >= limit):
+        return {"schema_version": SCHEMA_VERSION, "status": "daily_limit", "daily_articles": before}
+    if before >= CONTINUOUS_DAILY_MAX_ARTICLES and policy is None:
         return _continuous_blocker(
             state_root, "daily_publish_limit_reached", day, alert_sender
         )
@@ -7007,6 +7569,7 @@ def publish_continuous_tick(
     )
     selected = _select_continuous_run(
         repo_root, queue_root, state_root, start, git, record_attempt=not dry_run,
+        **(policy or {}),
     )
     if selected == "busy":
         return {"schema_version": SCHEMA_VERSION, "status": "busy"}
@@ -7026,6 +7589,8 @@ def publish_continuous_tick(
         )
         lane_result = aggregate[phase]
         status = lane_result.get("status")
+        if status == "daily_limit" and policy is not None:
+            return {"schema_version": SCHEMA_VERSION, "status": "daily_limit", "lane": lane, "run_id": run_id}
         if status == "daily_limit":
             return _continuous_blocker(
                 state_root, "daily_publish_limit_reached", day, alert_sender
@@ -7050,10 +7615,10 @@ def publish_continuous_tick(
             .astimezone(CONTINUOUS_TIMEZONE).date().isoformat()
             if len(matching) == 1 else None
         )
-        count_valid = after == before + 1 if end_day == day else 1 <= after <= CONTINUOUS_DAILY_MAX_ARTICLES
+        count_valid = after == before + 1 if end_day == day else 1 <= after <= limit
         if (not count_valid or recorded_day != end_day
                 or observed_lane != lane or len(matching) != 1
-                or lane_result.get("pushed") is not True
+                or lane_result.get("pushed") is not (push if policy is not None else True)
                 or lane_result.get("run_ids") != [run_id]):
             return _continuous_blocker(
                 state_root, "publication_readback_mismatch", day, alert_sender
@@ -7061,6 +7626,11 @@ def publish_continuous_tick(
         return {"schema_version": SCHEMA_VERSION, "status": status,
                 "lane": lane, "run_id": run_id, "daily_articles": after,
                 "result": lane_result, "deployment": deployment}
+    if policy is not None:
+        usage = locale_daily_quota_usage(repo_root, queue_root, state_root, day, **policy)
+        return {"schema_version": SCHEMA_VERSION, "status": "idle", "daily_articles": before,
+                "per_locale_limit": usage["per_locale_limit"], "published_by_locale": usage["published"],
+                "legacy_in_flight": usage["legacy_in_flight"], "deployment": deployment}
     return {"schema_version": SCHEMA_VERSION, "status": "idle",
             "daily_articles": before, "deployment": deployment}
 
@@ -7075,6 +7645,7 @@ def parse_args() -> argparse.Namespace:
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo-root", type=Path, default=Path.cwd())
+    parser.add_argument("--locale-policy", type=Path)
     parser.add_argument("--queue-root", type=Path)
     parser.add_argument("--state-root", type=Path, default=Path(".work/content-publisher"))
     parser.add_argument("--max-runs", type=int, default=DEFAULT_MAX_RUNS)
@@ -7133,6 +7704,7 @@ def parse_args() -> argparse.Namespace:
 @formal_runtime.with_runtime_work_lease
 def main() -> int:
     args = parse_args()
+
     batch_new = bool(getattr(args, "batch_new", False))
     reconcile_push = bool(getattr(args, "reconcile_unresolved_push", False))
     if reconcile_push and (
@@ -7363,6 +7935,14 @@ def main() -> int:
         result = _reconcile_unresolved_push(repo_root, state_root, run_git, queue_root=queue_root)
         print(json.dumps(result, ensure_ascii=False))
         return 0 if result.get("status") in {"PUSH_OUTCOME_RECONCILED", "idle"} else 1
+    resolve_locale_policy((getattr(args, "repo_root", None) or Path.cwd()).resolve())
+    if getattr(args, "locale_policy", None) is not None:
+        repo = args.repo_root.resolve()
+        publisher_policy_path = args.locale_policy if args.locale_policy.is_absolute() else repo / args.locale_policy
+        os.environ["PANTHEON_CONTENT_LOCALE_POLICY_FILE"] = str(publisher_policy_path)
+        resolve_locale_policy(repo)
+
+
     if recovery_run_ids:
         if not args.dry_run and not all(
             value is not None for value in contract_values

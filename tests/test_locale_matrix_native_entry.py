@@ -58,10 +58,13 @@ def _advance_fixture_main(actor: Path) -> str:
 
 
 def _approve_locale_fixture(actor: Path, locale: str) -> None:
-    from test_locale_matrix_native_vertical import MATRIX_ROOT, _fixture_payload
+    from test_locale_matrix_native_vertical import MATRIX_ROOT, _fixture_payload, _remove_fixture_topic
+    _remove_fixture_topic(actor, locale)
     row = json.loads((actor / MATRIX_ROOT / "content-matrix-v2.json").read_text())["rows"][0]
     article = _fixture_payload(locale)["articles"][0]
     row.update(primaryKeyword=article["primaryKeyword"], title=article["title"], intent=article["description"])
+    row.pop("legacyArticleIds", None)
+    row.pop("legacyHoldArticleIds", None)
     directory = actor / MATRIX_ROOT.with_name(locale)
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "cluster_plan.md").write_text(

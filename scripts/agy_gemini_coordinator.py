@@ -778,6 +778,7 @@ def _activate_run_reservation(
     reservation_token: str,
     *, publisher_state_root: Path | None = None,
     publisher_journal: publisher.MutationJournal | None = None,
+    daily_total: int | None = None, enabled_locales: Iterable[str] | None = None,
 ) -> dict[str, Any]:
     state_path = _state_path(run_id, queue_root.resolve())
     transition_path = _reservation_marker_path(
@@ -789,6 +790,13 @@ def _activate_run_reservation(
     owner_journal, publisher_state_root = _native_owner_journal(preflight_brief, publisher_state_root, publisher_journal)
     if owner_journal is not None:
         _validate_formal_runtime(queue_root)
+    policy = publisher.resolve_locale_policy(owner_journal.repo_root if owner_journal else pipeline.CREATE_INPUT_REPO_ROOT,
+        daily_total=daily_total, enabled_locales=enabled_locales)
+    if policy is not None:
+        daily_total, enabled_locales = policy["daily_total"], policy["enabled_locales"]
+    if daily_total is not None or enabled_locales is not None:
+        if daily_total is None or enabled_locales is None or owner_journal is None:
+            raise ValueError("locale quota requires explicit total, locales and pinned create input")
     owner_scope = owner_journal.state_scope(publisher_state_root, blocking=True) if owner_journal else nullcontext()
     with owner_scope:
         if owner_journal is not None:
@@ -812,7 +820,7 @@ def _activate_run_reservation(
                 pipeline.validate_locale_matrix_brief(owner_journal.repo_root if owner_journal else pipeline.CREATE_INPUT_REPO_ROOT, current_brief)
                 if run_dir.exists():
                     raise ValueError("exact run identity is already in use")
-                _assert_native_owner_available(owner_journal, queue_root, publisher_state_root, current_brief)
+                _assert_native_owner_available(owner_journal, queue_root, publisher_state_root, current_brief, daily_total=daily_total, enabled_locales=enabled_locales)
             try:
                 os.rename(state_path, transition_path)
             except FileNotFoundError as error:
@@ -863,6 +871,9 @@ def _activate_run_reservation(
                     "updated_at": now,
                     "identity_envelope": identity_envelope,
                 }
+                state.update(mode=identity_envelope["mode"], lane=identity_envelope["lane"], routing_schema_version=ROUTING_SCHEMA_VERSION)
+                if daily_total is not None:
+                    state["publication_mode"] = "independent_locales"
                 if create_input is not None:
                     state["create_input"] = create_input
                 if "create_redraft" in brief:
@@ -931,6 +942,7 @@ def _native_owner_journal(
 def _assert_native_owner_available(
     owner: publisher.MutationJournal, queue_root: Path, state_root: Path,
     brief: dict[str, Any], *, exclude_run_ids: frozenset[str] = frozenset(),
+    daily_total: int | None = None, enabled_locales: Iterable[str] | None = None,
 ) -> None:
     """在既有共同邊界內重驗 slot／URL；不改已保存的 target。"""
     for article in brief["articles"]:
@@ -940,6 +952,18 @@ def _assert_native_owner_available(
         )
         if owners:
             raise ValueError("locale slot already has an owner or URL reservation")
+    if daily_total is not None:
+        if not brief.get("create_redraft") and not pipeline.locale_topic_available(owner.repo_root,
+                brief["source"]["locale"], {a["matrix"]["id"] for a in brief["articles"]}):
+            raise publisher.LocaleQuotaFull("legacy_topic_completed_or_held")
+        try:
+            publisher.assert_locale_quota(owner, queue_root.resolve(), state_root,
+                [(brief["source"]["locale"], article["target"]["id"]) for article in brief["articles"]],
+                daily_total=daily_total, enabled_locales=enabled_locales)
+        except publisher.LocaleQuotaFull:
+            raise
+        except publisher.PublishBlocked as error:
+            raise ValueError(str(error)) from error
 
 
 def register_run(
@@ -948,6 +972,7 @@ def register_run(
     *,
     correlation_id: str | None = None,
     publisher_state_root: Path | None = None, publisher_journal: publisher.MutationJournal | None = None,
+    daily_total: int | None = None, enabled_locales: Iterable[str] | None = None,
 ) -> dict[str, Any]:
     """將一個本機私密 run 登記為 active；不建立外部 request。"""
     _validate_formal_runtime(queue_root)
@@ -964,6 +989,13 @@ def register_run(
         )
     path = _state_path(str(brief["run_id"]), queue_root.resolve())
     owner_journal, publisher_state_root = _native_owner_journal(brief, publisher_state_root, publisher_journal)
+    policy = publisher.resolve_locale_policy(owner_journal.repo_root if owner_journal else pipeline.CREATE_INPUT_REPO_ROOT,
+        daily_total=daily_total, enabled_locales=enabled_locales)
+    if policy is not None:
+        daily_total, enabled_locales = policy["daily_total"], policy["enabled_locales"]
+    if daily_total is not None or enabled_locales is not None:
+        if daily_total is None or enabled_locales is None or owner_journal is None:
+            raise ValueError("locale quota requires explicit total, locales and pinned create input")
     owner_scope = owner_journal.state_scope(publisher_state_root, blocking=True) if owner_journal else nullcontext()
     with owner_scope:
         if owner_journal is not None:
@@ -978,7 +1010,7 @@ def register_run(
                 pipeline.validate_registered_create_input(state, brief, repo_root=owner_journal.repo_root if owner_journal else None)
                 return state
             if owner_journal is not None:
-                _assert_native_owner_available(owner_journal, queue_root, publisher_state_root, brief)
+                _assert_native_owner_available(owner_journal, queue_root, publisher_state_root, brief, daily_total=daily_total, enabled_locales=enabled_locales)
             now = _now()
             effective_correlation_id = correlation_id or secrets.token_hex(16)
             if not effective_correlation_id or effective_correlation_id.strip() != effective_correlation_id:
@@ -1004,6 +1036,8 @@ def register_run(
                 state["create_input"] = create_input
             if "create_redraft" in brief:
                 state["create_redraft"] = brief["create_redraft"]
+            if daily_total is not None:
+                state["publication_mode"] = "independent_locales"
             atomic_write_json(path, state)
             return state
 
@@ -3299,12 +3333,55 @@ def _lane_for_state_or_none(
         return None
 
 
+def _new_matrix_locale_order(queue_root: Path, locales: Iterable[str]) -> list[str]:
+    """從既有登記時間／run識別衍生讓位次序，不保存第二個cursor。"""
+    selected = list(locales)
+    latest = {locale: (0.0, "") for locale in selected}
+    for path in sorted((queue_root / "runs").glob("*.json")):
+        try:
+            state = json.loads(path.read_text(encoding="utf-8"))
+            if state.get("status") == "reserved" or (state.get("identity_envelope") or {}).get("mode") != "create":
+                continue
+            binding = state.get("create_input")
+            locale = (binding.get("source") or {}).get("locale") if isinstance(binding, dict) else "zh-TW"
+            if locale not in latest:
+                continue
+            stamped = datetime.fromisoformat(state["registered_at"])
+            if stamped.tzinfo is None:
+                continue
+            latest[locale] = max(latest[locale], (stamped.timestamp(), str(state["run_id"])))
+        except (OSError, KeyError, TypeError, ValueError, AttributeError):
+            # 這只是排序線索；原registry／身分准入仍負責拒絕未知原件，不補造歷史。
+            continue
+    return sorted(selected, key=lambda locale: (latest[locale], selected.index(locale)))
+
+
 def _select_lane_states(
     states: list[dict[str, Any]],
     legacy_article_ids: set[str],
-    queue_root: Path | None = None,
+    queue_root: Path | None = None, *, new_matrix_locales: Iterable[str] | None = None,
 ) -> list[dict[str, Any]]:
     """每條 lane 固定推進最早註冊的 run，直到它進入終態。"""
+    if new_matrix_locales is not None:
+        locales = tuple(new_matrix_locales)
+        if len(set(locales)) != len(locales):
+            raise ValueError("matrix locales must be unique")
+        for locale in locales:
+            pipeline._locale_matrix_paths(locale)
+        keys = [("new", locale) for locale in locales]
+        keys.extend((lane, None) for lane in CONTENT_LANES if lane != "new")
+        grouped = {}
+        for state in sorted(states, key=lambda item: (str(item.get("registered_at") or ""), str(item.get("run_id") or ""))):
+            lane = _lane_for_state_or_none(state, legacy_article_ids, queue_root)
+            if lane is None:
+                continue
+            binding = state.get("create_input")
+            locale = (binding.get("source") or {}).get("locale") if isinstance(binding, dict) else "zh-TW"
+            key = (lane, locale if lane == "new" else None)
+            if key in keys:
+                grouped.setdefault(key, state)
+        # 不能沿舊len(CONTENT_LANES)提早break，或用舊lane鍵取回語系分組。
+        return [grouped[key] for key in keys if key in grouped]
     selected: dict[str, dict[str, Any]] = {}
     ordered_states = sorted(
         states,
@@ -4166,8 +4243,88 @@ def _create_article_ids_from_brief(brief: dict[str, Any] | None) -> set[str]:
     return article_ids
 
 
-def _registered_article_ids_by_mode(queue_root: Path, mode: str, *, locale: str | None = None) -> set[str]:
+def _verified_closed_run_history(
+    queue_root: Path, path: Path, state: dict[str, Any], context: dict[str, Any],
+) -> bool:
+    """原選題／准入／日額共讀封定證明；局部快取不授權恢復或補寫身分。"""
+    # 原queue中的具名登記只在本次查詢內供namespace歸屬比對。
+    run_id = state.get("run_id")
+    if (isinstance(run_id, str) and path == _state_path(run_id, queue_root.resolve())
+            and not path.is_symlink() and state.get("status") in {"active", "complete", "failed"}):
+        try:
+            _validate_identity_envelope(state.get("identity_envelope"))
+        except (ValueError, TypeError, KeyError):
+            pass  # 未證明者不可替現行請求背書；原入口仍核其餘身分權威。
+        else:
+            context.setdefault("known_namespaces", set()).add(hashlib.sha256(run_id.encode()).hexdigest()[:24])
+    terminal = state.get("dangling_active_terminalization")
+    preserved = state.get("runtime_preservation")
+    if terminal is None and preserved is None and state.get("error_type") not in {
+        "DanglingActiveRunTerminalized", "RuntimeCutoverPreserved",
+    }:
+        return False
+    try:
+        run_id = state["run_id"]
+        if (not isinstance(run_id, str) or EXACT_RUN_ID_PATTERN.fullmatch(run_id) is None
+                or path != _state_path(run_id, queue_root.resolve()) or path.is_symlink()
+                or state.get("status") != "failed" or (terminal is not None and preserved is not None)):
+            raise ValueError("closed history registry is invalid")
+        if preserved is not None:
+            from scripts import pantheon_content_release_preservation as preservation
+            # 一般業務讀者只認已讀回的歷史；原promotion同交易strict驗證不變。
+            preservation._reserved_registry(path, state, context.setdefault("receipts", {}), historical=True)
+        else:
+            if (not isinstance(terminal, dict)
+                    or state.get("error_type") != "DanglingActiveRunTerminalized"):
+                raise ValueError("closed history terminal proof is missing")
+            if state.get("last_job_id") or state.get("failed_external_job_replacement"):
+                raise ValueError("closed history has unresolved external job authority")
+            receipt = _dangling_active_terminalization_path(queue_root, run_id)
+            frozen = {p: p.read_bytes() for p in (path, receipt)}
+            proof = read_dangling_active_terminalization(queue_root, expected_run_id=run_id,
+                expected_run_dir=Path(state["run_dir"]),
+                expected_registry_digest=str(terminal.get("before_digest") or ""),
+                reason=str(terminal.get("reason") or ""))
+            if proof.get("status") != "already_terminalized" or any(p.read_bytes() != raw for p, raw in frozen.items()):
+                raise ValueError("closed history terminal proof changed")
+            context.setdefault("terminal_bytes", {}).update(frozen)
+        context.setdefault("known_namespaces", set()).add(hashlib.sha256(run_id.encode()).hexdigest()[:24])
+        if "namespaces" not in context:
+            namespaces = set()
+            for root in [queue_root, *sorted((queue_root / "lanes").glob("*"))]:
+                for kind in ("approved", "outbox", "processing"):
+                    for job in sorted((root / kind).glob("*.json*")):
+                        if job.is_symlink() or not job.is_file():
+                            raise ValueError("closed history current work is unknown")
+                        request = json.loads(job.read_bytes())
+                        if not isinstance(request, dict) or not isinstance(request.get("namespace"), str):
+                            raise ValueError("closed history current work namespace is unknown")
+                        namespaces.add(request["namespace"])
+            context["namespaces"] = namespaces
+        if hashlib.sha256(run_id.encode()).hexdigest()[:24] in context["namespaces"]:
+            raise ValueError("closed history has current executable work")
+        return True
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError) as error:
+        raise ValueError(f"closed run history authority is unknown: {error}") from error
+
+
+def _assert_closed_history_unchanged(context: dict[str, Any]) -> None:
+    """每次查詢退出前重核共用原件，避免局部receipt快取吞掉漂移。"""
+    from scripts import pantheon_content_runtime_promotion as promotion
+    if context.get("namespaces", set()) - context.get("known_namespaces", set()):
+        raise ValueError("closed history current work has no verified registry owner")
+    if (any(not promotion._pg_activation().file_identity_matches(view["identity"])
+            for view in context.get("receipts", {}).values())
+            or any(path.read_bytes() != raw for path, raw in context.get("terminal_bytes", {}).items())):
+        raise ValueError("closed run history evidence changed during query")
+
+
+def _registered_article_ids_by_mode(queue_root: Path, mode: str, *, locale: str | None = None,
+                                    publisher_state_root: Path | None = None) -> set[str]:
     article_ids: set[str] = set()
+    owner_facts, _ = publisher._locale_named_owner_facts(queue_root, publisher_state_root)
+    history_context: dict[str, Any] = {"known_namespaces": {f["namespace"] for f in owner_facts
+        if f["valid"] and f["kind"] != "pending_seed"}}
     for path in sorted((queue_root / "runs").glob("*.json")) if (queue_root / "runs").exists() else []:
         try:
             state = json.loads(path.read_text(encoding="utf-8"))
@@ -4176,6 +4333,8 @@ def _registered_article_ids_by_mode(queue_root: Path, mode: str, *, locale: str 
         if type(state) is not dict:
             raise ValueError("run registry is invalid")
         if state.get("status") == "reserved":
+            continue
+        if _verified_closed_run_history(queue_root, path, state, history_context):
             continue
         envelope = _identity_envelope_for_state(queue_root, path, state)
         if envelope is None:
@@ -4186,10 +4345,11 @@ def _registered_article_ids_by_mode(queue_root: Path, mode: str, *, locale: str 
             continue
         if envelope["mode"] == mode:
             article_ids.update(envelope["article_ids"])
+    _assert_closed_history_unchanged(history_context)
     return article_ids
 
 
-def _active_count_by_mode(queue_root: Path, mode: str, *, locale: str | None = None) -> int:
+def _active_count_by_mode(queue_root: Path, mode: str, *, locale: str | None = None, eligible_run_ids: set[str] | None = None) -> int:
     count = 0
     for path in sorted((queue_root / "runs").glob("*.json")) if (queue_root / "runs").exists() else []:
         try:
@@ -4206,6 +4366,8 @@ def _active_count_by_mode(queue_root: Path, mode: str, *, locale: str | None = N
         if locale is not None and state_locale != locale:
             continue
         if envelope["mode"] == mode:
+            if eligible_run_ids is not None and state["run_id"] not in eligible_run_ids:
+                continue
             count += 1
     return count
 
@@ -4310,7 +4472,7 @@ def build_campaign_dry_run_workset(
     ):
         raise ValueError("campaign version and locales must be valid")
     root = queue_root.resolve()
-    registered_new = _registered_article_ids_by_mode(root, "create")
+    registered_new = _registered_article_ids_by_mode(root, "create", publisher_state_root=state_root)
     registered_rewrite = _registered_rewrite_article_ids_for_campaign(root, campaign_version)
     queued_translations = _translation_identities_in_queue(root, campaign_version)
     matrix_rows = sorted(
@@ -5750,7 +5912,7 @@ def _create_run_adapter_new_brief(
             {
                 "matrix": row,
                 "target": target,
-                "policy": pipeline.compact_publication_policy(),
+                "policy": pipeline.compact_publication_policy() if matrix_source is None or matrix_source["locale"] == "zh-TW" else pipeline.compact_publication_policy(matrix_source["locale"]),
             }
         ],
     }
@@ -6215,6 +6377,7 @@ def _seed_exact_new_matrix_run(
     max_articles_per_run: int,
     *, matrix_source: dict[str, Any] | None = None, inventory_snapshot: list[dict[str, Any]] | None = None,
     publisher_state_root: Path | None = None, publisher_journal: publisher.MutationJournal | None = None,
+    daily_total: int | None = None, enabled_locales: Iterable[str] | None = None,
 ) -> dict[str, Any]:
     if EXACT_RUN_ID_PATTERN.fullmatch(exact_run_id) is None:
         raise ValueError("exact run id format is invalid")
@@ -6222,6 +6385,16 @@ def _seed_exact_new_matrix_run(
     campaign = create_redraft.load_campaign(repo_root) if locale in (None, "zh-TW") else None
     if campaign is not None:
         create_redraft._registry(queue_root)
+    policy = publisher.resolve_locale_policy(repo_root, daily_total=daily_total, enabled_locales=enabled_locales)
+    if policy is not None:
+        journal = publisher_journal or publisher.MutationJournal(repo_root, publisher.run_git)
+        with journal.state_scope(publisher_state_root, blocking=True):
+            journal._acquire_state(blocking=True)
+            current = publisher.locale_daily_quota_usage(repo_root, queue_root, publisher_state_root,
+                datetime.now(publisher.CONTINUOUS_TIMEZONE).date().isoformat(), **policy)
+            if (locale not in policy["enabled_locales"] or current["per_locale_limit"] <= current["published"][locale] + len(current["in_flight"][locale])
+                    or current["legacy_in_flight"][locale]):
+                raise publisher.LocaleQuotaFull("daily_limit or legacy_drain")
     run_dir = run_root / exact_run_id
     correlation_id = secrets.token_hex(16)
     reservation_token = secrets.token_hex(16)
@@ -6235,10 +6408,14 @@ def _seed_exact_new_matrix_run(
         reservation_token,
     )
     try:
-        active_create_before = _active_count_by_mode(queue_root, "create", locale=locale or "zh-TW")
-        excluded_ids = _registered_article_ids_by_mode(queue_root, "create", locale=locale or "zh-TW")
+        active_create_before = _active_count_by_mode(queue_root, "create", locale=locale or "zh-TW",
+            **({"eligible_run_ids": set(current["eligible_run_ids"])} if policy is not None else {}))
+        excluded_ids = _registered_article_ids_by_mode(queue_root, "create", locale=locale or "zh-TW",
+            publisher_state_root=publisher_state_root)
         if campaign is not None:
             excluded_ids.update(item["article_id"] for key in ("ready", "held") for item in campaign[key])
+        if matrix_source is not None and inventory_snapshot is not None:
+            excluded_ids.update(pipeline.locale_topic_exclusions(locale, inventory_snapshot, rows=pipeline.load_pinned_locale_matrix_rows(repo_root, matrix_source)))
         paths = pipeline.prepare_matrix_runs(
             repo_root,
             exact_run_id,
@@ -6260,6 +6437,7 @@ def _seed_exact_new_matrix_run(
             correlation_id,
             reservation_token,
             **({"publisher_state_root": publisher_state_root, "publisher_journal": publisher_journal} if matrix_source is not None else {}),
+            **(policy or {}),
         )
         return {
             "status": "seeded",
@@ -6323,8 +6501,16 @@ def seed_new_matrix_runs(
     exact_run_id: str | None = None,
     locales: Iterable[str] | None = None, publisher_state_root: Path | None = None,
     publisher_journal: publisher.MutationJournal | None = None,
+    daily_total: int | None = None,
 ) -> dict[str, Any]:
     """自動從內容矩陣挑未登記的新文，建立 create run 並交給 coordinator。"""
+    policy = publisher.resolve_locale_policy(repo_root, **({"daily_total": daily_total, "enabled_locales": locales} if daily_total is not None else {}))
+    if policy is not None:
+        if locales is not None and tuple(locales) != policy["enabled_locales"]:
+            raise ValueError("matrix locales differ from shared locale policy")
+        locales = policy["enabled_locales"]
+        if not locales or policy["daily_total"] // len(locales) == 0:
+            return {"status": "daily_limit", "created": 0, "created_run_ids": [], "locales": []}
     if locales is not None:
         selected_locales = list(locales)
         if not selected_locales or len(set(selected_locales)) != len(selected_locales):
@@ -6354,27 +6540,41 @@ def seed_new_matrix_runs(
                     return {"status": "busy", "created": 0, "created_run_ids": []}
                 journal._acquire_state(blocking=True)
                 commit = pipeline._locale_matrix_git(view, "rev-parse", "refs/remotes/origin/main^{commit}").strip()
-                for locale in selected_locales:
+                for locale in _new_matrix_locale_order(queue_root, selected_locales):
                     if len(created) >= max_new_runs:
                         items.append({"locale": locale, "status": "cycle_limit", "created": 0})
                         continue
                     try:
+                        if policy is not None:
+                            usage = publisher.locale_daily_quota_usage(view, queue_root, state_root,
+                                datetime.now(publisher.CONTINUOUS_TIMEZONE).date().isoformat(), **policy)
+                            if usage["legacy_in_flight"][locale]:
+                                items.append({"locale": locale, "status": "legacy_drain", "created": 0, "run_ids": usage["legacy_in_flight"][locale]})
+                                continue
+                            if usage["published"][locale] + len(usage["in_flight"][locale]) >= usage["per_locale_limit"]:
+                                items.append({"locale": locale, "status": "daily_limit", "created": 0})
+                                continue
                         source = pipeline.build_locale_matrix_source(view, locale, commit)
                         inventory = pipeline._registry_inventory(view, locale=locale)
                         campaign = create_redraft.load_campaign(view) if locale == "zh-TW" and exact_run_id is None else None
+                        if policy is not None:
+                            pipeline.locale_topic_exclusions(locale, inventory, rows=pipeline.load_pinned_locale_matrix_rows(view, source))
                         if campaign is not None:
                             create_redraft._registry(queue_root)
-                        active = _active_count_by_mode(queue_root, "create", locale=locale)
+                        active = _active_count_by_mode(queue_root, "create", locale=locale,
+                            **({"eligible_run_ids": set(usage["eligible_run_ids"])} if policy is not None else {}))
                         if exact_run_id is None and active >= min_active_runs:
                             items.append({"locale": locale, "status": "active_floor_met", "created": 0})
                             continue
                         if exact_run_id is None:
-                            excluded = _registered_article_ids_by_mode(queue_root, "create", locale=locale)
+                            excluded = _registered_article_ids_by_mode(queue_root, "create", locale=locale,
+                                publisher_state_root=state_root)
                             if campaign is not None:
                                 excluded.update(item["article_id"] for key in ("ready", "held") for item in campaign[key])
+                            excluded.update(pipeline.locale_topic_exclusions(locale, inventory, rows=pipeline.load_pinned_locale_matrix_rows(view, source)))
                             if not any(row["id"] not in excluded and not pipeline._row_is_present(row, inventory)
                                        for row in pipeline.load_pinned_locale_matrix_rows(view, source)):
-                                state = _seed_create_redraft(view, queue_root, run_root, campaign) if campaign is not None else None
+                                state = _seed_create_redraft(view, queue_root, run_root, campaign) if campaign is not None and policy is None else None
                                 if state is not None:
                                     created.append(str(state["run_id"]))
                                     items.append({"locale": locale, "status": "seeded", "created": 1,
@@ -6385,14 +6585,16 @@ def seed_new_matrix_runs(
                         run_id = exact_run_id or (_next_new_matrix_run_prefix(run_root, queue_root) + "-01")
                         result = _seed_exact_new_matrix_run(view, queue_root, run_root, run_id, max_articles_per_run,
                             matrix_source=source, inventory_snapshot=inventory,
-                            publisher_state_root=state_root, publisher_journal=journal)
+                            publisher_state_root=state_root, publisher_journal=journal, **(policy or {}))
                         created.extend(result["created_run_ids"])
                         items.append({"locale": locale, **result})
+                    except publisher.LocaleQuotaFull as error:
+                        items.append({"locale": locale, "status": "daily_limit", "created": 0, "reason": str(error)})
                     except ValueError as error:
                         if exact_run_id is not None:
                             raise
                         items.append({"locale": locale, "status": "unavailable", "created": 0, "error": str(error)})
-        return {"status": "seeded" if created else "idle", "created": len(created),
+        return {"status": "seeded" if created else "daily_limit" if items and all(i["status"] in {"daily_limit", "legacy_drain"} for i in items) else "idle", "created": len(created),
                 "created_run_ids": created, "locales": items}
     if exact_run_id is not None:
         return _seed_exact_new_matrix_run(
@@ -6413,7 +6615,8 @@ def seed_new_matrix_runs(
         return {"status": "active_floor_met", "created": 0, "created_run_ids": [], "active_create": active_create}
 
     created: list[str] = []
-    excluded_ids = _registered_article_ids_by_mode(queue_root, "create", locale="zh-TW")
+    excluded_ids = _registered_article_ids_by_mode(queue_root, "create", locale="zh-TW",
+        publisher_state_root=publisher_state_root)
     if campaign is not None:
         excluded_ids.update(item["article_id"] for key in ("ready", "held") for item in campaign[key])
     for _ in range(min(1, max_new_runs, min_active_runs - active_create)):
@@ -6622,6 +6825,17 @@ def cycle_once(
     exact_run_ids: Iterable[str] | None = None,
 ) -> dict[str, Any]:
     """推進 run 狀態；lane mode 每輪讓四類內容各推進一個 run。"""
+    policy = publisher.resolve_locale_policy(repo_root or Path.cwd())
+    if policy is not None:
+        if publisher_state_root is None and os.environ.get("PANTHEON_RUNTIME_PUBLISHER_STATE_ROOT"):
+            publisher_state_root = Path(os.environ["PANTHEON_RUNTIME_PUBLISHER_STATE_ROOT"])
+        if publisher_state_root is None:
+            raise ValueError("independent cycle requires explicit publisher state root")
+        if new_matrix_locales is not None and tuple(new_matrix_locales) != policy["enabled_locales"]:
+            raise ValueError("matrix locales differ from shared locale policy")
+        new_matrix_locales = policy["enabled_locales"]
+        new_matrix_sweep, lane_mode, legacy_sweep = exact_run_ids is None, True, False
+        new_only = False
     _validate_formal_runtime(queue_root, repo_root)
     selected_run_ids = _normalize_exact_run_ids(exact_run_ids)
     if selected_run_ids is not None and (new_matrix_sweep or legacy_sweep):
@@ -6679,7 +6893,7 @@ def cycle_once(
                 root,
                 legacy_article_ids=legacy_article_ids,
             )
-            if lane_mode and not new_only and selected_run_ids is None
+            if lane_mode and not new_only and selected_run_ids is None and policy is None
             else None
         )
         active_states = _active_states(root)
@@ -6699,6 +6913,25 @@ def cycle_once(
                 for state in active_states
                 if str(state.get("run_id") or "") in selected_run_ids
             ]
+        held_run_ids: list[str] = []
+        held_reasons: dict[str, str] = {}
+        if policy is not None:
+            enabled = set(policy["enabled_locales"])
+            for state in active_states:
+                brief = _brief(Path(state["run_dir"]))
+                mode = (state.get("identity_envelope") or {}).get("mode")
+                targets = ({a["locale"] for a in brief["articles"]} if mode == "translate_existing" else
+                           {(state.get("create_input") or {}).get("source", {}).get("locale", "zh-TW")})
+                if not targets <= enabled:
+                    held_run_ids.append(state["run_id"])
+                    held_reasons[state["run_id"]] = "locale_disabled"
+                elif mode == "create":
+                    try:
+                        publisher.assert_locale_dispatch(resolved_repo, root, publisher_state_root, state)
+                    except publisher.LocaleQuotaFull as error:
+                        held_run_ids.append(state["run_id"])
+                        held_reasons[state["run_id"]] = str(error)
+            active_states = [s for s in active_states if s["run_id"] not in held_run_ids]
         if new_only:
             states = [
                 state
@@ -6706,7 +6939,8 @@ def cycle_once(
                 if _lane_for_state_or_none(state, legacy_article_ids, root) == "new"
             ][:1]
         elif lane_mode:
-            states = _select_lane_states(active_states, legacy_article_ids, root)
+            states = _select_lane_states(active_states, legacy_article_ids, root,
+                **({"new_matrix_locales": new_matrix_locales} if new_matrix_locales is not None else {}))
         else:
             states = active_states[:MAX_ACTIVE_RUNS_PER_CYCLE]
         if selected_run_ids is not None and lane_mode:
@@ -6790,6 +7024,9 @@ def cycle_once(
             "new_matrix_sweep": new_matrix_summary,
             "legacy_sweep": legacy_summary,
         }
+        if policy is not None:
+            summary["held_run_ids"] = sorted(set(held_run_ids))
+            summary["held_reasons"] = held_reasons
         if lane_mode:
             lane_inventory = _lane_summary(
                 root,
@@ -7329,6 +7566,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--queue-root", type=Path, default=Path(".work/gemini-runner"))
     parser.add_argument("--repo-root", type=Path, default=Path.cwd())
+    parser.add_argument("--locale-policy", type=Path)
     parser.add_argument("--new-matrix-run-root", type=Path, default=Path(".work/gsc-copy"))
     parser.add_argument("--new-matrix-sweep", action="store_true")
     parser.add_argument("--new-matrix-locales", action="append", choices=["zh-TW", "en", "ja", "ko"], help="可重複指定語系；未指定沿舊中文取題")
@@ -7466,6 +7704,13 @@ def parse_args() -> argparse.Namespace:
 @formal_runtime.with_runtime_work_lease
 def main() -> int:
     args = parse_args()
+    publisher.resolve_locale_policy((getattr(args, "repo_root", None) or Path.cwd()).resolve())
+    if getattr(args, "locale_policy", None) is not None:
+        repo = args.repo_root.resolve()
+        publisher_policy_path = args.locale_policy if args.locale_policy.is_absolute() else repo / args.locale_policy
+        os.environ["PANTHEON_CONTENT_LOCALE_POLICY_FILE"] = str(publisher_policy_path)
+        publisher.resolve_locale_policy(repo)
+
     queue_root = args.queue_root.resolve()
     if args.command == "register":
         result = register_run(args.run_dir, queue_root)

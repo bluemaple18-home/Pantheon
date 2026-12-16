@@ -10,3 +10,28 @@
 - 原矩陣概念ID保留，未新增translationKey或mapping registry。只有這一 row 已補英文提案，其餘 row 的中文 SEO 占位仍為未研究草案。
 
 本分支僅 en/cluster_plan.md 與 en/content-matrix-v2.json 各含同一首列；V2沿既有規則覆蓋legacy同ID。其他英文列與ja/ko保持draft。本次同URL有界重核HTTP200，81,028bytes與SHA/時間存 first-en-seo-source.json；採一般英文讀者的最低量探索樣本，不宣稱已證市場需求。占位資格仍由正常入口在最新發布view及原queue/journal下重驗。
+
+
+## 2026-12-16：獨立新題與舊文防重候選
+
+上方首筆為歷史交付，現在該英文成品已存在；本輪保留原列，不重寫。
+
+本批僅整理原固定概念的本地題目資料，不翻譯／改寫既有文章。新題均無 completed／held 引用；舊題以原 legacyArticleIds／legacyHoldArticleIds 防重。這些資料位於原核准路徑的分支候選，尚未整合 origin/main，也沒有啟動 Writer、服務或排程。
+
+- `V2-ZODIAC-TAURUS-WORK`：Taurus work style；Taurus at Work: Balancing Steady Routines and Changing Plans。
+- `V2-ZODIAC-GEMINI-WORK`：Gemini communication at work；Gemini at Work: Clear Updates, Priorities, and Follow-Through。
+- `V2-ZODIAC-LEO-WORK`：Leo teamwork at work；Leo at Work: Sharing Credit and Handling Feedback。
+
+### 語彙證據與限制
+
+- [Taurus Zodiac Sign: Love, Career, Personality Traits & Mythology | Astrology.com](https://www.astrology.com/zodiac-signs/taurus)：2026-12-16 公開 HTTP 200；頁面 SHA256 `1cc62829e39f17a5d33fcb817fa2f5dbd57fdd5e5b8adbd92a0a96d37c79c8fa`。只作語彙／分類核對，不採其占星預測為科學事實。
+- [Gemini Zodiac Sign: Characteristics, Dates, & More | Astrology.com](https://www.astrology.com/zodiac-signs/gemini)：2026-12-16 公開 HTTP 200；頁面 SHA256 `8654811694df0d7ca39e845122798f3d94d97b0228c3cfdfbc12aee122490e4c`。只作語彙／分類核對，不採其占星預測為科學事實。
+- [Leo Zodiac Sign: Characteristics, Dates, & More | Astrology.com](https://www.astrology.com/zodiac-signs/leo)：2026-12-16 公開 HTTP 200；頁面 SHA256 `a48cf15f37ecfff351e51218789b30946636552fba1a7d0a13a7810fb51e1d57`。只作語彙／分類核對，不採其占星預測為科學事實。
+
+頁面支持 Taurus／Gemini／Leo 的英文名稱及 career 分類；本批 work style／communication／teamwork 長尾與搜尋意圖是編輯探索提案，不是原頁逐字關鍵字，也沒有國別搜尋量、排名或轉換證據。
+
+網頁搜尋／open工具各一次傳輸解碼失敗後停止，改以 curl 直接核公開頁面，沒有把工具失敗當成來源不存在。原件本地.tools暫存與本輪觀測hash保留，不外送整頁。
+
+### 完成與 held
+
+只把原已核對的 completed／held 列及本批新題納入本候選；其餘中文占位草案未升為可寫資料。已完成／held 列的原概念文字只供對表，其引用經原inventory驗證後不得送Writer。79篇題庫外舊文維持原inventory，不捏造新題關聯；未唯一對題者仍held。來源commit／blob pin及准入鎖在正式整合時仍須按原入口重核。

@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1828] - 2026-12-16
+
+- Release tag：`v0.3.1828`
+- 公開文章總數：1355
+- 發布範圍：準備四語獨立題庫、舊文 completed／held 對表與共用有效工作判讀；補原 Guard 同事故完整回退的承接與原預留量測，配置仍停用，正式恢復及啟用另沿原入口。
+- 驗證：原 source 3ea662e3 的 106 項及雙審沿用；資料 a17a3d9 的四語各 3 個 brief、814 筆完成引用／115 個 held 語系列、2047 個文章模組原位元及 Gemini／CC 回件沿用。新增 Guard 接點 64 項、原 inspect／verify_old 真實唯讀查證通過，原事故位元不變；未重跑既有題庫／106 項或 HTTP，未復機部署。
+- 證據：`.work/guard-busy-retry-20261215/locale-data-20261216/RESULT.md`、`release-prep-20261216`、`guard-complete-rollback-20261216`；本機封裝不代表正式切換或公開新文驗收。
+
 ## [0.3.1826] - 2026-12-15
 
 - Release tag：`v0.3.1826`

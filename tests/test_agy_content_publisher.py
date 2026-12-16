@@ -3698,7 +3698,8 @@ def test_legacy_serial_report_uses_pre_automated_gemini_cutoff(tmp_path: Path, m
     assert "astrology-0999" not in report["serials_by_category"]["astrology"]
 
 
-def test_publish_ready_rewrite_runs_applies_body_override_without_push(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("independent", [False, True])
+def test_publish_ready_rewrite_runs_applies_body_override_without_push(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, independent: bool) -> None:
     monkeypatch.setattr(publisher.pipeline, "load_publication_reference_corpus", lambda _repo: [])
     repo_root = tmp_path
     queue_root = tmp_path / "queue"
@@ -3768,6 +3769,20 @@ def test_publish_ready_rewrite_runs_applies_body_override_without_push(tmp_path:
             return "a" * 40
         return ""
 
+    if independent:
+        from scripts import agy_gemini_coordinator as coordinator
+        publisher.pipeline.write_json(repo_root / "config/agy_content_locale_policy.json",
+            {"enabled": True, "daily_total": 40, "enabled_locales": ["zh-TW"]})
+        brief = publisher._read_json(run_dir / "brief.json")
+        brief["lane"] = "rewrite"
+        publisher.pipeline.write_json(run_dir / "brief.json", brief)
+        path = queue_root / "runs" / f"{run_dir.name}.json"
+        state = publisher._read_json(path)
+        state.update(mode="rewrite_existing_body", lane="rewrite",
+            identity_envelope=coordinator._identity_envelope_from_brief(brief))
+        publisher.pipeline.write_json(path, state)
+        # 原collector、source比對及apply均照跑；只隔離既有輸出／Git transport邊界。
+        assert publisher._select_continuous_run(repo_root, queue_root, state_root, 0, fake_git) == ("rewrite", "rewrite", run_dir.name)
     result = publisher.publish_ready_rewrite_runs(repo_root, queue_root, state_root, git=fake_git, push=False, run_tests=False, release_gate=False)
 
     assert result["status"] == "PUBLISHED_REWRITE"
@@ -3790,18 +3805,24 @@ def test_publish_ready_rewrite_runs_applies_body_override_without_push(tmp_path:
     ledger = json.loads((state_root / "ledger.json").read_text(encoding="utf-8"))
     assert ledger["rewrite_released_runs"][0]["run_id"] == "rewrite-approved"
     assert ledger["rewrite_released_runs"][0]["article_ids"] == ["LEGACY-001"]
-    assert ledger["rewrite_released_runs"][0]["translation_seed_status"] == "seeded"
-    assert ledger["rewrite_released_runs"][0]["translation_run_ids"] == [
-        "LEGACY-001-en",
-        "LEGACY-001-ja",
-        "LEGACY-001-ko",
-    ]
-    assert seeded == [("rewrite-approved", "LEGACY-001", "i18n-rewrite")]
-    assert result["seeded_translation_runs"] == [
-        "LEGACY-001-en",
-        "LEGACY-001-ja",
-        "LEGACY-001-ko",
-    ]
+    if independent:
+        assert ledger["rewrite_released_runs"][0]["translation_seed_status"] == "not_required"
+        assert ledger["rewrite_released_runs"][0]["translation_seed_policy"] == "independent_locales"
+        assert ledger["rewrite_released_runs"][0]["translation_run_ids"] == []
+        assert seeded == [] and result["seeded_translation_runs"] == []
+    else:
+        assert ledger["rewrite_released_runs"][0]["translation_seed_status"] == "seeded"
+        assert ledger["rewrite_released_runs"][0]["translation_run_ids"] == [
+            "LEGACY-001-en",
+            "LEGACY-001-ja",
+            "LEGACY-001-ko",
+        ]
+        assert seeded == [("rewrite-approved", "LEGACY-001", "i18n-rewrite")]
+        assert result["seeded_translation_runs"] == [
+            "LEGACY-001-en",
+            "LEGACY-001-ja",
+            "LEGACY-001-ko",
+        ]
     assert any(
         "LEGACY-001=rewrite_existing_body" in command
         for command in prerender_commands

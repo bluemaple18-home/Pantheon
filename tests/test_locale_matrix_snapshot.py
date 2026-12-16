@@ -247,6 +247,7 @@ def test_pinned_prepare_second_row_matches_full_backlog_target(snapshot_repo: tu
     assert single["articles"][0]["target"]["serial"] == "astrology-0002"
     assert single["articles"][0]["target"]["published"] == "2026-12-13"
     expected = pipeline._matrix_targets(root, pipeline.load_pinned_locale_matrix_rows(root, source), inventory_snapshot=[], as_of_date=date(2026, 12, 13))
+    expected["TOPIC-SECOND"].update(slug="topic-second", urlSlug="topic-second")
     assert single["articles"][0]["target"] == expected["TOPIC-SECOND"]
 
 

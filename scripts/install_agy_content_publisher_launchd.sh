@@ -50,6 +50,18 @@ if [[ -z "${PYTHON_REALPATH}" || ! -f "${PYTHON_REALPATH}" || ! -x "${PYTHON_REA
   exit 1
 fi
 PYTHON_BIN="${PYTHON_REALPATH}"
+LOCALE_POLICY_ENABLED=0
+if [[ -f "${REPO_ROOT}/config/agy_content_locale_policy.json" ]]; then
+  LOCALE_POLICY_ENABLED="$(cd "${REPO_ROOT}" && "${PYTHON_BIN}" -B -c 'from pathlib import Path; import sys; from scripts.agy_content_publisher import resolve_locale_policy; print(int(resolve_locale_policy(Path(sys.argv[1])) is not None))' "${REPO_ROOT}")"
+  case "${LOCALE_POLICY_ENABLED}" in 0|1) ;; *) echo "locale policy validation failed" >&2; exit 1 ;; esac
+fi
+if [[ "${LOCALE_POLICY_ENABLED}" == "1" ]]; then
+  if [[ -n "${EXACT_RUN_ID}" ]]; then
+    echo "independent locale scheduler 不可混用 exact installer；請沿原 exact CLI。" >&2
+    exit 1
+  fi
+  MAX_RUNS=1
+fi
 if ! [[ "${MAX_RUNS}" =~ ^[1-9][0-9]*$ ]]; then
   echo "PANTHEON_PUBLISH_MAX_RUNS 必須是正整數" >&2
   exit 1
@@ -275,6 +287,9 @@ run_preflight() {
   )
 }
 
+if [[ "${LOCALE_POLICY_ENABLED}" == "1" ]]; then
+  /usr/libexec/PlistBuddy -c "Add :ProgramArguments: string --continuous-tick" "${TEMP_PLIST}"
+fi
 if [[ "${ACTION}" == "--preflight" ]]; then
   run_preflight
   exit 0
