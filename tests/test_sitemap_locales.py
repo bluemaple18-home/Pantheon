@@ -48,10 +48,32 @@ def test_partition_preserves_source_and_extensions(tmp_path):
 def test_regeneration_and_empty_locale(tmp_path):
     write_source(tmp_path, ["/articles"])
     split_sitemap(tmp_path)
-    assert locations(tmp_path / "sitemap-en.xml") == []
-    write_source(tmp_path, ["/articles", "/en/new"])
+    assert not (tmp_path / "sitemap-en.xml").exists()
+    write_source(tmp_path, ["/articles", "/en", "/ja", "/ko", "/enough", "/xx/test"])
     split_sitemap(tmp_path)
-    assert locations(tmp_path / "sitemap-en.xml") == [SITE_ORIGIN + "/en/new"]
+    for locale in ("en", "ja", "ko"):
+        assert locations(tmp_path / f"sitemap-{locale}.xml") == [f"{SITE_ORIGIN}/{locale}"]
+    assert locations(tmp_path / "sitemap-zh-Hant.xml") == [
+        SITE_ORIGIN + "/articles", SITE_ORIGIN + "/enough", SITE_ORIGIN + "/xx/test"]
+    write_source(tmp_path, ["/articles", "/ja/new"])
+    split_sitemap(tmp_path)
+    assert not (tmp_path / "sitemap-en.xml").exists()
+    assert not (tmp_path / "sitemap-ko.xml").exists()
+    index = ET.parse(tmp_path / "sitemap-index.xml")
+    urls = [n.text for n in index.findall("s:sitemap/s:loc", NS)]
+    assert urls == [f"{SITE_ORIGIN}/sitemap-{locale}.xml" for locale in ("zh-Hant", "ja")]
+    for url in urls:
+        assert locations(tmp_path / url.rsplit("/", 1)[1])
+
+
+def test_empty_source_preserves_existing_outputs(tmp_path):
+    write_source(tmp_path, ["/articles", "/en/a"])
+    split_sitemap(tmp_path)
+    write_source(tmp_path, [])
+    before = {p.name: p.read_bytes() for p in tmp_path.iterdir()}
+    with pytest.raises(ValueError, match="總表不得為空"):
+        split_sitemap(tmp_path)
+    assert {p.name: p.read_bytes() for p in tmp_path.iterdir()} == before
 
 
 def test_reject_duplicate_and_foreign_urls(tmp_path):

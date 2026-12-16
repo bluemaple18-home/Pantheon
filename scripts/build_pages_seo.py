@@ -43,17 +43,37 @@ def split_sitemap(web: Path) -> None:
             raise ValueError(f"無效或重複的正式網址：{loc}")
         seen.add(loc)
         locale = next((lang for lang in LOCALES[1:]
-                       if parts.path.startswith(f"/{lang}/")), "zh-Hant")
+                       if parts.path == f"/{lang}" or parts.path.startswith(f"/{lang}/")), "zh-Hant")
         groups[locale].append(deepcopy(entry))
+    if not seen:
+        raise ValueError("總表不得為空")
+    active = [locale for locale in LOCALES if len(groups[locale])]
     index = ET.Element(tag("sitemapindex"))
-    for locale in LOCALES:
+    for locale in active:
         item = ET.SubElement(index, tag("sitemap"))
         ET.SubElement(item, tag("loc")).text = f"{SITE_ORIGIN}/sitemap-{locale}.xml"
-    for locale, group in groups.items():
-        ET.ElementTree(group).write(web / f"sitemap-{locale}.xml",
-                                    encoding="utf-8", xml_declaration=True)
-    ET.ElementTree(index).write(web / "sitemap-index.xml",
-                                encoding="utf-8", xml_declaration=True)
+
+    # 僅清除舊索引列出的本功能子表，避免刪除其他檔案。
+    index_path = web / "sitemap-index.xml"
+    stale = []
+    if index_path.exists():
+        previous = ET.parse(index_path).getroot()
+        if previous.tag != tag("sitemapindex"):
+            raise ValueError("既有索引格式錯誤")
+        previous_locations = {node.text for node in previous.findall(f"{tag('sitemap')}/{tag('loc')}")}
+        for locale in LOCALES:
+            path = web / f"sitemap-{locale}.xml"
+            if (locale not in active and path.exists()
+                    and f"{SITE_ORIGIN}/{path.name}" in previous_locations):
+                if ET.parse(path).getroot().tag != tag("urlset"):
+                    raise ValueError(f"既有子表格式錯誤：{path.name}")
+                stale.append(path)
+    for locale in active:
+        ET.ElementTree(groups[locale]).write(web / f"sitemap-{locale}.xml",
+                                             encoding="utf-8", xml_declaration=True)
+    ET.ElementTree(index).write(index_path, encoding="utf-8", xml_declaration=True)
+    for path in stale:
+        path.unlink()
 
 
 def build(output: Path) -> None:
