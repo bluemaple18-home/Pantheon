@@ -505,14 +505,16 @@ def closed_history_plan(request, old, receipt=None):
         return None
     current = _json(path)
     incident = current.get('recovery_incident')
-    if not isinstance(incident, dict) or incident.get('incident_id') != c.runtime_manifest.ATTENDED_CAPACITY_INCIDENT:
-        # 非D648保留原檔，由原Guard canonical reader判讀open／invalid，不走專用retire。
+    supported = {c.runtime_manifest.ATTENDED_CAPACITY_INCIDENT,
+                 c.runtime_manifest.RESTART_RESERVE_CAPACITY_INCIDENT}
+    if not isinstance(incident, dict) or incident.get('incident_id') not in supported:
+        # 僅承接原 reader 已能核實的兩筆結案；其他事故仍保留原檔。
         return None
     cap = c._pg_capacity_stop()
     a = c._pg_activation()
     require(current.get('status') == 'PASS' and isinstance(incident, dict)
             and incident.get('status') == 'RECOVERED'
-            and incident.get('incident_id') == c.runtime_manifest.ATTENDED_CAPACITY_INCIDENT
+            and incident.get('incident_id') in supported
             and current.get('reasons') == [] and current.get('telemetry_gaps') == [],
             'closed history requires complete healthy recovered incident')
     observed = cap.inspect(old, allow_closed=True)
