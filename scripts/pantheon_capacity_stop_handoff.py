@@ -902,10 +902,49 @@ def verify_old(request, manifest, commands):
             require(activation.load_action_receipt(promotion._pg_receipt_path(request))["events"][-1]["outcome"]
                     == "READBACK", "d648 當代見證讀回終態不符")
         return boot
+    case = _policy(incident["incident_id"])
+    if case.completed_rollback and str(request.old_manifest_path) != incident["manifest_file"]["path"]:
+        # 原交易已安裝現役世代時，原事故留作歷史；目前 owner 沿既有 manifest／native 契約核對。
+        from scripts import pantheon_content_runtime_promotion as promotion
+        from scripts import agy_content_publisher as publisher
+        query = (promotion._PublisherGuardCommands(request)
+                 if isinstance(commands, promotion._PublisherGuardCommands) and commands.runner is None else commands)
+        _manifest_roots(manifest, incident)
+        installed = runtime.load_manifest(request.old_manifest_path, manifest["manifest_digest"])
+        require(installed == manifest, "現役 manifest 與原生驗證不符")
+        paths = [request.launch_agents_dir / f"{label}.plist" for label in runtime.SERVICE_LABELS]
+        runtime.aggregate_plist_preflight(manifest, paths, expected_activation_mode="normal")
+        require(all(plistlib.loads(path.read_bytes())["ProgramArguments"][9] == str(request.old_manifest_path)
+                    for path in paths), "現役 manifest 不是已安裝 owner")
+        actor = Path(manifest["actor_root"])
+        remote = promotion._pg_q_remote(request, query)
+        promotion._pg_git(query, request.source_repo, "merge-base", "--is-ancestor", manifest["actor_head"], remote)
+        # 沿既有 Publisher runtime path set 接受只改內容／SEO等相容後代，不冒造 origin/main。
+        promotion._pg_git(query, request.source_repo, "diff", "--quiet", manifest["actor_head"], remote,
+                          "--", *publisher.TRANSACTION_RUNTIME_PATHS)
+        require(promotion._pg_git(query, actor, "rev-parse", "HEAD") == manifest["actor_head"]
+                and promotion._pg_git(query, actor, "remote", "get-url", "origin") == request.expected_remote
+                and not promotion._pg_git(query, actor, "status", "--porcelain", "--untracked-files=all")
+                and guard._file_sha256(actor / "scripts/pantheon_content_capacity_guard.py") == GUARD_CODE,
+                "現役 actor／遠端／Guard 來源未閉合")
+        publisher.validate_runtime_checkout(actor, lambda repo, args, _input=None: promotion._pg_git(query, repo, *args))
+        _boot(query, expected=case.boot_epoch)
+        services = _services(request, query, terminal_old=True)
+        require(all(not row["pids"] for row in services.values()), "現役 owner 仍有工作")
+        with tempfile.TemporaryDirectory(prefix="capacity-current-owner-", dir=request.transaction_root) as folder:
+            scratch = Path(folder)
+            previous = {**manifest, "actor_root": incident["owned_roots"]["actor_root"]}
+            for name, owner in (("original", previous), ("current", manifest)):
+                part = scratch / name
+                part.mkdir(mode=0o700)
+                _processes(owner, part, query)
+        require(_services(request, query, terminal_old=True) == services
+                and _read_state(Path(manifest["queue_root"]))[3] == incident,
+                "現役 owner 或原事故在觀測期間漂移")
+        return None
     require(str(request.old_manifest_path) == incident["manifest_file"]["path"]
             and all(guard._same_file_identity(row) for row in incident["plists"].values()),
             "原七服務封存身分已改變")
-    case = _policy(incident["incident_id"])
     guard_plist = request.launch_agents_dir / f"{GUARD}.plist"
     expected_guard = ("8f1cf3e1bc9a3cd41be74dd2e692102287e9826c1634ba5984b29acbbd7b2469"
                       if case.completed_rollback else OLD_GUARD_PLIST)
@@ -1163,6 +1202,11 @@ def finalize(request, receipt, manifest, commands):
         if case.completed_rollback:
             record_restart_sample(request, receipt, manifest, "finalize")
             restart_measurement = _restart_measurement(receipt, manifest)
+            # 容量盤點期間 EX 已排除真工作；在程序證明前重驗原 bootstrap cohort。
+            first = _services(request, commands)
+            _require_bootstrapped(receipt, first)
+            if any(service["pids"] for service in first.values()):
+                return False
         require(sample["capacity_available"] and sample["rss_available"] and sample["swap_available"]
                 and sample["bytes"] <= guard.MAX_BYTES and sample["file_count"] <= guard.MAX_FILE_COUNT
                 and sample["admission_available_bytes"] - guard.RECOVERY_PROJECTED_RESTART_BYTES >= snapshot["stop_floor_bytes"],

@@ -4437,7 +4437,12 @@ def _pg_capacity_stop_finalize(request, receipt, commands):
                     and all(type(count) is int and count >= 0 for count in runs_before.values()),
                     "capacity stop run baseline UNKNOWN")
         event = _pg_event(request, receipt, action, runs_before=runs_before)
-        closed = _pg_capacity_stop().finalize(request, receipt, manifest, commands)
+        # 本案盤點只讀 OS／Git；沿原 plan 的 native query mode，避免逐查詢重寫大型診斷收據。
+        query = (_PublisherGuardCommands(request)
+                 if plan.get("guard_stop_authority", {}).get("incident_id")
+                 == runtime_manifest.RESTART_RESERVE_CAPACITY_INCIDENT
+                 and isinstance(commands, _PublisherGuardCommands) and commands.runner is None else commands)
+        closed = _pg_capacity_stop().finalize(request, receipt, manifest, query)
         _pg_require(type(closed) is bool and (closed or not stop["closed"]),
                     "capacity stop finalizer outcome UNKNOWN")
         if closed:

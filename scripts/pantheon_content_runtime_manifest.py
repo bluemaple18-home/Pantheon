@@ -1878,6 +1878,11 @@ def main() -> int:
                         args.barrier
                     )
                     return activation_only_result(manifest)
+                # ACK／barrier 不代表 Guard 已解除；原准入若仍拒絕就讓本次 wrapper 排空。
+                try:
+                    _assert_capacity_stop_not_pending()
+                except RuntimeWorkBusy:
+                    return 75
                 while True:
                     try:
                         capacity_guard_ready = False
