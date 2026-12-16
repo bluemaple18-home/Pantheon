@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1831] - 2026-12-16
+
+- Release tag：`v0.3.1831`
+- 公開文章總數：1355
+- 發布範圍：Writer沿原API已允許的`gemini-3.5-flash`選項，Reviewer維持`gemini-3.1-flash-lite`；原繁中題庫補一題未屬舊文或campaign ready／held的團體決策情境。原產品程式、配額、排程及全部舊文章不變。
+- 驗證：兩模型沿原provider准入各一次合成JSON探測通過；原新題解析、1355篇metadata、ready／held與registry排除及target生成通過。既有程式驗證及雙審有效件沿用；本次設定與資料差異另收同版審查。正式產物、受控切換與四語公開正文結果依原收據判定。
+- 證據：`.work/guard-busy-retry-20261215/formal-release-20261216/single-publication-1830/approved-flash-single-capability.json`、`original-reviewer-single-capability.json`、`zh-backlog-one-topic-preparation.json`及本輪原控制器／雙審回件。候選準備不代表新文已公開。
+
 ## [0.3.1830] - 2026-12-16
 
 - Release tag：`v0.3.1830`
