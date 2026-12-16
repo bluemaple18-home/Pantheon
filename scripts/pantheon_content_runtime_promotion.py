@@ -3645,8 +3645,12 @@ def plan_publisher_guard(request: PublisherGuardRequest, *, runner=None) -> dict
             _pg_require(not set(plan["previous_disabled"]) & set(labels if current_full else PUBGUARD_LABELS),
                         "current pair must remain enabled")
         if current_full:
-            _pg_require(all(item["previous"] == item["target"] for item in plan["startup_semantics"].values()),
-                        "current full startup semantics changed")
+            # 只准Publisher從既有兩篇偏好退回單篇；排程與其他服務仍須完全一致。
+            _pg_require(all(item["previous"] == item["target"] or (
+                label == PUBGUARD_LABELS[0] and item["target"]["prefer_new_batch_size"] is None
+                and item["previous"] == {**item["target"], "prefer_new_batch_size": "2"})
+                for label, item in plan["startup_semantics"].items()),
+                "current full startup semantics changed")
             target = _pg_load_manifest(request.new_manifest_path, commands)
             for label in labels:
                 if label in PUBGUARD_LABELS:

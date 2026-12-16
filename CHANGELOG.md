@@ -6,8 +6,8 @@
 
 - Release tag：`v0.3.1830`
 - 公開文章總數：1355
-- 發布範圍：正式Publisher移除舊兩篇批次偏好，四語沿已驗既有單篇發布；程式與題庫不變，舊文不重寫。
-- 驗證：沿用1829程式同版雙審及受影響驗證；新產物以原normal Publisher／七plist契約核對。原Guard已PASS／RECOVERED，原失敗量測與attempt1/1保留；正常換版沿原closed-history封存權威，正式四語公開結果另依本輪收據。
+- 發布範圍：正式Publisher移除舊兩篇批次偏好，四語沿已驗既有單篇發布；原控制器僅允許Publisher偏好由2單向回到未指定，其餘啟動語意不變。發文程式與題庫不變，舊文不重寫。
+- 驗證：未變發文程式／題庫有效件沿用；原full→full單向偏好過渡反例及受影響接點共8項通過，含原plan／prepare／apply／recover；新產物以原normal Publisher／七plist契約核對。原Guard已PASS／RECOVERED，原失敗量測與attempt1/1保留；正常換版沿原closed-history封存權威，正式四語公開結果另依本輪收據。
 - 證據：`.work/guard-busy-retry-20261215/formal-release-20261216/single-publication-1830`、`finalizer-mainline-acceptance.json` 及原控制器收據。
 
 ## [0.3.1829] - 2026-12-16
