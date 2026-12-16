@@ -3602,6 +3602,47 @@ def quiesce_publisher_guard(request: PublisherGuardQuiesceRequest, *, runner=Non
             raise PromotionError(str(error)) from error
 
 
+def _pg_rebound_producer_environment(current, target, previous, following):
+    """只投影各自版本已驗明的 API 模型固定欄位，其餘環境維持全等。"""
+    environment = {key: value.replace(current["actor_root"], target["actor_root"])
+                   for key, value in previous.items() if not key.startswith("PANTHEON_RUNTIME_")}
+    keys = ("AGY_GEMINI_MODEL_ROUTE_CONFIG", "AGY_GEMINI_MODEL_ROUTE_CONFIG_DIGEST")
+    if all(environment.get(key) == following.get(key) for key in keys):
+        return environment
+    from scripts.agy_seo_copy_pipeline import load_model_route_config, validate_gemini_api_model_capabilities
+
+    configs = []
+    for runtime, values in ((current, previous), (target, following)):
+        route_path = Path(str(values.get(keys[0]) or ""))
+        digest = str(values.get(keys[1]) or "")
+        _pg_require(route_path.is_absolute() and not route_path.is_symlink()
+                    and route_path.name == f"model-route-config-{digest}.json",
+                    "producer model route identity is incomplete")
+        try:
+            source = load_model_route_config(Path(runtime["actor_root"]) / "config/agy_gemini_model_routes.v1.json")
+            pinned = load_model_route_config(route_path)
+            validate_gemini_api_model_capabilities(source)
+        except ValueError as error:
+            raise PromotionError("producer model route config is unavailable") from error
+        _pg_require(route_path == pinned.path and source.digest == pinned.digest == digest,
+                    "producer model route identity mismatch")
+        for role, key in (("writer", "AGY_WRITER_MODEL"), ("reviewer", "AGY_REVIEWER_MODEL")):
+            _pg_require(key not in values or values[key] == source.routes[role][0],
+                        "producer model override differs from fixed route")
+        configs.append(source)
+    before, after = configs
+    _pg_require(before.routes == after.routes or (
+        before.routes["writer"] == ("gemini-3.5-flash-lite",)
+        and after.routes["writer"] == ("gemini-3.5-flash",)
+        and before.routes["reviewer"] == after.routes["reviewer"]),
+        "producer model route transition is unsupported")
+    for key in keys:
+        environment[key] = following[key]
+    if "AGY_WRITER_MODEL" in previous and "AGY_WRITER_MODEL" in following:
+        environment["AGY_WRITER_MODEL"] = following["AGY_WRITER_MODEL"]
+    return environment
+
+
 def plan_publisher_guard(request: PublisherGuardRequest, *, runner=None) -> dict[str, Any]:
     """預設唯讀；封印實際入口、controller 與全部 staged authority。"""
     commands = _PublisherGuardCommands(request, runner=runner)
@@ -3659,9 +3700,8 @@ def plan_publisher_guard(request: PublisherGuardRequest, *, runner=None) -> dict
                 target_payload = plistlib.loads(Path(plan["staged_plists"][label]["path"]).read_bytes())
                 rebound = [value.replace(current["actor_root"], target["actor_root"])
                            for value in previous_payload["ProgramArguments"][17:]]
-                environment = {key: value.replace(current["actor_root"], target["actor_root"])
-                               for key, value in previous_payload["EnvironmentVariables"].items()
-                               if not key.startswith("PANTHEON_RUNTIME_")}
+                environment = _pg_rebound_producer_environment(
+                    current, target, previous_payload["EnvironmentVariables"], target_payload["EnvironmentVariables"])
                 target_child = target_payload["ProgramArguments"][17:]
                 same_arguments = rebound == target_child
                 if label == "com.pantheon.agy-gemini-coordinator":
