@@ -18,6 +18,11 @@ def source(tmp_path, monkeypatch):
     (repo / "app/web").mkdir(parents=True)
     (repo / "main.py").write_text("old\n")
     (repo / "app/web/index.html").write_text("before\n")
+    # 最小已追蹤總表供模擬產生器保留，符合拆表所需的交付契約。
+    (repo / "app/web/sitemap.xml").write_text(
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+        '<url><loc>https://www.mysticpantheon.com/articles</loc></url></urlset>'
+    )
     (repo / "scripts/prerender_article_shells.py").write_text(
         "from pathlib import Path\n"
         "Path('app/web/index.html').write_text(Path('main.py').read_text())\n"

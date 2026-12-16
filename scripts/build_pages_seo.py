@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import argparse
+from copy import deepcopy
+from urllib.parse import urlsplit
+import xml.etree.ElementTree as ET
 from pathlib import Path
 import shutil
 import subprocess
@@ -11,6 +14,46 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+SITEMAP_NS = "http://www.sitemaps.org/schemas/sitemap/0.9"
+SITE_ORIGIN = "https://www.mysticpantheon.com"
+LOCALES = ("zh-Hant", "en", "ja", "ko")
+
+
+def split_sitemap(web: Path) -> None:
+    """依正式網址拆分總表，保留每筆 URL 的完整子節點。"""
+    tag = lambda name: f"{{{SITEMAP_NS}}}{name}"
+    root = ET.parse(web / "sitemap.xml").getroot()
+    if root.tag != tag("urlset"):
+        raise ValueError("總表根節點必須為 urlset")
+    groups = {locale: ET.Element(tag("urlset")) for locale in LOCALES}
+    seen = set()
+    for entry in root:
+        if entry.tag != tag("url"):
+            raise ValueError("總表包含非 URL 節點")
+        locations = entry.findall(tag("loc"))
+        if len(locations) != 1 or not locations[0].text:
+            raise ValueError("URL 必須有唯一 loc")
+        loc = locations[0].text
+        parts = urlsplit(loc)
+        if (loc != loc.strip() or parts.scheme != "https"
+                or parts.netloc != "www.mysticpantheon.com"
+                or parts.fragment or loc in seen):
+            raise ValueError(f"無效或重複的正式網址：{loc}")
+        seen.add(loc)
+        locale = next((lang for lang in LOCALES[1:]
+                       if parts.path.startswith(f"/{lang}/")), "zh-Hant")
+        groups[locale].append(deepcopy(entry))
+    index = ET.Element(tag("sitemapindex"))
+    for locale in LOCALES:
+        item = ET.SubElement(index, tag("sitemap"))
+        ET.SubElement(item, tag("loc")).text = f"{SITE_ORIGIN}/sitemap-{locale}.xml"
+    for locale, group in groups.items():
+        ET.ElementTree(group).write(web / f"sitemap-{locale}.xml",
+                                    encoding="utf-8", xml_declaration=True)
+    ET.ElementTree(index).write(web / "sitemap-index.xml",
+                                encoding="utf-8", xml_declaration=True)
 
 
 def build(output: Path) -> None:
@@ -35,6 +78,7 @@ def build(output: Path) -> None:
         subprocess.run(["git", "apply", str(patch)], cwd=stage, check=True)
         subprocess.run([sys.executable, "-B", "scripts/prerender_article_shells.py"],
                        cwd=stage, check=True)
+        split_sitemap(stage / "app/web")
         output.parent.mkdir(parents=True, exist_ok=True)
         # 同一建置的唯一輸出在完整複製後才交付；單一 writer 不覆蓋既存目錄。
         with tempfile.TemporaryDirectory(prefix=f".{output.name}-", dir=output.parent) as delivery:
