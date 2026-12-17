@@ -1,6 +1,6 @@
 {
   "schemaVersion": "content-matrix-v2.0",
-  "total": 214,
+  "total": 216,
   "rows": [
     {
       "category": "astrology",
@@ -3761,6 +3761,34 @@
       "legacyArticleIds": [
         "V2-ZODIAC-PAIR-PISCES-PISCES-LONG-TERM"
       ]
+    },
+    {
+      "category": "astrology",
+      "entity": "かに座",
+      "entityType": "zodiac_sign",
+      "family": "zodiac",
+      "id": "ZODIAC-CANCER-MEETING-HANDOVER",
+      "intent": "かに座という占星術の文化的な象徴を手がかりに、会議の決定事項、未確認の点、次の担当への引き継ぎを振り返る。具体例と反例を扱い、星座から能力や仕事の成果を診断・予測しない。",
+      "primaryKeyword": "かに座の会議引き継ぎ",
+      "priority": "V2-SINGLE",
+      "product": "astro",
+      "scenario": "work",
+      "section": "astro",
+      "title": "かに座の会議引き継ぎ：要点と次の担当を伝えるには"
+    },
+    {
+      "category": "astrology",
+      "entity": "しし座",
+      "entityType": "zodiac_sign",
+      "family": "zodiac",
+      "id": "ZODIAC-LEO-SCHEDULE-CHANGE",
+      "intent": "しし座という占星術の文化的な象徴を手がかりに、予定が変わった際の新しい時間、役割、未確認の条件を整理する。具体的な会話と反例を通じた振り返りであり、性格の診断や結果の保証には使わない。",
+      "primaryKeyword": "しし座の予定変更",
+      "priority": "V2-SINGLE",
+      "product": "astro",
+      "scenario": "work",
+      "section": "astro",
+      "title": "しし座の予定変更：役割と締め切りを確認するヒント"
     }
   ]
 }

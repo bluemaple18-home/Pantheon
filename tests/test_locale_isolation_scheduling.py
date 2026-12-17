@@ -73,3 +73,79 @@ def test_completed_first_locale_yields_next_seed_even_with_cycle_limit_one(snaps
     assert second['created']==1
     new=json.loads(coordinator._state_path(second['created_run_ids'][0],queue).read_text())
     assert new['create_input']['source']['locale']=='ja'
+
+
+@pytest.mark.parametrize("locale,request_exists", [("en", False), ("ko", True)])
+def test_quota_race_keeps_original_run_for_next_cycle(snapshot_repo, tmp_path, monkeypatch, locale, request_exists):
+    """外層准入後的暫時阻擋，下一正常週期接回同一原請求。"""
+    from scripts import agy_gemini_outbox as outbox
+    from test_locale_formal_policy import _policy
+
+    root, _ = snapshot_repo
+    queue, state = tmp_path / "queue", tmp_path / "state"
+    items = [dict(id=f"LEGACY-{i}", slug=f"legacy-{i:04d}", path=f"/articles/tarot/legacy-{i:04d}",
+                  primaryKeyword=f"legacy fixture {i}", title=f"legacy fixture {i}")
+             for i in range(publisher.LEGACY_ARTICLE_COUNT_CUTOFF)]
+    (root / "app/web/static/article-registry.js").write_text(
+        "const rows=" + json.dumps(items) + "; export const listArticleRecords=()=>rows; export const getArticlePath=r=>r.path;")
+    monkeypatch.setattr(pipeline, "CREATE_INPUT_REPO_ROOT", root)
+    _policy(root, monkeypatch, 60, LOCALES, state)
+    sha = _commit(root, "private cycle quota fixture; no provider")
+    original = _register(root, sha, tmp_path, queue, state, locale)
+    lane = queue / "lanes/new"
+    if request_exists:
+        assert coordinator._advance(queue, original, outbox.run_pipeline_tick, job_queue_root=lane) == "pending"
+    before = json.loads(coordinator._state_path(original["run_id"], queue).read_text())
+    brief = Path(before["run_dir"]) / "brief.json"
+    brief_bytes = brief.read_bytes()
+    attempts = Path(before["run_dir"]) / "attempts"
+    attempt_before = {f.relative_to(attempts).as_posix(): f.read_bytes() for f in attempts.rglob("*.json")}
+    original_dispatch = publisher.assert_locale_dispatch
+    calls = 0
+
+    def dispatch_with_one_race(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise publisher.LocaleQuotaFull("publisher busy; retain queued work")
+        return original_dispatch(*args, **kwargs)
+
+    monkeypatch.setattr(publisher, "assert_locale_dispatch", dispatch_with_one_race)
+    options = dict(repo_root=root, publisher_state_root=state, new_matrix_run_root=tmp_path / "runs",
+                   new_matrix_max_new_runs_per_cycle=0, tick=outbox.run_pipeline_tick,
+                   process=lambda *args, **kwargs: {"status": "idle"})
+    first = coordinator.cycle_once(queue, **options)
+    after_wait = json.loads(coordinator._state_path(original["run_id"], queue).read_text())
+    assert first["failed"] == 0
+    assert after_wait["status"] == "active"
+    assert after_wait.get("last_job_id") == before.get("last_job_id")
+    assert {f.relative_to(attempts).as_posix(): f.read_bytes() for f in attempts.rglob("*.json")} == attempt_before
+    second = coordinator.cycle_once(queue, **options)
+    assert second["failed"] == 0
+    resumed = json.loads(coordinator._state_path(original["run_id"], queue).read_text())
+    assert resumed["status"] == "active"
+    if request_exists:
+        assert resumed["last_job_id"] == before["last_job_id"]
+    else:
+        assert before.get("last_job_id") is None and resumed["last_job_id"]
+    requests = list((lane / "outbox").glob("*.json"))
+    assert len(requests) == 1 and requests[0].stem == resumed["last_job_id"]
+    assert brief.read_bytes() == brief_bytes
+    coordinator.cycle_once(queue, **options)
+    assert list((lane / "outbox").glob("*.json")) == requests
+
+
+def test_unknown_authority_stays_failed_after_advance(snapshot_repo, tmp_path, monkeypatch):
+    """未知原件不是暫時配額等待，不得由新分支復活。"""
+    root, sha = snapshot_repo
+    queue, state = tmp_path / "queue", tmp_path / "state"
+    monkeypatch.setattr(pipeline, "CREATE_INPUT_REPO_ROOT", root)
+    original = _register(root, sha, tmp_path, queue, state, "en")
+
+    def unknown_owner(*args):
+        raise publisher.PublishBlocked("unknown native owner")
+
+    assert coordinator._advance(queue, original, unknown_owner) == "failed"
+    saved = json.loads(coordinator._state_path(original["run_id"], queue).read_text())
+    assert saved["status"] == "failed" and saved["error_type"] == "PublishBlocked"
+    assert not coordinator._active_states(queue)

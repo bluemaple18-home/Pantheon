@@ -20,6 +20,7 @@ from tests.test_publisher_reconciliation import release,reconcile,restore_contro
 @pytest.fixture
 def queued_pair(native_vertical_repo,tmp_path,monkeypatch):
     root=native_vertical_repo;queue,state=tmp_path/'queue',tmp_path/'state'
+    monkeypatch.setenv('PANTHEON_RUNTIME_PUBLISHER_STATE_ROOT',str(state))
     _approve_locale_fixture(root,'ja');sha=_advance_fixture_main(root)
     monkeypatch.setattr(pipeline,'CREATE_INPUT_REPO_ROOT',root)
     runs={}

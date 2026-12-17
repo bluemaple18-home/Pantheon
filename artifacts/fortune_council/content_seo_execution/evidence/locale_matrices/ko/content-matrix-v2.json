@@ -1,6 +1,6 @@
 {
   "schemaVersion": "content-matrix-v2.0",
-  "total": 317,
+  "total": 319,
   "rows": [
     {
       "category": "astrology",
@@ -5582,6 +5582,34 @@
       "legacyArticleIds": [
         "V2-ZODIAC-PAIR-PISCES-PISCES-LONG-TERM"
       ]
+    },
+    {
+      "category": "astrology",
+      "entity": "처녀자리",
+      "entityType": "zodiac_sign",
+      "family": "zodiac",
+      "id": "ZODIAC-VIRGO-MEETING-HANDOVER",
+      "intent": "처녀자리라는 점성술의 문화적 상징을 계기로 회의의 결정 사항, 미확인 질문, 다음 담당자에게 전달할 내용을 돌아보는 주제다. 구체적 사례와 반례를 함께 살피며 별자리로 능력을 진단하거나 업무 결과를 예측하지 않는다.",
+      "primaryKeyword": "처녀자리 회의 인수인계",
+      "priority": "V2-SINGLE",
+      "product": "astro",
+      "scenario": "work",
+      "section": "astro",
+      "title": "처녀자리 회의 인수인계: 결정 사항과 다음 담당 확인하기"
+    },
+    {
+      "category": "astrology",
+      "entity": "천칭자리",
+      "entityType": "zodiac_sign",
+      "family": "zodiac",
+      "id": "ZODIAC-LIBRA-SCHEDULE-CHANGE",
+      "intent": "천칭자리라는 점성술의 문화적 상징을 계기로 일정 변경 때 새 시간과 역할, 아직 확인하지 못한 조건을 정리하는 주제다. 실제 대화와 반례를 돌아보며 성격을 진단하거나 결과를 보장하는 근거로 쓰지 않는다.",
+      "primaryKeyword": "천칭자리 일정 변경",
+      "priority": "V2-SINGLE",
+      "product": "astro",
+      "scenario": "work",
+      "section": "astro",
+      "title": "천칭자리 일정 변경: 새 시간과 역할을 확인하는 순서"
     }
   ]
 }
