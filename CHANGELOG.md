@@ -2,6 +2,16 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1834] - 2026-12-17
+
+- Release tag：`v0.3.1834`
+- 公開文章總數：1355
+- 發布範圍：沿1833的publisher_paused換版，四語各自選題／產稿／審稿；不恢復自動發布。
+- 修正：程序libproc回報ESRCH但kill0仍存在時，只進原有界重取樣；暫存birth不提升為可信lineage，孤兒、PID reuse、權限錯誤與逾時仍拒絕。已知PID漏於ps時，pending不得當成absence。
+- 接手：本次同事故人工恢復沿原writer／EX、canonical stop／resume與原Guard驗證；原失敗收據及attempts1/max1不變，新人工context不冒稱舊UNKNOWN已修復。
+- 驗證：原生短命程序RED→GREEN、新孤兒與持續未知反例、受影響程序邊界及一次性人工接手離線測試；既有158/134與配額24有效件沿用。
+- 證據：`.work/guard-busy-retry-20261215/formal-release-20261216/single-publication-1830/postboot-rebind-20261217/`；現場恢復、雙審及部署以本次原件判定，不以本紀錄代替。
+
 ## [0.3.1833] - 2026-12-17
 
 - Release tag：`v0.3.1833`
