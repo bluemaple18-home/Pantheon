@@ -3948,7 +3948,7 @@ function resolveArticleView(pathname, origin, defaults = {}, context = null) {
     const collection = buildLocaleCollection(route, locale, origin, defaults, context);
     return { content: { ...buildTopicContent(route, topic, origin, defaults),
       locale, htmlLang: localeConfig.htmlLang, inLanguage: localeConfig.inLanguage,
-      uiMessages, articlesHubPath: "/articles", languageLinks: collection.languageLinks,
+      uiMessages, sourcePath: collection.sourcePath, articlesHubPath: "/articles", languageLinks: collection.languageLinks,
     } };
   }
   const isLatestHub = !route.product && !route.slug && !route.intent;

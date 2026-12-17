@@ -184,6 +184,7 @@ console.log(JSON.stringify(['zh-Hant','en','ja','ko'].map(locale => build((local
     assert topics[0]['hubVisibleLinks']['type'] == 'topic'
     assert len(topics[0]['bodySections'][0]['links']) == 24
     for content in topics:
+        assert content['sourcePath'] == '/topics/astrology'
         assert {link['locale'] for link in content['languageLinks']} == set(LOCALES)
         for link in content['languageLinks']:
             prefix = '' if link['locale'] == 'zh-Hant' else '/' + link['locale']
