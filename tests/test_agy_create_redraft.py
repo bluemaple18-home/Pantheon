@@ -38,6 +38,8 @@ def case(tmp_path, monkeypatch):
     monkeypatch.setattr(coordinator, "run_pipeline_tick", forbidden)
     repo, queue, runs = (tmp_path / name for name in ("repo", "queue", "runs"))
     repo.mkdir()
+    # 舊文重做案例只使用自身微型 repo，不借用正式四語配額設定。
+    monkeypatch.setattr(pipeline, "CREATE_INPUT_REPO_ROOT", repo)
     write(repo / "package.json", {"type": "module"})
     static = repo / "app/web/static"
     write(static / "public.json", [])

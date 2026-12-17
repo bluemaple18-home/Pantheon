@@ -82,12 +82,27 @@ AGY_VENUS_BATCH_04_IDS = {
 AGY_MATRIX_IDS = AGY_V1_MATRIX_IDS | AGY_ASC_BATCH_02_IDS | AGY_ASC_VENUS_BATCH_03_IDS | AGY_VENUS_BATCH_04_IDS
 
 
+def _historical_rewrite_fixture(
+    repo_root: Path, tmp_path: Path, relative_dir: str, filenames: tuple[str, ...],
+) -> Path:
+    """從同版 Git 取回指定測試輸入，不依賴交易 checkout 的稀疏範圍。"""
+    destination = tmp_path / "historical-fixtures" / relative_dir
+    destination.mkdir(parents=True, exist_ok=True)
+    for filename in filenames:
+        payload = subprocess.run(
+            ["git", "show", f"HEAD:{relative_dir}/{filename}"],
+            cwd=repo_root, check=True, capture_output=True,
+        ).stdout
+        (destination / filename).write_bytes(payload)
+    return destination
+
+
 def test_model_route_config_is_versioned_ordered_and_canonical() -> None:
     route = pipeline.load_model_route_config(pipeline.MODEL_ROUTE_CONFIG_PATH)
 
     assert route.schema_version == 1
     assert route.routes == {
-        "writer": ("gemini-3.5-flash-lite",),
+        "writer": ("gemini-3.5-flash",),
         "reviewer": ("gemini-3.1-flash-lite",),
     }
     assert route.digest == pipeline.load_model_route_config(
@@ -98,7 +113,7 @@ def test_model_route_config_is_versioned_ordered_and_canonical() -> None:
     assert pipeline.validate_gemini_api_model_capabilities(route) == {
         "status": "PASS",
         "transport": "api",
-        "writer_model": "gemini-3.5-flash-lite",
+        "writer_model": "gemini-3.5-flash",
         "reviewer_model": "gemini-3.1-flash-lite",
     }
 
@@ -1162,7 +1177,7 @@ def test_environment_defaults_to_direct_api_with_flash_writer_and_lite_reviewer(
 
     client = GeminiClient.from_environment()
 
-    assert client.writer_model == "gemini-3.5-flash-lite"
+    assert client.writer_model == "gemini-3.5-flash"
     assert client.reviewer_model == "gemini-3.1-flash-lite"
     assert client.transport == client._http_transport
 
@@ -1210,7 +1225,7 @@ def test_antigravity_cli_transport_rejects_lite_routes_before_process(
     monkeypatch.setenv("AGY_GEMINI_CLI", "/opt/tools/agy-1.1.3")
     monkeypatch.setattr(pipeline.subprocess, "run", fail_run)
 
-    with pytest.raises(ValueError, match="Antigravity CLI transport does not expose writer route"):
+    with pytest.raises(ValueError, match="Antigravity CLI transport does not expose reviewer route"):
         GeminiClient.from_environment()
 
 
@@ -1266,7 +1281,7 @@ def test_antigravity_cli_capability_preflight_rejects_lite_inventory_as_unsuppor
             "",
         )
 
-    with pytest.raises(ValueError, match="CLI inventory does not expose writer route"):
+    with pytest.raises(ValueError, match="CLI inventory does not expose reviewer route"):
         pipeline.validate_antigravity_cli_capabilities(
             ["/opt/tools/agy-1.1.3"],
             runner=fake_run,
@@ -1423,7 +1438,7 @@ def test_content_cli_transport_is_independent_from_v4_broker_flag(monkeypatch: p
     monkeypatch.setenv("AGY_GEMINI_CLI", "/opt/tools/agy-1.1.3")
     monkeypatch.setattr(pipeline.subprocess, "run", fake_run)
 
-    with pytest.raises(ValueError, match="Antigravity CLI transport does not expose writer route"):
+    with pytest.raises(ValueError, match="Antigravity CLI transport does not expose reviewer route"):
         GeminiClient.from_environment()
 
     assert calls == []
@@ -6084,7 +6099,11 @@ def test_prepare_rewrite_batch_reads_exact_audit_order_and_current_bodies(tmp_pa
     source_commit = subprocess.run(
         ["git", "rev-parse", "HEAD"], cwd=repo_root, check=True, capture_output=True, text=True
     ).stdout.strip()
-    queue = repo_root / "artifacts/fortune_council/content_rewrite_execution/evidence/gemini_rewrite_audit_001/gemini_queue.md"
+    queue = (_historical_rewrite_fixture(
+        repo_root, tmp_path,
+        "artifacts/fortune_council/content_rewrite_execution/evidence/gemini_rewrite_audit_001",
+        ("gemini_queue.md",),
+    ) / "gemini_queue.md")
     expected_ids = [
         "MBTI-BASE-01",
         "THEME-LIFE-03",
@@ -6119,7 +6138,11 @@ def test_prepare_rewrite_batch_002_locks_audit_identity_order_and_variation_cont
     source_commit = subprocess.run(
         ["git", "rev-parse", "HEAD"], cwd=repo_root, check=True, capture_output=True, text=True
     ).stdout.strip()
-    queue = repo_root / "artifacts/fortune_council/content_rewrite_execution/evidence/gemini_rewrite_audit_001/gemini_queue.md"
+    queue = (_historical_rewrite_fixture(
+        repo_root, tmp_path,
+        "artifacts/fortune_council/content_rewrite_execution/evidence/gemini_rewrite_audit_001",
+        ("gemini_queue.md",),
+    ) / "gemini_queue.md")
 
     brief_path = prepare_rewrite_batch(repo_root, queue, 2, tmp_path, source_commit)
     brief = json.loads(brief_path.read_text(encoding="utf-8"))
@@ -6137,7 +6160,11 @@ def test_prepare_rewrite_batches_003_010_lock_card_order_and_unique_shapes(tmp_p
     source_commit = subprocess.run(
         ["git", "rev-parse", "HEAD"], cwd=repo_root, check=True, capture_output=True, text=True
     ).stdout.strip()
-    queue = repo_root / "artifacts/fortune_council/content_rewrite_execution/evidence/gemini_rewrite_audit_001/gemini_queue.md"
+    queue = (_historical_rewrite_fixture(
+        repo_root, tmp_path,
+        "artifacts/fortune_council/content_rewrite_execution/evidence/gemini_rewrite_audit_001",
+        ("gemini_queue.md",),
+    ) / "gemini_queue.md")
 
     prepare_rewrite_batch(repo_root, queue, batch_number, tmp_path, source_commit)
     brief = json.loads((tmp_path / "brief.json").read_text(encoding="utf-8"))
@@ -6160,7 +6187,11 @@ def test_rewrite_range_fails_closed_on_partial_batch(tmp_path: Path) -> None:
     with pytest.raises(RuntimeError, match="partial and cannot resume"):
         pipeline.run_rewrite_range(
             repo_root,
-            repo_root / "artifacts/fortune_council/content_rewrite_execution/evidence/gemini_rewrite_audit_001/gemini_queue.md",
+            (_historical_rewrite_fixture(
+        repo_root, tmp_path,
+        "artifacts/fortune_council/content_rewrite_execution/evidence/gemini_rewrite_audit_001",
+        ("gemini_queue.md",),
+    ) / "gemini_queue.md"),
             tmp_path,
             subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo_root, check=True, capture_output=True, text=True).stdout.strip(),
             object(),
@@ -6438,7 +6469,11 @@ def test_rewrite_050_summary_requires_50_unique_candidates(tmp_path: Path) -> No
 
 def test_prepare_rewrite_release_targets_only_rejected_articles(tmp_path: Path) -> None:
     repo_root = Path(__file__).resolve().parents[1]
-    source_dir = repo_root / "artifacts/fortune_council/content_rewrite_execution/evidence/gemini_rewrite_batch_002"
+    source_dir = _historical_rewrite_fixture(
+        repo_root, tmp_path,
+        "artifacts/fortune_council/content_rewrite_execution/evidence/gemini_rewrite_batch_002",
+        ('brief.json', 'candidate.json', 'review.json', 'batch-contract.json'),
+    )
     run_dir = tmp_path / "batch_002" / "generation_01"
 
     path = pipeline.prepare_rewrite_release_generation(source_dir, run_dir, 2, 1)
@@ -6465,7 +6500,11 @@ def test_prepare_rewrite_release_targets_only_rejected_articles(tmp_path: Path) 
 
 def test_release_batch1_local_closure_rejects_pre_v2_candidate_without_policy_contract(tmp_path: Path) -> None:
     repo_root = Path(__file__).resolve().parents[1]
-    source_dir = repo_root / "artifacts/fortune_council/content_rewrite_execution/evidence/gemini_rewrite_release_001/batch_001/generation_03"
+    source_dir = _historical_rewrite_fixture(
+        repo_root, tmp_path,
+        "artifacts/fortune_council/content_rewrite_execution/evidence/gemini_rewrite_release_001/batch_001/generation_03",
+        ('brief.json', 'candidate.json', 'review.json'),
+    )
     run_dir = tmp_path / "batch_001" / "generation_04"
     pipeline.prepare_rewrite_release_generation(source_dir, run_dir, 1, 4)
 
