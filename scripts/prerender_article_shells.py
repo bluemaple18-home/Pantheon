@@ -464,12 +464,12 @@ def update_sitemap() -> None:
 
 
 def _json_script(payload: object) -> str:
-    return json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
 
 
 def _replace_section(markup: str, data_attribute: str, replacement: str) -> str:
     pattern = rf'<section\b[^>]*\b{re.escape(data_attribute)}\b[^>]*>.*?</section>'
-    updated, count = re.subn(pattern, replacement, markup, count=1, flags=re.S)
+    updated, count = re.subn(pattern, lambda _: replacement, markup, count=1, flags=re.S)
     if count != 1:
         raise ValueError(f"prerender section marker missing: {data_attribute}")
     return updated
@@ -596,7 +596,7 @@ def render_article_specific_shell(article: dict[str, Any]) -> str:
         )
     if not article.get("updated"):
         markup = re.sub(
-            r"<span>更新：<time\b[^>]*data-article-updated[^>]*>.*?</time></span>",
+            r"<span><span data-article-updated-label>[^<]*</span><time\b[^>]*data-article-updated[^>]*>.*?</time></span>",
             '<span data-article-date-missing>更新日期待真實資料補齊</span>',
             markup,
             count=1,

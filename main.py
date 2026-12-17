@@ -159,7 +159,7 @@ def raw_article_meta(path: str) -> dict[str, str]:
 
 
 def json_script(data: dict) -> str:
-    return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
 
 
 def build_prerender_internal_links(links: list[dict[str, str]]) -> str:
@@ -276,7 +276,7 @@ def build_raw_jsonld(meta: dict[str, str]) -> tuple[dict, dict, dict]:
 def replace_meta_content(markup: str, attr_name: str, attr_value: str, content_value: str) -> str:
     escaped = html.escape(content_value, quote=True)
     pattern = rf'(<meta\s+{attr_name}=["\']{re.escape(attr_value)}["\'][^>]*content=["\'])([^"\']*)(["\'])'
-    return re.sub(pattern, rf"\g<1>{escaped}\3", markup, count=1)
+    return re.sub(pattern, lambda m: m[1] + escaped + m[3], markup, count=1)
 
 
 @lru_cache(maxsize=1)
@@ -349,7 +349,7 @@ def render_locale_chrome(markup: str, content: dict[str, Any], breadcrumb: dict 
         "ko": ("명반", "성격", "타로", "점성술"),
     }[locale]
     latest = str(ui.get("latestArticles") or {"zh-Hant": "最新文章", "en": "Latest Articles", "ja": "最新記事", "ko": "최신 글"}[locale])
-    language_label = str(ui.get("language") or "Language")
+    language_label = str(ui.get("language") or {"zh-Hant": "語言", "en": "Language", "ja": "言語", "ko": "언어"}[locale])
     unavailable = {"zh-Hant": "此頁面尚無此語言版本", "en": "This page is not available in this language yet", "ja": "このページにはまだこの言語版がありません", "ko": "이 페이지는 아직 이 언어로 제공되지 않습니다"}[locale]
     known = {link["locale"]: link for link in content.get("languageLinks", [])}
     switch = []
@@ -371,7 +371,7 @@ def render_locale_chrome(markup: str, content: dict[str, Any], breadcrumb: dict 
     markup = markup.replace('href="/articles"', f'href="{html.escape(hub, quote=True)}"')
     markup = re.sub(r'(<strong class="ui-brand-title">).*?(</strong>)', lambda m: m[1] + html.escape(latest) + m[2], markup, count=1, flags=re.S)
     markup = re.sub(r'(<a class="ui-button ui-button-secondary" href="[^"]+">).*?(</a>)',
-                    lambda m: m[1] + html.escape(str(ui.get("popularArticles") or latest)) + m[2], markup, count=1, flags=re.S)
+                    lambda m: m[1] + html.escape(str(ui.get("popularArticles") or {"zh-Hant": "熱門文章", "en": "Popular Articles", "ja": "人気記事", "ko": "인기 글"}[locale])) + m[2], markup, count=1, flags=re.S)
     markup = re.sub(
         r'<div\b[^>]* data-language-switcher[^>]*>.*?</div>',
         lambda _: '<div class="article-language-switcher" role="group" aria-label="' + html.escape(language_label, quote=True) + '" data-language-switcher>' + "".join(switch) + '</div>',
@@ -412,11 +412,17 @@ def render_locale_chrome(markup: str, content: dict[str, Any], breadcrumb: dict 
         # 顯示語言與閱讀導覽一致；未譯的作者說明不保留中文跳轉。
         author = html.escape(str(content.get("author") or ui.get("authorName") or "Pantheon"))
         markup = re.sub(r'(<span data-article-author>).*?(</span>)', lambda m: m[1] + author + m[2], markup, count=1, flags=re.S)
-        for old, translated in (("作者：", ui.get("author")), ("更新：", ui.get("updated"))):
-            if translated:
-                markup = markup.replace(old, html.escape(translated))
         serial_label = {"en": "ID: ", "ja": "記事ID：", "ko": "글 ID: "}[locale]
-        markup = markup.replace("編號：", serial_label)
+        for field, value in (("author", ui.get("author")), ("updated", ui.get("updated")), ("serial", serial_label)):
+            if value:
+                markup = re.sub(rf'(<span data-article-{field}-label>)[^<]*(</span>)',
+                                lambda m: m[1] + html.escape(value) + m[2], markup, count=1)
+        missing_date = {"en": "Update date unavailable", "ja": "更新日未設定", "ko": "업데이트 날짜 없음"}[locale]
+        markup = re.sub(r'(<span data-article-date-missing>)[^<]*(</span>)',
+                        lambda m: m[1] + missing_date + m[2], markup, count=1)
+        if footer_note := ui.get("footerNote"):
+            markup = re.sub(r'(<p class="article-footer-note">)[^<]*(</p>)',
+                            lambda m: m[1] + html.escape(footer_note) + m[2], markup, count=1)
     if locale != "zh-Hant":
         # 尚無翻譯的共用說明頁保留文案而不假造網址，也不暗中轉回中文。
         for fragment, field in (("about-pantheon", "about"), ("editorial-policy", "editorialPolicy")):
@@ -424,10 +430,15 @@ def render_locale_chrome(markup: str, content: dict[str, Any], breadcrumb: dict 
             markup = re.sub(rf'<a href="/articles#{fragment}">[^<]*</a>',
                             lambda _: '<span class="article-translation-unavailable" aria-disabled="true" title="' + html.escape(unavailable, quote=True) + '">' + html.escape(label) + '</span>', markup)
     if locale != "zh-Hant":
-        for source, field in (("重點答案", "answerSummary"), ("文章內容", "articleContent"), ("常見問題", "faq"), ("延伸閱讀", "related"), ("上一篇與下一篇", "previousAndNext")):
+        for hook, field in (("data-answer-summary", "answerSummary"), ("data-article-body", "articleContent"), ("data-article-faq", "faq"), ("data-article-related", "related"), ("data-article-navigation", "previousAndNext")):
             if label := ui.get(field):
-                markup = markup.replace(f'aria-label="{source}"', f'aria-label="{html.escape(label, quote=True)}"')
-                markup = markup.replace(f'<h2>{source}</h2>', f'<h2>{html.escape(label)}</h2>')
+                # 限定模板UI節點；正文區的h2屬於文章資料，不翻譯。
+                opening = rf'<section\b[^>]*\b{hook}\b[^>]*>'
+                markup = re.sub(opening, lambda m: re.sub(r'aria-label="[^"]*"',
+                                'aria-label="' + html.escape(label, quote=True) + '"', m[0]), markup, count=1)
+                if hook != "data-article-body":
+                    markup = re.sub(rf'({opening}\s*<h2>)[^<]*(</h2>)',
+                                    lambda m: m[1] + html.escape(label) + m[2], markup, count=1)
     return markup
 
 
@@ -458,7 +469,7 @@ def render_article_shell_from_meta(meta: dict[str, str]) -> HTMLResponse:
     published = meta.get("published", ARTICLE_PUBLISHED_DATE)
     updated = meta.get("updated", ARTICLE_UPDATED_DATE)
     main_jsonld, breadcrumb_jsonld, faq_jsonld = build_raw_jsonld(meta)
-    markup = re.sub(r"<title>.*?</title>", f"<title>{page_title}</title>", markup, count=1)
+    markup = re.sub(r"<title>.*?</title>", lambda _: f"<title>{page_title}</title>", markup, count=1)
     markup = replace_meta_content(markup, "name", "description", description)
     markup = replace_meta_content(markup, "property", "og:title", meta["page_title"])
     markup = replace_meta_content(markup, "property", "og:description", description)
@@ -470,26 +481,26 @@ def render_article_shell_from_meta(meta: dict[str, str]) -> HTMLResponse:
     markup = re.sub(r'(<link rel="canonical" href=")[^"]+(")', rf"\g<1>{canonical}\2", markup, count=1)
     markup = re.sub(
         r'(<script type="application/ld\+json" id="article-jsonld">).*?(</script>)',
-        rf"\g<1>{json_script(main_jsonld)}\2",
+        lambda match: f"{match[1]}{json_script(main_jsonld)}" + match[2],
         markup,
         count=1,
         flags=re.S,
     )
     markup = re.sub(
         r'(<script type="application/ld\+json" id="breadcrumb-jsonld">).*?(</script>)',
-        rf"\g<1>{json_script(breadcrumb_jsonld)}\2",
+        lambda match: f"{match[1]}{json_script(breadcrumb_jsonld)}" + match[2],
         markup,
         count=1,
         flags=re.S,
     )
     markup = re.sub(
         r'(<script type="application/ld\+json" id="faq-jsonld">).*?(</script>)',
-        rf"\g<1>{json_script(faq_jsonld)}\2",
+        lambda match: f"{match[1]}{json_script(faq_jsonld)}" + match[2],
         markup,
         count=1,
         flags=re.S,
     )
-    markup = re.sub(r"(<h1 data-article-title>).*?(</h1>)", rf"\g<1>{page_title.replace(' | Pantheon', '')}\2", markup, count=1, flags=re.S)
+    markup = re.sub(r"(<h1 data-article-title>).*?(</h1>)", lambda m: m[1] + page_title.replace(" | Pantheon", "") + m[2], markup, count=1, flags=re.S)
     markup = re.sub(
         r'(<time datetime=")[^"]+(" data-article-updated>)[^<]*(</time>)',
         rf"\g<1>{html.escape(updated, quote=True)}\g<2>{html.escape(updated, quote=False)}\g<3>",
@@ -498,7 +509,7 @@ def render_article_shell_from_meta(meta: dict[str, str]) -> HTMLResponse:
     )
     markup = re.sub(
         r"(<p class=\"article-section-description\" data-section-description>).*?(</p>)",
-        rf"\g<1>{html.escape(description, quote=False)}\2",
+        lambda m: m[1] + html.escape(description, quote=False) + m[2],
         markup,
         count=1,
         flags=re.S,
@@ -508,7 +519,7 @@ def render_article_shell_from_meta(meta: dict[str, str]) -> HTMLResponse:
         visible_links_type = meta.get("visible_links_type")
         data_hook = "data-topic-visible-links" if visible_links_type == "topic" else "data-hub-visible-links"
         pattern = rf'<section class="article-hub-visible-links ui-panel" aria-label="[^"]+" {data_hook} hidden></section>'
-        markup = re.sub(pattern, visible_links_markup, markup, count=1)
+        markup = re.sub(pattern, lambda _: visible_links_markup, markup, count=1)
     markup = markup.replace("</article>", f"{build_prerender_internal_links(meta.get('internal_links', []))}</article>", 1)
     if payload:
         markup = markup.replace("</head>", f'<script type="application/json" id="article-hydration">{payload}</script></head>', 1)

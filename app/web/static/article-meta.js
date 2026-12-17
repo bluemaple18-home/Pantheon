@@ -3967,11 +3967,6 @@ function resolveArticleView(pathname, origin, defaults = {}, context = null) {
       redirectTo: localizedArticlePath(section?.product ? `/articles/${section.product}` : "/articles", locale),
     } };
   }
-  if (route.slug && article && route.slug !== article.urlSlug) {
-    return { content: {
-      redirectTo: nativeRecord?.canonicalPath || localizedArticlePath(getArticlePath(article), locale),
-    } };
-  }
   const productThemeRecord = getProductThemeRecord(article?.product || route.product || section?.product);
   const sourcePath = nativeRecord ? localeRoute.pathname : route.intent
     ? `/articles/intents/${route.intent}`
@@ -3996,6 +3991,11 @@ function resolveArticleView(pathname, origin, defaults = {}, context = null) {
   if (!hasValidLocaleRecord) {
     return { content: {
       redirectTo: localizedArticlePath(section?.product ? `/articles/${section.product}` : "/articles", locale),
+    } };
+  }
+  if (route.slug && article && route.slug !== article.urlSlug) {
+    return { content: {
+      redirectTo: nativeRecord?.canonicalPath || localizedArticlePath(getArticlePath(article), locale),
     } };
   }
   const canonicalPath = nativeRecord?.canonicalPath || localizedArticlePath(sourcePath, locale);
