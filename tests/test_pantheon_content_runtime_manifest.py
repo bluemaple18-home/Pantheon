@@ -1772,3 +1772,132 @@ def test_old_publisher_receipt_without_route_pin_remains_readable(tmp_path):
     with pytest.raises(runtime.RuntimeManifestError, match="model route identity is incomplete"):
         runtime.publisher_plist_preflight(manifest, path)
     assert path.read_bytes() == before
+
+
+def _stopped_exact_case(tmp_path, monkeypatch, fault=None):
+    """用兩個獨立 actor 與 tmp 私有收據；只替換系統觀測的輸出。"""
+    from scripts import pantheon_runtime_activation as a
+    from scripts import pantheon_content_capacity_guard as guard
+
+    old, head = _git_actor_repo(tmp_path)
+    q, s, logs = [tmp_path / name for name in ("queue", "state", "logs")]
+    for path in (q, s, logs):
+        path.mkdir()
+    def write(path, payload):
+        a._write_private_json(path, payload)
+        return a.capture_file_identity(path)
+
+    labels = list(runtime.SERVICE_LABELS)
+    producers = labels[1:-1]
+    manifest = runtime.build_manifest(actor_root=old, queue_root=q, publisher_state_root=s,
+        log_root=logs, identity="offline-stop", actor_head=head, uv_executable=Path(sys.executable).resolve())
+    mp = tmp_path / "manifest.json"
+    manifest_id = write(mp, manifest)
+    _, barrier = _write_formal_activation_barrier(tmp_path, manifest)
+    env = _formal_barrier_exec_environment(mp, manifest, labels[0], barrier)
+    env["PANTHEON_RUNTIME_UV_EXECUTABLE"] = manifest["uv_executable"]
+    env["PANTHEON_RUNTIME_ACTOR_HEAD"] = head
+    for key, value in env.items():
+        if key.startswith("PANTHEON_"):
+            monkeypatch.setenv(key, value)
+    roots = {k: manifest[k] for k in runtime.PATH_FIELDS}
+    common = {k: manifest[k] for k in ("generation", "manifest_digest", "runtime_identity_digest")}
+    common.update(incident_id="capacity-fixture", owned_roots=roots, domain=f"gui/{os.getuid()}")
+    plists = {label:write(tmp_path / (label + ".plist"), {"label":label}) for label in labels}
+    auth = dict(schema_version=1, manifest_file=manifest_id, barrier=a.capture_file_identity(barrier),
+                generation=manifest["generation"], manifest_digest=manifest["manifest_digest"],
+                runtime_identity_digest=manifest["runtime_identity_digest"])
+    def action_base(path, cohort):
+        return dict(common, schema_version=1, receipt_path=str(path), labels=cohort,
+                    authority=dict(auth, plists={k:plists[k] for k in cohort}))
+
+    journal = dict(schema_version=1, status="DRAINED", processes={}, groups=[], active=[],
+                   resample_required=False, seen_labels=[])
+    resume_path = q / "resume.json"
+    source = q / ".resume.json.verification-processes.json"
+    write(source, journal)
+    resume = write(resume_path, dict(action_base(resume_path, producers), status="STARTED",
+        action="capacity-resume", started_labels=producers, attempted_labels=producers, process_journal_path=str(source)))
+    def stop(path, cohort):
+        jp = path.with_name(f".{path.name}.processes.json")
+        write(jp, journal)
+        drain = dict(status="DRAINED", active=[], seen_labels=[], journal=str(jp))
+        data = dict(action_base(path, cohort), action="capacity-stop", status="STOPPED",
+                    stopped_labels=cohort, services={k:{"post_stop":{"topology":"ABSENT"}} for k in cohort},
+                    process_journal_path=str(jp),
+                    process_drain=dict(before_bootout=drain, after_bootout=drain))
+        if cohort == producers:
+            data["prior_lineage"] = dict(resume_action_receipt=resume, process_journal_path=str(source))
+            if fault == "lineage":
+                data["prior_lineage"]["resume_action_receipt"] = {}
+            if fault == "roots":
+                data["owned_roots"] = dict(roots, actor_root=str(s))
+            if fault == "cohort":
+                write(source, dict(journal, groups=[19]))
+            if fault == "drain":
+                write(jp, dict(journal, status="OBSERVED"))
+        return write(path, data)
+    rollback_id = stop(q / "rollback.json", producers)
+    guard_id = stop(tmp_path / "guard-stop.json", labels[-1:])
+    incident = dict(common, **{k:auth[k] for k in ("barrier","manifest_file")}, schema_version=2,
+        status="OPERATOR_REQUIRED", owned_labels=producers, stop_targets=producers, stopped_by_guard=producers,
+        attempts_started=1, max_attempts=1, automatic_recovery_authorized=False, healthy_samples=4,
+        attempted_labels=producers, started_labels=producers, resume_action_receipt=resume,
+        plists={k:plists[k] for k in labels[:-1]})
+    sid = write(q / "capacity-guard-state.json", dict(status="OPERATOR_REQUIRED", recovery_incident=incident))
+    proof = tmp_path / "all-stop.json"
+    pin = write(proof, dict(incident_id=common["incident_id"], status="STOPPED", all_absent=True,
+        all_disabled=True, guard_state_unchanged=True, plists_unchanged=True, labels=labels, plists=plists,
+        state_identity=sid, previous_completed_rollback=rollback_id, guard_action=guard_id))["sha256"]
+    if fault == "drift":
+        write(q / "rollback.json", {"status":"STOPPED"})
+    if fault == "token":
+        monkeypatch.setenv("PANTHEON_RUNTIME_ACTIVATION_TOKEN", str(mp))
+    seen = []
+    real_run = subprocess.run
+    def system(argv, **kwargs):
+        if Path(argv[0]).name != "launchctl":
+            return real_run(argv, **kwargs)
+        (fd,) = kwargs["pass_fds"]
+        assert int(kwargs["env"]["PANTHEON_RUNTIME_WORK_LEASE_FD"]) == fd
+        assert os.path.samestat(os.fstat(fd), (s / "runtime-work.lock").stat())
+        domain = common["domain"]
+        if argv[1:] == ["print-disabled", domain]:
+            disabled = labels[:-1] if fault == "enabled" else labels
+            output = "disabled services = {\n" + "".join(f'"{k}" => true\n' for k in disabled) + "}\n"
+            return subprocess.CompletedProcess(argv, 0, output, "")
+        assert argv[1] == "print" and argv[2] in [domain + "/" + label for label in labels]
+        seen.append(argv[2].split("/")[-1])
+        code = 0 if fault == "reappeared" and seen[-1] == labels[-1] else 113
+        return subprocess.CompletedProcess(argv, code, "", "")
+    monkeypatch.setattr(subprocess, "run", system)
+    monkeypatch.setattr(guard, "_host_capacity_sample", lambda path:dict(capacity_available=True,
+        disk_total_bytes=100*1024**3, admission_available_bytes=0 if fault=="capacity" else 80*1024**3))
+    return q, s, proof, pin, seen
+
+
+def test_stopped_exact_shared_lease(tmp_path, monkeypatch):
+    q, s, proof, pin, seen = _stopped_exact_case(tmp_path, monkeypatch)
+    before = (q / "capacity-guard-state.json").read_bytes()
+    with pytest.raises(runtime.RuntimeManifestError):
+        runtime._validate_stopped_exact(q, s, proof, pin)
+    for run in ("first-run", "second-run"):
+        with runtime.stopped_exact_publish_lease(q, s, run, proof, pin):
+            assert runtime.runtime_work_pass_fds()
+            with pytest.raises(runtime.RuntimeWorkBusy):
+                with runtime.runtime_work_lease(s):
+                    pytest.fail("普通 formal 入口仍應停線")
+    assert seen == list(runtime.SERVICE_LABELS) * 2
+    assert (q / "capacity-guard-state.json").read_bytes() == before
+    assert not runtime.runtime_work_pass_fds()
+
+
+@pytest.mark.parametrize("fault", ["roots","lineage","drain","cohort","drift","enabled","reappeared","token","capacity","digest","exclusive"])
+def test_stopped_exact_rejects_before_transaction(tmp_path, monkeypatch, fault):
+    q, s, proof, pin, _ = _stopped_exact_case(tmp_path, monkeypatch, fault)
+    from contextlib import nullcontext
+    from scripts.pantheon_runtime_activation import RuntimeActivationError
+    with runtime.runtime_shutdown_lease(s) if fault == "exclusive" else nullcontext():
+        with pytest.raises((runtime.RuntimeManifestError, RuntimeActivationError)):
+            with runtime.stopped_exact_publish_lease(q, s, "a-run", proof, "f"*64 if fault=="digest" else pin):
+                pytest.fail("不完整證據不得准入")

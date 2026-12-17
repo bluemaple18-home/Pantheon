@@ -378,7 +378,7 @@ def _assert_capacity_stop_not_pending() -> None:
 
 
 @contextmanager
-def runtime_work_lease(state_root: Path) -> Iterator[int]:
+def _shared_runtime_lock(state_root: Path) -> Iterator[int]:
     """跨 generation 共用同一 inode；正常工作共享，停機獨占。"""
     if _SHUTDOWN_LEASE.get() is not None:
         raise RuntimeManifestError("runtime work lease cannot nest under shutdown lease")
@@ -395,7 +395,6 @@ def runtime_work_lease(state_root: Path) -> Iterator[int]:
         except BlockingIOError as error:
             raise RuntimeWorkBusy("runtime shutdown holds work exclusion") from error
         _verify_work_lease(fd, path)
-        _assert_capacity_stop_not_pending()
         context_token = _WORK_LEASE.set(fd)
         root_token = _WORK_LEASE_ROOT.set(state_root)
         yield fd
@@ -406,6 +405,159 @@ def runtime_work_lease(state_root: Path) -> Iterator[int]:
             _WORK_LEASE.reset(context_token)
         # fork/dup/pass_fds 共享 lock；LOCK_UN 會提早解除仍活著的後代。
         os.close(fd)
+
+
+@contextmanager
+def runtime_work_lease(state_root: Path) -> Iterator[int]:
+    with _shared_runtime_lock(state_root) as fd:
+        _assert_capacity_stop_not_pending()
+        yield fd
+
+
+def _stop_proof(ok: bool, field: str) -> None:
+    if not ok:
+        raise RuntimeManifestError(f"停止交接證據不符：{field}")
+
+
+def _pinned_action(identity: dict[str, Any]) -> dict[str, Any]:
+    from scripts import pantheon_runtime_activation as activation
+
+    _stop_proof(activation.file_identity_matches(identity), "收據身分")
+    path = Path(identity["path"])
+    raw = path.read_bytes()
+    _stop_proof(hashlib.sha256(raw).hexdigest() == identity["sha256"], "收據內容")
+    payload = json.loads(raw)
+    _stop_proof(isinstance(payload, dict), "收據格式")
+    return payload
+
+
+def _stopped_launchctl_read(command: list[str]) -> subprocess.CompletedProcess[str]:
+    """全停快照只讀同一 gui domain 的七個 label，子程序沿用目前 SH。"""
+    domain = f"gui/{os.getuid()}"
+    targets = {f"{domain}/{label}" for label in SERVICE_LABELS}
+    permitted = command == ["launchctl", "print-disabled", domain] or (
+        len(command) == 3 and command[:2] == ["launchctl", "print"] and command[2] in targets
+    )
+    _stop_proof(permitted and _WORK_LEASE.get() is not None, "唯讀服務觀測")
+    return subprocess.run(["/bin/launchctl", *command[1:]], capture_output=True, text=True,
+                          timeout=10, **runtime_work_child_transport())
+
+
+def _checked_action_scope(item, cohort, incident, plists):
+    from scripts import pantheon_runtime_activation as a
+
+    _stop_proof(item["schema_version"] == a.ACTION_RECEIPT_SCHEMA_VERSION
+                and item["owned_roots"] == incident["owned_roots"] and sorted(item["labels"]) == sorted(cohort)
+                and item["domain"] == f"gui/{os.getuid()}" and all(item[k] == incident[k] for k in
+                    ("incident_id", "generation", "manifest_digest", "runtime_identity_digest")), "action 範圍")
+    authority = item["authority"]
+    _stop_proof(authority["schema_version"] == 1 and all(authority[k] == incident[k] for k in
+                ("manifest_file", "barrier", "generation", "manifest_digest", "runtime_identity_digest"))
+                and authority["plists"] == {k: plists[k] for k in cohort}, "action 權威")
+    a._assert_static_authority(authority, labels=sorted(cohort))
+
+
+def _validate_stopped_exact(queue: Path, state: Path, proof: Path, digest: str) -> dict[str, Any]:
+    """限已持有本程序 SH；從固定全停收據沿原身分逐一回讀。"""
+    from scripts import pantheon_content_capacity_guard as guard
+    from scripts import pantheon_runtime_activation as a
+
+    fd = _WORK_LEASE.get()
+    _stop_proof(fd is not None and _WORK_LEASE_ROOT.get() == state, "工作租約")
+    _verify_work_lease(fd, state / "runtime-work.lock")
+    _stop_proof(proof.is_absolute() and proof.resolve(strict=True) == proof, "全停收據路徑")
+    identity = a.capture_file_identity(proof)
+    _stop_proof(identity["sha256"] == digest, "全停摘要")
+    stop = _pinned_action(identity)
+    labels = set(SERVICE_LABELS)
+    producers = set(SERVICE_LABELS[1:-1])
+    _stop_proof(stop["status"] == "STOPPED" and set(stop["labels"]) == labels
+                and all(stop[k] is True for k in ("all_absent", "all_disabled",
+                        "guard_state_unchanged", "plists_unchanged")), "全停")
+    _stop_proof(stop["state_identity"]["path"] == str(queue / "capacity-guard-state.json"), "queue")
+    previous = _pinned_action(stop["state_identity"])
+    incident, error = guard._load_open_recovery_incident(previous, queue / "capacity-guard-state.json")
+    _stop_proof(not error and incident and incident["status"] == "OPERATOR_REQUIRED"
+                and incident["incident_id"] == stop["incident_id"]
+                and incident["automatic_recovery_authorized"] is False
+                and incident["attempts_started"] == incident["max_attempts"] == 1
+                and set(incident["owned_labels"]) == producers, "原事故與額度")
+    roots = incident["owned_roots"]
+    _stop_proof(roots["queue_root"] == str(queue) and roots["publisher_state_root"] == str(state),
+                "停止時的資料目錄")
+    # 此處核對歷史服務身分；執行發布的新 actor 由 CLI 另驗 git/expected 契約。
+    _stop_proof(os.environ.get("PANTHEON_RUNTIME_MANIFEST") == incident["manifest_file"]["path"]
+                and os.environ.get("PANTHEON_RUNTIME_ACTIVATION_TOKEN") == incident["barrier"]["path"],
+                "歷史 manifest/token")
+    runtime = validate_runtime_tick(SERVICE_LABELS[0], queue_root=queue, state_root=state,
+                                    actor_root=Path(roots["actor_root"]), log_root=Path(roots["log_root"]))
+    _stop_proof(runtime["status"] == "PASS" and all(runtime[k] == incident[k] for k in
+                ("generation", "manifest_digest", "runtime_identity_digest")), "歷史 runtime")
+    plists = stop["plists"]
+    _stop_proof(set(plists) == labels and all(a.file_identity_matches(v) for v in plists.values())
+                and set(incident["plists"]) == labels - {SERVICE_LABELS[-1]}
+                and all(plists[k] == v for k, v in incident["plists"].items()), "服務 plist")
+    resume_id = incident["resume_action_receipt"]
+    resume = _pinned_action(resume_id)
+    _stop_proof(resume["status"] == "STARTED" and resume["action"] == "capacity-resume"
+                and set(resume["attempted_labels"]) == set(resume["started_labels"]) == producers
+                and resume["receipt_path"] == resume_id["path"] and Path(resume_id["path"]).parent == queue, "resume")
+    _checked_action_scope(resume, producers, incident, plists)
+    for field, cohort in (("previous_completed_rollback", producers), ("guard_action", {SERVICE_LABELS[-1]})):
+        action_id = stop[field]
+        action = _pinned_action(action_id)
+        _stop_proof(action["receipt_path"] == action_id["path"] and action["action"] == "capacity-stop"
+                    and action["status"] == "STOPPED" and set(action["stopped_labels"]) == cohort,
+                    "canonical stop")
+        _checked_action_scope(action, cohort, incident, plists)
+        _stop_proof(set(action["services"]) == cohort and all(
+            action["services"][k]["post_stop"]["topology"] == "ABSENT" for k in cohort), "停止觀測")
+        path = Path(action_id["path"])
+        journal = path.with_name(f".{path.name}.processes.json")
+        _stop_proof(action["process_journal_path"] == str(journal), "停止 journal")
+        for phase in ("before_bootout", "after_bootout"):
+            drain = action["process_drain"][phase]
+            _stop_proof(drain["status"] == "DRAINED" and drain["active"] == []
+                        and drain["journal"] == str(journal), phase)
+        record = a.load_action_receipt(journal)
+        _stop_proof(record["schema_version"] == 1 and journal.stat().st_mtime_ns <= action_id["mtime_ns"],
+                    "排空 journal 已改變")
+        _stop_proof(record["status"] == "DRAINED" and record["active"] == []
+                    and record["resample_required"] is False, "排空終態")
+        if field == "previous_completed_rollback":
+            source = Path(resume_id["path"])
+            source = source.with_name(f".{source.name}.verification-processes.json")
+            _stop_proof(path.parent == queue and action["prior_lineage"]["resume_action_receipt"] == resume_id
+                        and action["prior_lineage"]["process_journal_path"] == resume["process_journal_path"]
+                        == str(source), "resume 血緣")
+            prior = a.load_action_receipt(source)
+            _stop_proof(prior["schema_version"] == 1 and source.stat().st_mtime_ns <= action_id["mtime_ns"]
+                        and prior["status"] in {"OBSERVED", "DRAINED"}
+                        and set(prior["groups"]) <= set(record["groups"])
+                        and set(prior["seen_labels"]) <= set(record["seen_labels"])
+                        and all(isinstance(v["birth"], list) and len(v["birth"]) == 2
+                                and v["birth"] == record["processes"][k]["birth"]
+                                for k, v in prior["processes"].items()), "程序 cohort")
+    _stop_proof(a.read_disabled_service_labels(SERVICE_LABELS, runner=_stopped_launchctl_read) == labels
+                and a.verify_services_absent(SERVICE_LABELS, runner=_stopped_launchctl_read)[0], "即時停用與 absence")
+    sample = guard._host_capacity_sample(queue)
+    _stop_proof(sample["capacity_available"] is True and sample["disk_total_bytes"] > 0
+                and sample["admission_available_bytes"] - guard.DEFAULT_PROJECTED_BYTES
+                >= max(guard.HOST_RESERVE_MIN_BYTES, (sample["disk_total_bytes"] + 9) // 10),
+                "即時容量")
+    return runtime
+
+
+@contextmanager
+def stopped_exact_publish_lease(queue: Path, state: Path, run_id: str, proof: Path, digest: str):
+    _stop_proof(PUBLISHER_EXACT_RUN_ID_PATTERN.fullmatch(run_id) and SHA256_PATTERN.fullmatch(digest)
+                and os.environ.get("PANTHEON_FORMAL_RUNTIME") == "1", "formal exact")
+    with _shared_runtime_lock(state):
+        try:
+            receipt = _validate_stopped_exact(queue, state, proof, digest)
+        except (KeyError, TypeError, OSError, json.JSONDecodeError) as error:
+            raise RuntimeManifestError("不支援或不完整的停止交接證據") from error
+        yield receipt
 
 
 @contextmanager
