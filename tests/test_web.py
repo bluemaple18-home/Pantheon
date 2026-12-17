@@ -2333,7 +2333,7 @@ def test_article_breadcrumb_uses_product_and_slug_from_url() -> None:
 import assert from "node:assert/strict";
 import { buildBreadcrumbJsonLd } from "./app/web/static/article-seo.js";
 const origin = "https://www.mysticpantheon.com";
-for (const [locale, name, path] of [["ko", "최신 글", "/articles"], ["ja", "最新記事", "/ja/articles"]]) {
+for (const [locale, name, path] of [["ko", "최신 글", "/ko/articles"], ["ja", "最新記事", "/ja/articles"]]) {
   const canonicalUrl = origin + `/${locale}/articles/astrology/astrology-0063`;
   const content = {
     locale, articlesHubPath: `/${locale}/articles`, uiMessages: { latestArticles: name },
