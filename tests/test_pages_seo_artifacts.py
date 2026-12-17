@@ -85,7 +85,7 @@ def assert_locale_markup(article, markup):
                   "bodySections", "faq", "navigationLinks", "relatedLinks", "languageLinks", "published", "updated"):
         assert content[field] == article[field], (article["path"], field)
     assert re.findall(r'<script type="module" src="([^"]+)" data-pages-prerender>', markup) == [
-        "/static/article-hydration-entry-v1.js?v=pages-locale-20261216-2",
+        "/static/article-hydration-entry-v1.js?v=four-locale-navigation-20261217-1",
     ]
 
 

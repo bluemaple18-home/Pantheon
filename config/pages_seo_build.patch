@@ -16,7 +16,7 @@
      if (meta.get("content_type") != "Article"
              or not isinstance(path, str)
              or re.fullmatch(r"/articles/[^/]+/[^/]+", path) is None
-@@ -424,23 +430,39 @@
+@@ -432,23 +438,39 @@
      # Raw shell supports file:// preview; HTTP responses keep site-root asset URLs.
      markup = markup.replace('href="static/', 'href="/static/').replace('src="static/', 'src="/static/')
      payload = _article_hydration_payload(meta)
@@ -61,7 +61,7 @@
      markup = re.sub(r"<title>.*?</title>", f"<title>{page_title}</title>", markup, count=1)
      markup = replace_meta_content(markup, "name", "description", description)
      markup = replace_meta_content(markup, "property", "og:title", meta["page_title"])
-@@ -460,7 +482,7 @@
+@@ -468,7 +490,7 @@
      )
      markup = re.sub(
          r'(<script type="application/ld\+json" id="breadcrumb-jsonld">).*?(</script>)',

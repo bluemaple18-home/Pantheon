@@ -6043,3 +6043,5 @@ select:focus {
 .article-language-switcher a:hover, .article-language-switcher a:focus-visible { border-color:var(--article-accent); outline-offset:2px; }
 .article-utility-nav { max-width:360px; }
 @media (max-width:720px) { .article-utility-nav { max-width:none; justify-content:flex-start; } .article-language-switcher { width:100%; } }
+
+.article-translation-unavailable { opacity:.55; }

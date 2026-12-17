@@ -350,7 +350,7 @@ def render_locale_chrome(markup: str, content: dict[str, Any], breadcrumb: dict 
     }[locale]
     latest = str(ui.get("latestArticles") or {"zh-Hant": "最新文章", "en": "Latest Articles", "ja": "最新記事", "ko": "최신 글"}[locale])
     language_label = str(ui.get("language") or "Language")
-    unavailable = {"zh-Hant": "此文章尚無此語言版本", "en": "This article is not available in this language yet", "ja": "この記事にはまだこの言語版がありません", "ko": "이 글은 아직 이 언어로 제공되지 않습니다"}[locale]
+    unavailable = {"zh-Hant": "此頁面尚無此語言版本", "en": "This page is not available in this language yet", "ja": "このページにはまだこの言語版がありません", "ko": "이 페이지는 아직 이 언어로 제공되지 않습니다"}[locale]
     known = {link["locale"]: link for link in content.get("languageLinks", [])}
     switch = []
     for candidate, label in labels.items():
@@ -380,16 +380,18 @@ def render_locale_chrome(markup: str, content: dict[str, Any], breadcrumb: dict 
     if breadcrumb:
         items = breadcrumb["itemListElement"]
         def anchor(item, marker="", hidden=False):
-            href = html.escape(item["item"], quote=True)
+            target = urlsplit(item["item"])
+            visible_href = target.path if target.netloc == "www.mysticpantheon.com" else item["item"]
+            href = html.escape(visible_href, quote=True)
             return f'<a href="{href}"{marker}{" hidden" if hidden else ""}>{html.escape(item["name"])}</a>'
-        crumbs = anchor(items[0]) + '<span aria-hidden="true"> / </span>' + anchor(items[1])
+        crumbs = anchor(items[0]) + '<span aria-hidden="true">/</span>' + anchor(items[1])
         show_product = bool(content.get("productCrumb"))
         product_item = items[2] if show_product and len(items) > 2 else items[1]
-        crumbs += '<span aria-hidden="true" data-product-separator' + ('' if show_product else ' hidden') + '> / </span>'
+        crumbs += '<span aria-hidden="true" data-product-separator' + ('' if show_product else ' hidden') + '>/</span>'
         current_product = ' aria-current="page"' if show_product and not (content.get("slug") or content.get("intent")) else ""
         crumbs += anchor(product_item, ' data-product-crumb' + current_product, not show_product)
         show_title = bool(content.get("slug") or content.get("intent"))
-        crumbs += '<span aria-hidden="true" data-title-separator' + ('' if show_title else ' hidden') + '> / </span>'
+        crumbs += '<span aria-hidden="true" data-title-separator' + ('' if show_title else ' hidden') + '>/</span>'
         crumbs += '<span aria-current="page" data-title-crumb' + ('' if show_title else ' hidden') + '>' + html.escape(content.get("title", items[-1]["name"])) + '</span>'
         markup = re.sub(r'(<nav\b[^>]* data-breadcrumb>).*?(</nav>)',
                         lambda m: m[1] + crumbs + m[2], markup, count=1, flags=re.S)
@@ -406,6 +408,12 @@ def render_locale_chrome(markup: str, content: dict[str, Any], breadcrumb: dict 
             actions.append(f'<a class="article-sequence-button article-sequence-button-{direction}" href="{html.escape(link["href"], quote=True)}"><span>{html.escape(label)}</span><strong>{html.escape(link["label"])}</strong></a>')
         nav_markup = '<section class="article-navigation ui-panel" data-article-navigation><div class="article-sequence-actions">' + "".join(actions) + '</div></section>'
         markup = re.sub(r'<section\b[^>]* data-article-navigation[^>]*>.*?</section>', lambda _: nav_markup, markup, count=1, flags=re.S)
+    if locale != "zh-Hant":
+        # 尚無翻譯的共用說明頁保留文案而不假造網址，也不暗中轉回中文。
+        for fragment, field in (("about-pantheon", "about"), ("editorial-policy", "editorialPolicy")):
+            label = str(ui.get(field) or unavailable)
+            markup = re.sub(rf'<a href="/articles#{fragment}">[^<]*</a>',
+                            lambda _: '<span class="article-translation-unavailable" aria-disabled="true" title="' + html.escape(unavailable, quote=True) + '">' + html.escape(label) + '</span>', markup)
     if locale != "zh-Hant":
         for source, field in (("重點答案", "answerSummary"), ("文章內容", "articleContent"), ("常見問題", "faq"), ("延伸閱讀", "related"), ("上一篇與下一篇", "previousAndNext")):
             if label := ui.get(field):

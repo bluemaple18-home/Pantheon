@@ -245,10 +245,10 @@ def test_korean_initial_breadcrumb_matches_links_and_rewrite_targets(pages_site)
         anchors = re.findall(r'<a href="([^"]+)"[^>]*>([^<]+)</a>', nav)
         title = re.search(r'data-title-crumb>([^<]+)</span>', nav).group(1)
         crumbs = json.loads(script_json(markup, "breadcrumb-jsonld"))["itemListElement"]
-        assert [(unescape(label), href) for href, label in anchors] + [(unescape(title), ORIGIN + pathname)] == [
+        assert [(unescape(label), ORIGIN + href if href.startswith("/") else href) for href, label in anchors] + [(unescape(title), ORIGIN + pathname)] == [
             (entry["name"], entry["item"]) for entry in crumbs
         ]
-        assert [urlsplit(href).path for href, _ in anchors] == ["/articles", "/articles", "/articles/astro"]
+        assert [urlsplit(href).path for href, _ in anchors] == ["/ko/articles", "/ko/articles", "/ko/articles/astro"]
         assert (pages_site / "articles.html").is_file()
         assert (pages_site / "seo/articles/astro/index.html").is_file()
         assert "/articles/* /seo/articles/:splat/ 200" in (pages_site / "_redirects").read_text()
@@ -432,11 +432,16 @@ console.log(JSON.stringify(contents.map(content => buildBreadcrumbJsonLd(content
 """, {"contents": contents, "origin": ORIGIN})
     zh_crumbs, reader_crumbs = shared["itemListElement"], reader["itemListElement"]
     schema = json.loads(script_json(markup, "breadcrumb-jsonld"))
-    # 現有三層 schema 沿共用文章入口與同頁 canonical，保留 reader 的分類連結供可見導覽。
-    assert schema == {
-        "@context": reader["@context"], "@type": reader["@type"],
-        "itemListElement": [*zh_crumbs[:2], {**reader_crumbs[-1], "position": 3}],
-    }
+    if locale == "zh-Hant":
+        # 中文既有三層schema維持；外語改為完整同語系四層。
+        assert schema == {
+            "@context": reader["@context"], "@type": reader["@type"],
+            "itemListElement": [*zh_crumbs[:2], {**reader_crumbs[-1], "position": 3}],
+        }
+    else:
+        assert schema == reader
+        assert len(reader_crumbs) == 4
+        assert all(urlsplit(entry["item"]).path.startswith(f"/{locale}/") for entry in reader_crumbs)
     assert reader_crumbs[0]["name"] == zh_crumbs[0]["name"]
     assert reader_crumbs[-1]["item"] == ORIGIN + route
     for entry in [*schema["itemListElement"], *reader_crumbs[2:-1]]:

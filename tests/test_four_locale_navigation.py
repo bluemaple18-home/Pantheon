@@ -161,3 +161,14 @@ def test_root_language_switch_keeps_the_chinese_destination():
     rendered = render_locale_chrome(html, content)
     assert re.search(r'<a href="/articles"[^>]*data-locale="zh-Hant"', rendered)
     assert '<a href="/ko/articles">Pantheon</a>' in rendered
+
+
+def test_untranslated_footer_does_not_silently_switch_language():
+    from main import render_locale_chrome
+    markup = '<a href="/articles#about-pantheon">關於</a><a href="/articles#editorial-policy">編輯政策</a>'
+    content = {"locale": "en", "canonicalUrl": ORIGIN + "/en/articles", "articlesHubPath": "/en/articles",
+               "uiMessages": {"about": "About", "editorialPolicy": "Editorial policy"}, "languageLinks": []}
+    rendered = render_locale_chrome(markup, content)
+    assert '<a ' not in rendered
+    assert rendered.count('aria-disabled="true"') == 2
+    assert 'About</span>' in rendered and 'Editorial policy</span>' in rendered

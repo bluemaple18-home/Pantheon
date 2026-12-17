@@ -207,8 +207,8 @@ def test_korean_native_retains_published_body_and_breadcrumb(published_pages):
     anchors = re.findall(r'<a href="([^"]+)"[^>]*>([^<]+)</a>', nav)
     title = re.search(r'data-title-crumb>([^<]+)</span>', nav).group(1)
     crumbs = json.loads(script_json(markup, "breadcrumb-jsonld"))["itemListElement"]
-    assert [urlsplit(href).path for href, _ in anchors] == ["/articles", "/articles", "/articles/astro"]
-    assert [(unescape(label), href) for href, label in anchors] + [
+    assert [urlsplit(href).path for href, _ in anchors] == ["/ko/articles", "/ko/articles", "/ko/articles/astro"]
+    assert [(unescape(label), ORIGIN + href if href.startswith("/") else href) for href, label in anchors] + [
         (unescape(title), ORIGIN + NATIVE_KO),
     ] == [(entry["name"], entry["item"]) for entry in crumbs]
     assert_node_entry(web, NATIVE_KO, origin="http://localhost:8080")
