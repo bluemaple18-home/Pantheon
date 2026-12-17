@@ -3049,6 +3049,11 @@ def _advance(
         state["transport_attempts"] = failed.transport_attempts
         _write_state(queue_root, state)
         return "failed"
+    except publisher.LocaleQuotaFull:
+        # 暫時未取得送稿准入，沿原任務等待；保留既有 job 與全部重試歷史。
+        state["status"] = "active"
+        _write_state(queue_root, state)
+        return "pending"
     except Exception as error:
         state["status"] = "failed"
         state["error_type"] = type(error).__name__

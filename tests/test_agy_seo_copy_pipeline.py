@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+from collections import Counter
 from datetime import date
 from pathlib import Path
 
@@ -254,7 +255,21 @@ def test_content_matrix_v2_has_1720_atomic_unique_topics() -> None:
     )
 
     assert payload["total"] == 1720
-    assert json.loads(artifact.read_text(encoding="utf-8")) == payload
+    # 基礎生成器保留原題庫；正式題庫可接續已核准的獨立單篇增補。
+    stored = json.loads(artifact.read_text(encoding="utf-8"))
+    stored_rows = stored["rows"]
+    assert {k: v for k, v in stored.items() if k not in {"rows", "total", "familyCounts"}} == {
+        k: v for k, v in payload.items() if k not in {"rows", "total", "familyCounts"}
+    }
+    assert stored_rows[:len(rows)] == rows
+    assert all(row["priority"] == "V2-SINGLE" for row in stored_rows[len(rows):])
+    assert stored["total"] == len(stored_rows)
+    assert stored["familyCounts"].keys() == payload["familyCounts"].keys()
+    assert stored["familyCounts"] == dict(Counter(row["family"] for row in stored_rows))
+    for field in ("id", "primaryKeyword", "title"):
+        assert len({row[field] for row in stored_rows}) == len(stored_rows)
+    assert all(20 <= len(row["title"]) <= 45 for row in stored_rows)
+    assert all(row["primaryKeyword"] in row["title"] for row in stored_rows)
     assert payload["familyCounts"] == {
         "zodiac": 60,
         "mbti": 80,

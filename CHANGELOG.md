@@ -2,6 +2,41 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1836] - 2026-12-17
+
+- Release tag：`v0.3.1836`
+- 公開文章總數：1355
+- 發布範圍：自動發布 Gemini Reviewer APPROVE 且 deterministic gate 通過的新文章 1 個 run；run_id：auto-new-v1-20261217-008-01。
+- 驗證：publisher clean-origin gate、Reviewer hash gate、deterministic quality gate、batch uniqueness gate、focused article pipeline tests 與 release record gate。
+- 證據：`/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/state/evidence/publish-0.3.1836`
+
+## [0.3.1835] - 2026-12-17
+
+- Release tag：`v0.3.1835`
+- 公開文章總數：1355
+- 發布範圍：修正全停後原單篇發文入口的工作租約接續；本次原碼候選不新增或重寫公開文章，不恢復排程。
+- 修正：原 exact selector 與完整版本／路徑契約承接已核對的原生停止及排空收據，保留事故與已用額度；不綁定個別事故、文章或語系。
+- 驗證：只補停止證據、租約及原交易 caller 的受影響案例；工程 C＋G 審查與單篇公開正文驗收以本輪實測原件為準，不以本記錄代替。
+- 證據：沿原 `single-publication-1830` 任務卡及 `postboot-rebind-20261217` 原件；既有稿件品質審查與不受影響驗證沿用。
+
+## [0.3.1834] - 2026-12-17
+
+- Release tag：`v0.3.1834`
+- 公開文章總數：1355
+- 發布範圍：沿1833的publisher_paused換版，四語各自選題／產稿／審稿；不恢復自動發布。
+- 修正：程序libproc回報ESRCH但kill0仍存在時，只進原有界重取樣；暫存birth不提升為可信lineage，孤兒、PID reuse、權限錯誤與逾時仍拒絕。已知PID漏於ps時，pending不得當成absence。
+- 接手：本次同事故人工恢復沿原writer／EX、canonical stop／resume與原Guard驗證；原失敗收據及attempts1/max1不變，新人工context不冒稱舊UNKNOWN已修復。
+- 驗證：原生短命程序RED→GREEN、新孤兒與持續未知反例、受影響程序邊界及一次性人工接手離線測試；既有158/134與配額24有效件沿用。
+- 證據：`.work/guard-busy-retry-20261215/formal-release-20261216/single-publication-1830/postboot-rebind-20261217/`；現場恢復、雙審及部署以本次原件判定，不以本紀錄代替。
+
+## [0.3.1833] - 2026-12-17
+
+- Release tag：`v0.3.1833`
+- 公開文章總數：1355
+- 發布範圍：只換版選題、寫稿、審稿與容量守衛；既有 activation scope 明示 `publisher_paused`，發布器保持 disabled／ABSENT 與原設定，沒有新增公開文章。四語正式矩陣各補兩個新題，沿原已審配額暫掛修正累積核准稿；不重寫舊文，不改模型、品質、配額與重試上限。
+- 驗證：原 controller／manifest 受影響 158 項與 134 個子案例通過（156＋兩項舊模型 fixture 契約同步）；新增暫停換版、原 receipt 故障復原與漂移拒絕通過。原四語資料與配額驗證沿用；最新主線 web 修正原樣整合。active 仍可能保留舊失敗摘要，狀態與原 job 回件為準，不清除 transport 歷史。
+- 證據：`.work/guard-busy-retry-20261215/formal-release-20261216/single-publication-1830/publisher-paused-compat-20261217/`；正式換版及核准稿數依原控制器與實際 Reviewer 回件判定。
+
 ## [0.3.1832] - 2026-12-17
 
 - Release tag：`v0.3.1832`

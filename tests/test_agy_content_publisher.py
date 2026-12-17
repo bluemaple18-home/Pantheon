@@ -9203,3 +9203,125 @@ def test_publisher_installer_route_pin_fails_before_staging(tmp_path, defect):
     assert completed.returncode != 0
     assert "model route" in completed.stderr
     assert not (tmp_path / "home/Library/LaunchAgents/.pantheon-four-lane-stage").exists()
+
+def test_stopped_exact_cli_checks_selector_before_admission(tmp_path, monkeypatch):
+    """全停例外只能用於唯一 exact，並須在交易前拒絕。"""
+    state = tmp_path / "state"
+    queue = tmp_path / "queue"
+    state.mkdir()
+    queue.mkdir()
+    source = queue / "capacity-guard-state.json"
+    source.write_text('{"status":"OPERATOR_REQUIRED"}')
+    source.chmod(0o600)
+    monkeypatch.setenv("PANTHEON_FORMAL_RUNTIME", "1")
+    monkeypatch.setenv("PANTHEON_RUNTIME_SERVICE_LABEL", runtime_manifest.SERVICE_LABELS[0])
+    monkeypatch.setenv("PANTHEON_RUNTIME_PUBLISHER_STATE_ROOT", str(state))
+    monkeypatch.setenv("PANTHEON_RUNTIME_QUEUE_ROOT", str(queue))
+    monkeypatch.setattr(sys, "argv", ["publisher", "--push", "--all-stop-receipt",
+        str(tmp_path / "stop.json"), "--all-stop-sha256", "a" * 64])
+    with pytest.raises(SystemExit, match="exact"):
+        publisher.main()
+
+
+
+def test_stopped_exact_cli_child_and_content_descendant(tmp_path, monkeypatch):
+    """兩個 run 實走 preflight、隔離交易與 recoverable wrapper，觸及文章前停止。"""
+    from tests.test_pantheon_content_runtime_manifest import _stopped_exact_case, _run_git
+
+    source = Path(publisher.__file__).resolve().parents[1]
+    q, state, proof, pin, _ = _stopped_exact_case(tmp_path, monkeypatch)
+    seed = tmp_path / "local-origin"
+    actor = tmp_path / "new-publisher"
+    seed.mkdir()
+    _run_git(seed, "init", "-b", "main")
+    _run_git(seed, "config", "user.name", "Offline")
+    _run_git(seed, "config", "user.email", "offline@example.invalid")
+    for rel in (*publisher.TRANSACTION_RUNTIME_PATHS, "scripts/pantheon_content_runtime_manifest.py",
+                "scripts/pantheon_runtime_activation.py", "scripts/pantheon_content_capacity_guard.py"):
+        dest = seed / rel
+        dest.parent.mkdir(exist_ok=True, parents=True)
+        dest.write_bytes((source / rel).read_bytes())
+    _run_git(seed, "add", ".")
+    _run_git(seed, "commit", "-m", "fixture")
+    subprocess.run(["git", "clone", "-q", str(seed), str(actor)], check=True)
+    head = _run_git(actor, "rev-parse", "HEAD")
+    args = ["publisher", "--push", "--max-runs", "1", "--all-stop-receipt", str(proof),
+            "--all-stop-sha256", pin, "--repo-root", str(actor), "--queue-root", str(q),
+            "--state-root", str(state), "--expected-repo-root", str(actor), "--expected-queue-root", str(q),
+            "--expected-state-root", str(state), "--expected-runtime-sha", head,
+            "--expected-runtime-digest", publisher.runtime_manifest_digest(actor), "--expected-push-mode", "push"]
+    monkeypatch.setattr(sys, "argv", args + ["--exact-run-id", "one"])
+    with pytest.raises(publisher.PublishBlocked, match="載入程式"):
+        publisher.main()
+    # 此 case 在 pytest 已匯入模組；僅替換剛獨立驗過的來源路徑核對。
+    publisher._check_stopped_publisher_source(source)
+    monkeypatch.setattr(publisher, "_check_stopped_publisher_source", lambda repo: None)
+    monkeypatch.setenv("PYTHONPATH", str(source))
+    class AtArticle(BaseException):
+        pass
+    observed = []
+    def before_article(queue, control, selected, max_runs, phase):
+        assert phase == "create" and max_runs == 1
+        original, transaction = publisher._TRANSACTION_RUNTIME_AUTHORITY.get()
+        receipt = publisher._validate_formal_runtime(transaction, queue, control)
+        assert receipt["execution_sha"] == head and receipt["historical_runtime"]["actor_root"] != str(original)
+        observed.append((_run_git(transaction, "rev-parse", "HEAD"), selected))
+        # 使用 TEST_COMMAND / generator 的原 caller，觀察獨立直系 child 的 FD 與普通准入。
+        child = """
+import fcntl, os
+from pathlib import Path
+from scripts import pantheon_content_runtime_manifest as r
+s = Path(os.environ["PANTHEON_RUNTIME_PUBLISHER_STATE_ROOT"])
+assert os.environ["PANTHEON_FORMAL_RUNTIME"] == "1"
+(fd,) = r.runtime_work_pass_fds()
+assert os.path.samestat(os.fstat(fd), (s/"runtime-work.lock").stat())
+with (s/"runtime-work.lock").open("rb") as probe:
+    try: fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError: pass
+    else: raise AssertionError("缺少工作租約")
+try:
+    with r.runtime_work_lease(s): raise AssertionError("普通 child 誤獲准入")
+except r.RuntimeWorkBusy: pass
+"""
+        publisher._run_checked(transaction, [sys.executable, "-B", "-c", child])
+        raise AtArticle()
+    monkeypatch.setattr(publisher, "_exact_publish_lane", before_article)
+    before = (q / "capacity-guard-state.json").read_bytes()
+    for run in ("one", "two"):
+        if run == "two":
+            (seed / "article.md").write_text("已發布文章")
+            _run_git(seed, "add", "article.md")
+            _run_git(seed, "commit", "-m", "article")
+        monkeypatch.setattr(sys, "argv", args + ["--exact-run-id", run])
+        with pytest.raises(AtArticle):
+            publisher.main()
+        assert observed[-1] == (_run_git(seed, "rev-parse", "HEAD"), {run})
+    assert observed[0][0] != observed[1][0]
+    assert (q / "capacity-guard-state.json").read_bytes() == before
+    helper = seed / "scripts/pantheon_content_runtime_manifest.py"
+    with helper.open("a") as stream:
+        stream.write("\n# 已變更\n")
+    _run_git(seed, "add", str(helper))
+    _run_git(seed, "commit", "-m", "helper drift")
+    with pytest.raises(publisher.PublishBlocked, match="驗證程式已漂移"):
+        publisher.main()
+    assert len(observed) == 2
+
+@pytest.mark.parametrize("extra", [
+    ["--exact-run-id", "additional"], ["--continuous-tick"], ["--skip-tests"],
+    ["--skip-release-gate"], ["--deployment-preflight"], ["--expected-push-mode", "no-push"], [],
+])
+def test_stopped_exact_refuses_mixed_or_incomplete_contract(monkeypatch, tmp_path, extra):
+    args = ["publisher", "--exact-run-id", "selected", "--push", "--max-runs", "1",
+            "--repo-root", str(tmp_path), "--queue-root", str(tmp_path), "--state-root", str(tmp_path),
+            "--all-stop-receipt", str(tmp_path / "unused"), "--all-stop-sha256", "1" * 64,
+            "--expected-repo-root", str(tmp_path), "--expected-queue-root", str(tmp_path),
+            "--expected-state-root", str(tmp_path), "--expected-runtime-sha", "2" * 40,
+            "--expected-push-mode", "push"]
+    if extra:
+        args += ["--expected-runtime-digest", "3" * 64]
+    monkeypatch.setattr(sys, "argv", args + extra)
+    monkeypatch.setattr(publisher.formal_runtime, "stopped_exact_publish_lease",
+                        lambda *a: pytest.fail("不完整參數不應取得准入"))
+    with pytest.raises(SystemExit):
+        publisher.main()

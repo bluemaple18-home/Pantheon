@@ -1716,6 +1716,93 @@ class PublisherGuardControllerUnit(unittest.TestCase):
                           "target_locales": ["zh-TW", "en"] if target_on else None,
                           "status": self.receipt()["status"]}))
 
+    def _publisher_paused_fixture(self):
+        """沿原 full fixture，只將新 manifest 明示為 Publisher 暫停。"""
+        self._mixed_previous_full_target_fixture(current_full=True)
+        previous = self.new
+        self.new = manifest.build_manifest(
+            **{field: Path(previous[field]) for field in manifest.PATH_FIELDS},
+            identity=previous["identity"], runtime_digest=previous["runtime_digest"],
+            config_version=previous["config_version"], generation=previous["generation"],
+            actor_head=previous["actor_head"],
+            python_executable=Path(previous["python_executable"]),
+            uv_executable=Path(previous["uv_executable"]) if previous.get("uv_executable") else None,
+            activation_scope="publisher_paused")
+        manifest.write_manifest(self.new_path, self.new)
+        self.plists = [path for path in self.plists if path.stem != PAIR[0]]
+        for path in self.plists:
+            raw = path.read_bytes()
+            for key in ("manifest_digest", "runtime_identity_digest"):
+                raw = raw.replace(previous[key].encode(), self.new[key].encode())
+            self.write_private(path, raw)
+        self.runner.target_labels = manifest.activation_service_labels(self.new)
+        self.runner.loaded[PAIR[0]] = False
+        self.runner.disabled = {PAIR[0]}
+        self.request = replace(self.request, staged_plists=tuple(self.plists))
+        self.paused_publisher_bytes = (self.launch / f"{PAIR[0]}.plist").read_bytes()
+
+    def _assert_publisher_stayed_paused(self):
+        self.assertFalse(self.runner.loaded[PAIR[0]])
+        self.assertEqual(self.runner.disabled, {PAIR[0]})
+        self.assertEqual((self.launch / f"{PAIR[0]}.plist").read_bytes(), self.paused_publisher_bytes)
+        self.assertFalse(any(event["action"] in {"enable-service", "bootstrap", "bootout", "install"}
+                             and event.get("label") == PAIR[0] for event in self.receipt()["events"]))
+
+    def test_publisher_paused_apply_and_idempotent_recover(self):
+        self._publisher_paused_fixture()
+        self.prepare(push_source=True)
+        self.assertEqual(self.apply()["status"], "HEALTHY")
+        self._assert_publisher_stayed_paused()
+        self.assertEqual(set(self.receipt()["health"]["services"]), set(manifest.SERVICE_LABELS) - {PAIR[0]})
+        self.assertTrue(all(self.runner.loaded[label] for label in self.runner.target_labels))
+        self.assertEqual(manifest.validate_barrier(self.barrier, self.new)["status"], "PASS")
+        mutations = list(self.runner.mutations())
+        self.assertEqual(self.recover()["status"], "HEALTHY")
+        self.assertEqual(self.runner.mutations(), mutations)
+        self._assert_publisher_stayed_paused()
+        self.assert_released()
+
+    def test_publisher_paused_partial_activation_recovers_without_publication(self):
+        self._publisher_paused_fixture()
+        self.prepare(push_source=True)
+        self.runner.bootstrap_failure = manifest.SERVICE_LABELS[-1]
+        with self.assertRaises(controller.PromotionError):
+            self.apply()
+        self.assertFalse(self.runner.loaded[PAIR[0]])
+        self.assertIn(PAIR[0], self.runner.disabled)
+        self.runner.bootstrap_failure = None
+        self.assertEqual(self.recover()["status"], "HEALTHY")
+        self._assert_publisher_stayed_paused()
+        self.assert_released()
+
+    def test_publisher_paused_rejects_foreign_topology_and_plist_drift(self):
+        for drift in ("enabled", "loaded", "plist", "upstream_disabled"):
+            with self.subTest(drift=drift):
+                case = PublisherGuardControllerUnit()
+                case.setUp()
+                try:
+                    case._publisher_paused_fixture()
+                    if drift == "enabled":
+                        case.runner.disabled.clear()
+                    elif drift == "loaded":
+                        case.runner.loaded[PAIR[0]] = True
+                    elif drift == "plist":
+                        case.prepare(push_source=True)
+                        path = case.launch / f"{PAIR[0]}.plist"
+                        path.write_bytes(path.read_bytes() + b"\n")
+                        with case.assertRaises(controller.PromotionError):
+                            case.apply()
+                        case.assertFalse(case.runner.loaded[PAIR[0]])
+                        case.assertIn(PAIR[0], case.runner.disabled)
+                        continue
+                    else:
+                        case.runner.disabled.add(manifest.SERVICE_LABELS[1])
+                    with case.assertRaises(controller.PromotionError):
+                        controller.plan_publisher_guard(case.request, runner=case.runner)
+                    case.assertFalse(case.runner.mutations())
+                finally:
+                    case.doCleanups()
+
     def test_full_to_full_locale_connection_enables_through_apply(self):
         self._assert_full_locale_connection_handoff(False, True)
 

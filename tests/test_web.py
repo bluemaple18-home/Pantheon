@@ -50,6 +50,7 @@ ARTICLE_CACHE_TOKEN = "four-locale-navigation-20261217-1"
 NATIVE_PUBLIC_ARTICLE_PATHS = [
     "/en/articles/astrology/v2-zodiac-aries-work",
     "/ko/articles/astrology/v2-zodiac-aries-work",
+    "/en/articles/astrology/v2-zodiac-gemini-work",
 ]
 
 INITIAL_FIRST_30_ARTICLE_PATHS = [

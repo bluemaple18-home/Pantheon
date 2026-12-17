@@ -82,6 +82,7 @@ def test_disabled_locale_existing_run_is_explicitly_held(native_vertical_repo,tm
 @pytest.mark.parametrize('disabled',[False,True])
 def test_runner_full_or_disabled_yields_before_claim_and_provider(native_vertical_repo,tmp_path,monkeypatch,disabled):
     root=native_vertical_repo;queue,state=tmp_path/'queue',tmp_path/'state'
+    monkeypatch.setenv('PANTHEON_RUNTIME_PUBLISHER_STATE_ROOT',str(state))
     monkeypatch.setattr(pipeline,'CREATE_INPUT_REPO_ROOT',root)
     source=pipeline.build_locale_matrix_source(root,'en',publisher.run_git(root,['rev-parse','origin/main'],None).strip())
     brief=pipeline.prepare_matrix_runs(root,'pending-before-policy',output_root=tmp_path/'runs',limit=1,

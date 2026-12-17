@@ -1908,3 +1908,47 @@ def test_stop_rejects_unbound_or_unresolved_prior_lineage(prior_resume_stop, dri
         assert journal.read_bytes() == original_journal
     failed = activation.load_action_receipt(stop["receipt_path"])
     assert failed["status"] == "BLOCKED" and not failed["mutation_started"]
+
+
+def test_boundary_unreaped_root_resamples_without_losing_orphan(boundary_replay, monkeypatch):
+    """ESRCH＋kill0存在只暫存；同群孤兒仍保持 active，直到原生證明消失。"""
+    prepare, journal, _calls, _births, _clock = boundary_replay
+    queried = _boundary_libproc(monkeypatch, {100: None, 101: (1, 9001, 1, 101)})
+    probes = []
+    def kill0(pid, sig):
+        assert sig == 0
+        probes.append(pid)
+        if len(probes) > 1:
+            raise ProcessLookupError(activation.errno.ESRCH, "gone")
+    monkeypatch.setattr(activation.os, "kill", kill0)
+    options, replies = prepare([
+        (("running", 100), ("running", 100), "100 1 9001 Z /bin/true\n", ""),
+        (("waiting", None), ("waiting", None), "101 1 9001 S /bin/sleep 300\n", ""),
+        (("waiting", None), ("waiting", None), "", ""),
+    ], real_birth=True)
+    result = activation.run_process_boundary(mode="observe", **options)
+    assert result["active"] == [101] and not result["resample_required"]
+    saved = activation.load_action_receipt(journal)
+    assert "100" not in saved["processes"] and saved["processes"]["101"]["birth"] == [1, 101]
+    assert saved["groups"] == [9001] and saved["seen_labels"] == []
+    assert queried.count(100) >= 2
+    _boundary_libproc(monkeypatch, {101: None})
+    assert activation.run_process_boundary(mode="drain", **options)["status"] == "DRAINED"
+    assert replies == []
+
+
+def test_boundary_unreaped_identity_deadline_stays_unknown(boundary_replay, monkeypatch):
+    """持續ESRCH但kill0存在不准排空成功，原deadline封UNKNOWN。"""
+    prepare, journal, calls, _births, _clock = boundary_replay
+    _boundary_libproc(monkeypatch, {100: None})
+    monkeypatch.setattr(activation.os, "kill", lambda pid, sig: None)
+    options, replies = prepare([
+        (("running", 100), ("running", 100), "100 1 9001 Z /bin/true\n", ""),
+    ] * 3, real_birth=True)
+    options["timeout_seconds"] = .25
+    with pytest.raises(activation.RuntimeActivationError, match="deadline exceeded"):
+        activation.run_process_boundary(mode="drain", **options)
+    saved = activation.load_action_receipt(journal)
+    assert saved["status"] == "UNKNOWN_OR_FAILED" and saved["processes"] == {}
+    assert saved["groups"] == [] and saved["seen_labels"] == []
+    assert not any(command[:2] == ["launchctl", "bootout"] for command in calls)

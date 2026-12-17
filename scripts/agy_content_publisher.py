@@ -75,6 +75,20 @@ _TRANSACTION_RUNTIME_AUTHORITY: ContextVar[tuple[Path, Path] | None] = ContextVa
     "publisher_transaction_runtime_authority",
     default=None,
 )
+@dataclass(frozen=True)
+class _StoppedExactPublication:
+    actor: Path
+    queue: Path
+    state: Path
+    run_id: str
+    head: str
+    digest: str
+    receipt: Path
+    receipt_sha256: str
+
+
+_STOPPED_EXACT: ContextVar[_StoppedExactPublication | None] = ContextVar("stopped_exact_publish", default=None)
+
 PROJECT_PYTHON_COMMAND = [
     os.environ.get("PANTHEON_RUNTIME_UV_EXECUTABLE", "uv"),
     "run",
@@ -1006,6 +1020,15 @@ def _validate_formal_runtime(
     ):
         _assert_transaction_runtime_matches(*transaction_authority)
         actor_root = transaction_authority[0]
+    stopped = _STOPPED_EXACT.get()
+    if stopped is not None:
+        if (actor_root, queue_root.resolve(), state_root.resolve()) != (stopped.actor, stopped.queue, stopped.state):
+            raise PublishBlocked("停止交接的 actor/queue/state 不符")
+        history = formal_runtime._validate_stopped_exact(stopped.queue, stopped.state, stopped.receipt, stopped.receipt_sha256)
+        if run_git(actor_root, ["rev-parse", "HEAD"], None) != stopped.head:
+            raise PublishBlocked("停止交接的執行版本已改變")
+        return {"historical_runtime": history, "status": "STOPPED_EXACT", "execution_actor": str(stopped.actor),
+                "execution_sha": stopped.head, "execution_digest": stopped.digest, "exact_run_id": stopped.run_id}
     return formal_runtime.validate_runtime_tick(
         "com.pantheon.agy-content-publisher",
         queue_root=queue_root.resolve(),
@@ -2732,12 +2755,29 @@ def _assert_clean_origin_head(repo_root: Path, git: GitRunner = run_git) -> str:
     return local
 
 
+_STOPPED_PROOF_SOURCES = ("scripts/pantheon_content_runtime_manifest.py", "scripts/pantheon_runtime_activation.py",
+                          "scripts/pantheon_content_capacity_guard.py")
+
+
+def _check_stopped_exact_base(binding: _StoppedExactPublication, base: str) -> None:
+    """文章提交可前進；歷史核對及 SH 准入的程式須與執行端相同。"""
+    if run_git(binding.actor, ["merge-base", binding.head, base], None) != binding.head:
+        raise PublishBlocked("停止交接的交易 base 非 expected HEAD 後代")
+    if run_git(binding.actor, ["diff", "--name-only", binding.head, base, "--", *_STOPPED_PROOF_SOURCES], None):
+        raise PublishBlocked("停止交接的證據驗證程式已漂移")
+
+
 def _assert_transaction_runtime_matches(repo_root: Path, transaction_root: Path) -> None:
     """避免 lagging actor 用舊 publisher runtime 操作較新的 origin/main。"""
     actor_manifest = runtime_manifest(repo_root)
     transaction_manifest = runtime_manifest(transaction_root)
     actor_digest = _runtime_manifest_digest(actor_manifest)
     transaction_digest = _runtime_manifest_digest(transaction_manifest)
+    if _STOPPED_EXACT.get() is not None and any(
+        (repo_root / path).read_bytes() != (transaction_root / path).read_bytes()
+        for path in _STOPPED_PROOF_SOURCES
+    ):
+        raise PublishBlocked("停止交接交易的證據驗證程式不同")
     if actor_manifest != transaction_manifest or actor_digest != transaction_digest:
         raise PublishBlocked(
             "publisher actor runtime digest differs from origin/main; "
@@ -2997,6 +3037,8 @@ def _isolated_transaction_worktree(
             if not _repo_clean(repo_root, git):
                 raise PublishBlocked("publisher actor worktree is not clean")
             remote_sha = git(repo_root, ["rev-parse", "origin/main"], None)
+            if stopped := _STOPPED_EXACT.get():
+                _check_stopped_exact_base(stopped, remote_sha)
             if transaction_name is None:
                 transaction_parent = Path(
                     tempfile.mkdtemp(prefix="transaction-", dir=state_root)
@@ -6404,7 +6446,27 @@ def apply_rewrite_release(repo_root: Path, release_id: str, candidates: list[dic
     return changed
 
 
-@formal_runtime.with_runtime_work_lease
+def _create_publish_work_lease(operation):
+    """只有本次已驗 SH 內、同一交易及單一 run 可重用外層租約。"""
+    ordinary = formal_runtime.with_runtime_work_lease(operation)
+
+    @functools.wraps(operation)
+    def guarded(repo_root, queue_root, state_root, **options):
+        stopped = _STOPPED_EXACT.get()
+        if stopped is None:
+            return ordinary(repo_root, queue_root, state_root, **options)
+        if (_TRANSACTION_RUNTIME_AUTHORITY.get() != (stopped.actor, repo_root)
+                or (queue_root, state_root) != (stopped.queue, stopped.state)
+                or _normalize_exact_run_ids(options.get("exact_run_ids")) != {stopped.run_id}
+                or options.get("max_runs") != 1 or options.get("dry_run") is not False
+                or not all(options.get(key) is True for key in ("push", "run_tests", "release_gate"))):
+            raise PublishBlocked("停止交接的巢狀交易與 exact 契約不符")
+        # 原 recoverable wrapper 的第一步會在同一 SH 重驗證據、actor 與 roots。
+        return operation(repo_root, queue_root, state_root, **options)
+    return guarded
+
+
+@_create_publish_work_lease
 @_recoverable_publish("create", "published")
 def publish_ready_runs(
     repo_root: Path,
@@ -7650,6 +7712,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--state-root", type=Path, default=Path(".work/content-publisher"))
     parser.add_argument("--max-runs", type=int, default=DEFAULT_MAX_RUNS)
     parser.add_argument("--exact-run-id", action="append")
+    parser.add_argument("--all-stop-receipt", type=Path)
+    parser.add_argument("--all-stop-sha256")
     parser.add_argument("--exact-fresh-ja-run-id")
     parser.add_argument("--prepare-exact-fresh-ja-source-run-id")
     parser.add_argument("--prepare-exact-fresh-ja-article-id")
@@ -7701,9 +7765,12 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-@formal_runtime.with_runtime_work_lease
-def main() -> int:
-    args = parse_args()
+def _run_publisher_cli(args: argparse.Namespace | None = None) -> int:
+    if args is None:
+        args = parse_args()
+    stopped = _STOPPED_EXACT.get()
+    if getattr(args, "all_stop_receipt", None) is not None and stopped is None:
+        raise PublishBlocked("停止交接缺少已驗工作租約")
 
     batch_new = bool(getattr(args, "batch_new", False))
     reconcile_push = bool(getattr(args, "reconcile_unresolved_push", False))
@@ -7847,7 +7914,7 @@ def main() -> int:
     runtime_receipt = _validate_formal_runtime(repo_root, queue_root, state_root)
     if batch_new and runtime_receipt.get("status") != "PASS":
         raise SystemExit("batch NEW requires formal runtime identity")
-    if not reconcile_push:
+    if not reconcile_push and stopped is None:
         _trim_configured_launchd_logs()
     contract_values = (
         getattr(args, "expected_repo_root", None),
@@ -7907,6 +7974,8 @@ def main() -> int:
     if manifest_authority is None and runtime_receipt.get("status") == "PASS":
         manifest_authority = runtime_receipt
     if all(value is not None for value in contract_values):
+        if stopped is not None:
+            run_git(repo_root, ["fetch", "origin", "main"], None)
         preflight = deployment_preflight(
             repo_root,
             queue_root,
@@ -7927,6 +7996,8 @@ def main() -> int:
                 else None
             ),
         )
+        if stopped is not None:
+            _check_stopped_exact_base(stopped, preflight["origin_main_sha"])
         if getattr(args, "deployment_preflight", False):
             print(json.dumps(preflight, ensure_ascii=False))
             return 0
@@ -8066,6 +8137,51 @@ def main() -> int:
             )
     print(json.dumps(result, ensure_ascii=False))
     return 0 if result.get("status") in {*SUCCESS_STATUSES, "ok"} else 1
+
+
+def _check_stopped_publisher_source(actor: Path) -> None:
+    """執行端不可由其他 checkout 匯入准入或發布程式。"""
+    for module_path in (__file__, formal_runtime.__file__, capacity_guard.__file__,
+                        capacity_guard.runtime_activation.__file__):
+        if Path(module_path).resolve() != actor / "scripts" / Path(module_path).name:
+            raise PublishBlocked("停止交接的載入程式與指定 actor 不符")
+
+
+_ordinary_publisher_cli = formal_runtime.with_runtime_work_lease(_run_publisher_cli)
+
+
+@functools.wraps(_run_publisher_cli)
+def main() -> int:
+    args = parse_args()
+    proof = getattr(args, "all_stop_receipt", None)
+    digest = getattr(args, "all_stop_sha256", None)
+    if proof is None and digest is None:
+        return _ordinary_publisher_cli(args)
+
+    ids = _normalize_exact_run_ids(args.exact_run_id)
+    if not ids or len(ids) != 1 or args.max_runs != 1 or not args.push:
+        raise SystemExit("停止交接只接受單一 exact run、max-runs 1 與 push")
+    # 只接受既有單篇 create 交易及完整 expected 契約，其他操作維持原停線。
+    allowed = {"repo_root", "queue_root", "state_root", "all_stop_receipt", "all_stop_sha256",
+               "exact_run_id", "max_runs", "push", "expected_repo_root", "expected_queue_root",
+               "expected_state_root", "expected_runtime_sha", "expected_runtime_digest", "expected_push_mode"}
+    if any(value for key, value in vars(args).items() if key not in allowed):
+        raise SystemExit("停止交接不支援其他模式、selector 或省略交易 gate")
+    if not all(getattr(args, key, None) for key in allowed) or args.expected_push_mode != "push":
+        raise SystemExit("停止交接需要完整 expected 契約與收據摘要")
+    actor = args.repo_root.resolve(strict=True)
+    queue = args.queue_root.resolve(strict=True)
+    state = (actor / args.state_root).resolve(strict=True)
+    run_id, = ids
+    binding = _StoppedExactPublication(actor, queue, state, run_id, args.expected_runtime_sha,
+                                       args.expected_runtime_digest, proof, digest)
+    with formal_runtime.stopped_exact_publish_lease(queue, state, run_id, proof, digest):
+        _check_stopped_publisher_source(actor)
+        token = _STOPPED_EXACT.set(binding)
+        try:
+            return _run_publisher_cli(args)
+        finally:
+            _STOPPED_EXACT.reset(token)
 
 
 if __name__ == "__main__":

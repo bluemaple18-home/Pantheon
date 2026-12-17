@@ -82,6 +82,26 @@ runtime manifest；不會載入 launchd、不會建立 run、不會呼叫模型�
 `--exact-run-id <run-id>`、`--max-runs 1`、`--deployment-preflight`、fixed actor
 SHA 與 runtime digest；任一漂移都 fail closed。
 
+### 全停後的單篇發布（本輪待驗收）
+
+需要先驗發布鏈時，沿原 `scripts.agy_content_publisher` 的單一
+`--exact-run-id` 與完整 `expected-*` 契約執行；其他語系與產稿排程不必一同啟動。
+已通過的稿件審查直接沿用，發布測試、交易、tag、push 及公開正文驗收照舊。
+
+全停證據以 `--all-stop-receipt` 與 `--all-stop-sha256` 交付原工作租約接點，
+不能以 standalone 的 `SKIPPED`、一般歷史 PASS 或目前沒有 PID 代替。
+取得原 SH 租約後，核對同事故與正式 roots 的原生 STOPPED／DRAINED、
+收據及原狀態身分、當下七服務皆 disabled／ABSENT，以及即時容量。
+收據漂移、程序未排空、服務再現、鎖忙或缺完整單篇契約時，均在交易前拒絕。
+
+此路徑保留原事故、恢復已用額度與發布重試歷史，不把停線狀態改寫成復機成功，
+不恢復排程。下一篇符合條件的核准稿仍走同一入口，只更換 selector，
+不得另加事故 ID、文章 ID、語系或個人路徑特例。
+
+完成須以原發布帳本與 commit／tag／push 結果對回同一稿件，再驗公開網址
+HTTP 200、可見正文及核准正文一致。單篇通過後才處理其他語系；
+其他語系缺核准稿時如實保留待辦，不重寫或略過品質審查。
+
 ### 題庫換版與日常發文入口
 
 題庫或 actor 換版沿 `scripts/pantheon_content_runtime_promotion.py` 的

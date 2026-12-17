@@ -1,6 +1,6 @@
 {
   "schemaVersion": "content-matrix-v2.0",
-  "total": 336,
+  "total": 338,
   "rows": [
     {
       "category": "astrology",
@@ -5909,6 +5909,34 @@
       "legacyArticleIds": [
         "V2-ZODIAC-PAIR-CAPRICORN-PISCES-LOVE"
       ]
+    },
+    {
+      "category": "astrology",
+      "entity": "Aries",
+      "entityType": "zodiac_sign",
+      "family": "zodiac",
+      "id": "ZODIAC-ARIES-MEETING-HANDOVER",
+      "intent": "A cultural reflection on meeting handovers through Aries symbolism, focused on recording decisions, unresolved questions and the next owner. Concrete examples and counterexamples frame discussion without diagnosing ability or predicting workplace outcomes.",
+      "primaryKeyword": "Aries meeting handover",
+      "priority": "V2-SINGLE",
+      "product": "astro",
+      "scenario": "work",
+      "section": "astro",
+      "title": "Aries meeting handover: Sharing notes and next steps"
+    },
+    {
+      "category": "astrology",
+      "entity": "Taurus",
+      "entityType": "zodiac_sign",
+      "family": "zodiac",
+      "id": "ZODIAC-TAURUS-SCHEDULE-CHANGES",
+      "intent": "A cultural reflection on schedule changes through Taurus symbolism, focused on confirming the revised time, responsibilities and unresolved constraints. Examples and limits support discussion without promising results or treating astrology as a personality diagnosis.",
+      "primaryKeyword": "Taurus schedule changes",
+      "priority": "V2-SINGLE",
+      "product": "astro",
+      "scenario": "work",
+      "section": "astro",
+      "title": "Taurus schedule changes: Confirming the revised plan"
     }
   ]
 }

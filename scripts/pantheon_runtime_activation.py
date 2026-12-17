@@ -1830,10 +1830,13 @@ def _process_birth_identity(
                     f"{pid}: bytes={count}, errno={error_number}, "
                     f"confirmation_errno={probe_error.errno}"
                 ) from probe_error
-            raise RuntimeActivationError(
-                f"process identity UNKNOWN: {pid}: bytes={count}, "
-                f"errno={error_number}, still_present=1"
-            )
+            # ESRCH 與 kill0 可在退出、尚未回收時同時成立；只進入原有界重取樣。
+            # 未取得 birth 不得提升 lineage／seen_labels，持續不明仍由原 deadline 拒絕。
+            record["_birth_pending"] = True
+            if not previous:
+                record["processes"][str(pid)] = {"birth": None, **dict(row)}
+            record["resample_required"] = True
+            return None
         raise RuntimeActivationError(
             f"process identity UNKNOWN: {pid}: bytes={count}, errno={error_number}"
         )
@@ -1984,6 +1987,9 @@ def run_process_boundary(
         for known_pid, previous in observed["processes"].items():
             if int(known_pid) not in rows:
                 if _process_birth_identity(int(known_pid), previous, observed) is not None:
+                    return False
+                # 暫時無birth不等於absence；此旗標只在本輪暫存，不能提升為終止證明。
+                if observed.get("_birth_pending"):
                     return False
         return True
 

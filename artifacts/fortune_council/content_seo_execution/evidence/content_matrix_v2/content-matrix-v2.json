@@ -5,7 +5,7 @@
     "mbti_pair": 680,
     "tarot": 390,
     "ziwei": 70,
-    "zodiac": 60,
+    "zodiac": 62,
     "zodiac_pair": 390
   },
   "generationRule": "一篇文章只處理一個單體或一組配對，並且只處理一個情境",
@@ -25159,8 +25159,36 @@
       "scenario": "長期相處",
       "section": "astro",
       "title": "雙魚座和雙魚座長期相處適合嗎？從互動差異、優勢與磨合方式判斷"
+    },
+    {
+      "category": "astrology",
+      "entity": "獅子座",
+      "entityType": "zodiac_sign",
+      "family": "zodiac",
+      "id": "ZODIAC-LEO-MEETING-HANDOFF",
+      "intent": "以獅子座的文化象徵觀察會議主持交接，聚焦如何整理決定、待辦與下一位主持的責任範圍；用實際情境及反例反思，不把星座當能力診斷或工作結果預測。",
+      "primaryKeyword": "獅子座會議交接",
+      "priority": "V2-SINGLE",
+      "product": "astro",
+      "scenario": "工作",
+      "section": "astro",
+      "title": "獅子座會議交接：主持換人時怎麼交代重點？"
+    },
+    {
+      "category": "astrology",
+      "entity": "處女座",
+      "entityType": "zodiac_sign",
+      "family": "zodiac",
+      "id": "ZODIAC-VIRGO-PLAN-CHANGE-CONFIRMATION",
+      "intent": "以處女座的文化象徵反思臨時改期時的溝通，聚焦確認新時間、交付範圍與尚未確認的條件；討論可觀察的做法與反例，不推斷人格或保證安排結果。",
+      "primaryKeyword": "處女座臨時改期",
+      "priority": "V2-SINGLE",
+      "product": "astro",
+      "scenario": "工作",
+      "section": "astro",
+      "title": "處女座臨時改期：先確認哪些細節，才能重新安排？"
     }
   ],
   "schemaVersion": "content-matrix-v2.0",
-  "total": 1720
+  "total": 1722
 }
