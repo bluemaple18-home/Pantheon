@@ -12,10 +12,37 @@ const object = (value) => value !== null && typeof value === "object" && !Array.
 const links = (items, fields) => Array.isArray(items) && items.every((item) => object(item)
   && fields.every((key) => typeof item[key] === "string"));
 
-function validContent(content, pathname) {
-  if (!object(content) || content.contentType !== "Article" || content.locale !== "zh-Hant"
-      || content.canonicalPath !== pathname || content.sourcePath !== pathname
-      || content.localeSourcePath !== pathname
+const SOURCE_ROUTE = /^\/articles\/(?!intents\/)[^/?#]+\/[^/?#]+$/;
+const LOCALIZED_ROUTE = /^\/(en|ja|ko)(\/articles\/[^/?#]+\/[^/?#]+)$/;
+const OG_LOCALES = { en: "en_US", ja: "ja_JP", ko: "ko_KR" };
+
+function validIdentity(content, pathname, version, sourceKind) {
+  if (version === 1) {
+    return SOURCE_ROUTE.test(pathname) && content.locale === "zh-Hant"
+      && content.sourcePath === pathname && content.localeSourcePath === pathname;
+  }
+  const route = pathname.match(LOCALIZED_ROUTE);
+  if (!route || !SOURCE_ROUTE.test(route[2])) return false;
+  const [, locale, sourcePath] = route;
+  if (content.locale !== locale || content.htmlLang !== locale || content.inLanguage !== locale
+      || content.ogLocale !== OG_LOCALES[locale] || content.slug !== pathname.split("/").at(-1)
+      || content.localeSourcePath !== content.sourcePath) return false;
+  if (sourceKind === "native") {
+    return content.sourcePath === pathname && content.localeSourceSha256 === ""
+      && content.languageLinks.length === 0;
+  }
+  if (sourceKind !== "translation" || content.sourcePath !== sourcePath
+      || !/^[a-f0-9]{64}$/.test(content.localeSourceSha256)) return false;
+  const locales = new Set(content.languageLinks.map((link) => link.locale));
+  return locales.size === content.languageLinks.length && locales.has(locale) && locales.has("zh-Hant")
+    && content.languageLinks.every((link) => link.hreflang === link.locale
+      && (link.locale === "zh-Hant" ? link.href === sourcePath
+        : Object.hasOwn(OG_LOCALES, link.locale) && link.href === `/${link.locale}${sourcePath}`));
+}
+
+function validContent(content, pathname, version, sourceKind, pagesPrerender) {
+  if (!object(content) || content.contentType !== "Article" || Object.hasOwn(content, "redirectTo")
+      || content.canonicalPath !== pathname
       || !STRING_FIELDS.every((key) => typeof content[key] === "string")
       || !["keywords", "tags", "displayTags"].every((key) => strings(content[key]))
       || !object(content.uiMessages) || !Object.values(content.uiMessages).every((value) => typeof value === "string")
@@ -28,32 +55,40 @@ function validContent(content, pathname) {
       || !Array.isArray(content.bodySections) || !content.bodySections.length
       || !content.bodySections.every((section) => object(section) && typeof section.heading === "string"
         && strings(section.paragraphs) && (section.links === undefined || links(section.links, ["label", "href", "kind"])))) return false;
-  if (!content.bodySections.some((section) => section.paragraphs.some((paragraph) => paragraph.trim()))) return false;
+  if (!validIdentity(content, pathname, version, sourceKind)
+      || !content.bodySections.some((section) => section.paragraphs.some((paragraph) => paragraph.trim()))) return false;
   try {
     const canonical = new URL(content.canonicalUrl);
     return /^https?:$/.test(canonical.protocol) && canonical.pathname === pathname
-      && !canonical.search && !canonical.hash;
+      && !canonical.search && !canonical.hash
+      && (!pagesPrerender || canonical.origin === "https://www.mysticpantheon.com");
   } catch {
     return false;
   }
 }
 
-// 新 article.js 以命名匯入核實缺資料保底能力，混入舊 loader 時在連結階段拒絕執行。
+// 以命名匯入檢查快取的 loader 能否驗證 Pages 新版身分。
 export const articleHydrationPayloadRequiredV1 = true;
+export const articleHydrationPayloadRequiredV2 = true;
 
-export async function loadArticleContent({ pathname, origin, defaults = {}, payload, legacy, requirePayload = false }) {
-  // 外語與集合／raw 沿原 builder；不可套用中文 payload。
+export async function loadArticleContent({
+  pathname, origin, defaults = {}, payload, legacy, requirePayload = false, pagesPrerender = false,
+}) {
   const canonicalPath = pathname.replace(/\/$/, "");
-  if (requirePayload && (!/^\/articles\/(?!intents\/)[^/]+\/[^/]+$/.test(canonicalPath) || payload == null)) return null;
-  if (!/^\/articles\/(?!intents\/)[^/]+\/[^/]+$/.test(canonicalPath) || payload == null) {
+  if (payload == null) {
+    return requirePayload ? null : legacy(pathname, origin, defaults);
+  }
+  if (!SOURCE_ROUTE.test(canonicalPath) && !requirePayload && !pagesPrerender) {
     return legacy(pathname, origin, defaults);
   }
   try {
     const envelope = JSON.parse(payload);
-    if (envelope.version !== 1 || envelope.path !== canonicalPath || !validContent(envelope.content, canonicalPath)) return null;
-    return { ...envelope.content, canonicalUrl: `${origin}${canonicalPath}` };
+    if (!object(envelope) || envelope.path !== canonicalPath
+        || (envelope.version !== 1 && !(envelope.version === 2 && requirePayload && pagesPrerender))
+        || !validContent(envelope.content, canonicalPath, envelope.version, envelope.sourceKind, pagesPrerender)) return null;
+    return pagesPrerender ? envelope.content : { ...envelope.content, canonicalUrl: `${origin}${canonicalPath}` };
   } catch {
-    // 壞資料不得清掉已存在的 SSR 正文，也不重載全站來掩蓋錯誤。
+    // 壞資料保留 SSR 正文，不重載全站文章。
     return null;
   }
 }

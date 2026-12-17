@@ -11,15 +11,21 @@ export function applyArticleSeo(content, dom, origin) {
   dom.twitterDescription.content = content.description;
   dom.answerText.textContent = content.answer;
   syncOgLocale(content);
-  syncAlternateLinks(content, origin);
-  syncSiteEntityJsonLd(content);
-  writeJsonLd(dom.breadcrumbJsonLd, buildBreadcrumbJsonLd(content, origin));
-  writeJsonLd(dom.articleJsonLd, buildArticleJsonLd(content, origin));
-  writeJsonLd(dom.faqJsonLd, buildFaqJsonLd(content));
+  if (!dom.pagesPrerender) {
+    syncAlternateLinks(content, origin);
+    syncSiteEntityJsonLd(content);
+    writeJsonLd(dom.articleJsonLd, buildArticleJsonLd(content, origin));
+    writeJsonLd(dom.faqJsonLd, buildFaqJsonLd(content));
+  }
+  if (!dom.pagesPrerender || content.locale === "ko") {
+    const breadcrumbOrigin = dom.pagesPrerender ? new URL(content.canonicalUrl).origin : origin;
+    writeJsonLd(dom.breadcrumbJsonLd, buildBreadcrumbJsonLd(content, breadcrumbOrigin));
+  }
 }
 
 export function buildBreadcrumbJsonLd(content, origin) {
-  const articlesHubPath = content.articlesHubPath || "/articles";
+  // 韓文沒有獨立文章總入口，沿可直接使用的共用總入口。
+  const articlesHubPath = content.locale === "ko" ? "/articles" : content.articlesHubPath || "/articles";
   const latestArticlesLabel = content.uiMessages?.latestArticles || "最新文章";
   const items = [
     { name: "Pantheon", item: `${origin}${articlesHubPath}` },
