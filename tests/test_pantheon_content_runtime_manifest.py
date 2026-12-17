@@ -1720,8 +1720,8 @@ def _publisher_route_plist(tmp_path):
 def test_publisher_route_pin_matches_coordinator_identity(tmp_path, monkeypatch):
     from scripts import agy_seo_copy_pipeline as pipeline
     manifest, path, route = _publisher_route_plist(tmp_path)
-    assert route.digest == "1ed24743202ff953bf32d07d570602e61c77194df45889cabc93b13495945e0e"
-    assert route.routes["writer"][0] == "gemini-3.5-flash-lite"
+    assert route.digest == "b1a26d51666346f91cee79b9f298cbb7b0a52cba30fe6aa08d2a6f1f5325901a"
+    assert route.routes["writer"][0] == "gemini-3.5-flash"
     assert route.routes["reviewer"][0] == "gemini-3.1-flash-lite"
     assert runtime.publisher_plist_preflight(manifest, path)["status"] == "PASS"
     for key, value in plistlib.loads(path.read_bytes())["EnvironmentVariables"].items():
@@ -1748,7 +1748,7 @@ def test_publisher_route_pin_fails_closed(tmp_path, defect):
         from scripts import agy_seo_copy_pipeline as pipeline
         pin = Path(env["AGY_GEMINI_MODEL_ROUTE_CONFIG"])
         data = json.loads(pin.read_bytes())
-        data["routes"]["writer"] = ["gemini-3.5-flash"]
+        data["routes"]["writer"] = ["gemini-3.5-flash-lite"]
         pin.write_text(json.dumps(data))
         changed = pipeline.load_model_route_config(pin)
         other = pin.with_name(f"model-route-config-{changed.digest}.json")

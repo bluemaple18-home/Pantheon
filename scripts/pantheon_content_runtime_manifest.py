@@ -773,6 +773,8 @@ def _validate_actor_head(actor_root: Path, expected_head: str) -> None:
 
 
 PUBLISHER_GUARD_SCOPE = "publisher_guard"
+PUBLISHER_PAUSED_SCOPE = "publisher_paused"
+PUBLISHER_PAUSED_LABELS = tuple(label for label in SERVICE_LABELS if label != SERVICE_LABELS[0])
 PUBLISHER_GUARD_LABELS = (
     "com.pantheon.agy-content-publisher",
     "com.pantheon.content-capacity-guard",
@@ -780,12 +782,14 @@ PUBLISHER_GUARD_LABELS = (
 
 
 def activation_service_labels(manifest: dict[str, Any]) -> tuple[str, ...]:
-    """預設保留七服務；只有 manifest 明示的兩服務 scope 可縮小啟用權威。"""
+    """沿既有 scope 封定啟用集合；發布暫停只啟用五個 producer 與 Guard。"""
     if "activation_scope" not in manifest:
         return SERVICE_LABELS
-    if manifest["activation_scope"] != PUBLISHER_GUARD_SCOPE:
-        raise RuntimeManifestError("runtime activation scope is invalid")
-    return PUBLISHER_GUARD_LABELS
+    if manifest["activation_scope"] == PUBLISHER_GUARD_SCOPE:
+        return PUBLISHER_GUARD_LABELS
+    if manifest["activation_scope"] == PUBLISHER_PAUSED_SCOPE:
+        return PUBLISHER_PAUSED_LABELS
+    raise RuntimeManifestError("runtime activation scope is invalid")
 
 
 def _manifest_digest(payload: dict[str, Any]) -> str:
@@ -1546,7 +1550,7 @@ def parse_args() -> argparse.Namespace:
     create.add_argument("--actor-head", required=True)
     create.add_argument("--python-executable", type=Path, required=True)
     create.add_argument("--uv-executable", type=Path)
-    create.add_argument("--activation-scope", choices=[PUBLISHER_GUARD_SCOPE])
+    create.add_argument("--activation-scope", choices=[PUBLISHER_GUARD_SCOPE, PUBLISHER_PAUSED_SCOPE])
     create.add_argument("--attended-capacity-window")
     create.add_argument("--output", type=Path, required=True)
     field = subparsers.add_parser("field")

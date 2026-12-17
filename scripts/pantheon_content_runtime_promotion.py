@@ -2174,7 +2174,7 @@ def _pg_previous_authorities(request, commands, current):
                 _pg_require(receipt.get(key) == value, f"current pair authority mismatch: {label} {key}")
             runtime_manifest.validate_barrier(
                 Path(current["publisher_state_root"]) / f"four-lane-activation-{current['generation']}.barrier", current)
-            if current_labels == runtime_manifest.SERVICE_LABELS:
+            if current_labels in (runtime_manifest.SERVICE_LABELS, runtime_manifest.PUBLISHER_PAUSED_LABELS):
                 _pg_require(type(payload.get("StartInterval")) is int
                             and payload["StartInterval"] == (300 if label == PUBGUARD_LABELS[1] else 60)
                             and "KeepAlive" not in payload and payload.get("RunAtLoad") is True,
@@ -2206,7 +2206,8 @@ def _pg_check_previous(request, receipt, commands):
         return
     activation = _pg_activation()
     current_full = runtime_manifest.activation_service_labels(
-        _pg_load_manifest(request.old_manifest_path, commands)) == runtime_manifest.SERVICE_LABELS
+        _pg_load_manifest(request.old_manifest_path, commands)) in (
+            runtime_manifest.SERVICE_LABELS, runtime_manifest.PUBLISHER_PAUSED_LABELS)
     disabled = sorted(activation.read_disabled_service_labels(_pg_target_labels(plan), runner=commands))
     initial = set(plan["previous_disabled"])
     enabled_by_us = {event.get("label") for event in receipt["events"] if event["action"] == "enable-service"}
@@ -2301,6 +2302,16 @@ def _pg_coordinator_locale_connection(previous, target):
 
 
 def _pg_check_five(request, commands, plan):
+    if _pg_target_labels(plan) == runtime_manifest.PUBLISHER_PAUSED_LABELS:
+        # 暫停是本輪交易的必要前提；只讀核對，不接管或啟動 Publisher。
+        label = PUBGUARD_LABELS[0]
+        observed = _pg_observe(request, commands, (label,))
+        _pg_require(observed[label]["topology"] == "ABSENT"
+                    and _pg_activation().read_disabled_service_labels((label,), runner=commands) == {label},
+                    "paused Publisher must remain ABSENT and disabled")
+        _pg_require(_pg_activation().capture_file_identity(request.launch_agents_dir / f"{label}.plist")
+                    == plan["paused_publisher"], "paused Publisher plist identity drift")
+        return observed
     if _pg_target_labels(plan) != PUBGUARD_LABELS:
         return {}
     labels = tuple(label for label in runtime_manifest.SERVICE_LABELS if label not in PUBGUARD_LABELS)
@@ -2466,15 +2477,21 @@ def _pg_spec(request: PublisherGuardRequest, commands, *, receipt=None, restorin
     _pg_window_pair(request, old, new)
     helper = getattr(runtime_manifest, "activation_service_labels", None)
     labels = helper(new) if helper is not None else ()
-    _pg_require(labels in (PUBGUARD_LABELS, runtime_manifest.SERVICE_LABELS),
+    _pg_require(labels in (PUBGUARD_LABELS, runtime_manifest.SERVICE_LABELS, runtime_manifest.PUBLISHER_PAUSED_LABELS),
                 "publisher_guard manifest support required")
-    full = labels == runtime_manifest.SERVICE_LABELS
+    full = labels != PUBGUARD_LABELS
+    if labels == runtime_manifest.PUBLISHER_PAUSED_LABELS:
+        _pg_require(not request.controlled_quiesce and not request.capacity_stop_handoff
+                    and request.attended_capacity_window is None
+                    and helper(old) in (runtime_manifest.SERVICE_LABELS, runtime_manifest.PUBLISHER_PAUSED_LABELS),
+                    "paused Publisher requires ordinary full/paused handoff")
     if request.controlled_quiesce:
         _pg_require(full and "activation_scope" not in old and helper(old) == runtime_manifest.SERVICE_LABELS,
                     "controlled quiesce requires full->full")
     if full:
-        _pg_require("activation_scope" not in new and helper(old) in (PUBGUARD_LABELS, runtime_manifest.SERVICE_LABELS),
-                    "full target requires current publisher_guard or full authority")
+        _pg_require(("activation_scope" not in new or new["activation_scope"] == runtime_manifest.PUBLISHER_PAUSED_SCOPE)
+                    and helper(old) in (PUBGUARD_LABELS, runtime_manifest.SERVICE_LABELS, runtime_manifest.PUBLISHER_PAUSED_LABELS),
+                    "full target requires current publisher_guard, full or paused authority")
     _pg_require(new["service_labels"] == list(runtime_manifest.SERVICE_LABELS), "registration set changed")
     for field in ("queue_root", "publisher_state_root", "log_root"):
         _pg_require(old[field] == new[field], f"shared {field} changed")
@@ -2601,6 +2618,9 @@ def _pg_spec(request: PublisherGuardRequest, commands, *, receipt=None, restorin
         "shutdown_lease": activation.capture_file_identity(state / "runtime-work.lock"),
         **({"release": release} if release is not None else {}),
         "staged_plists": staged,
+        **({"paused_publisher": activation.capture_file_identity(
+            request.launch_agents_dir / f"{PUBGUARD_LABELS[0]}.plist")}
+           if labels == runtime_manifest.PUBLISHER_PAUSED_LABELS else {}),
         **({"target_labels": list(labels)} if full else {
             "five_plists": {label: activation.capture_file_identity(request.launch_agents_dir / f"{label}.plist")
                             for label in runtime_manifest.SERVICE_LABELS if label not in PUBGUARD_LABELS}}),
@@ -3665,14 +3685,16 @@ def plan_publisher_guard(request: PublisherGuardRequest, *, runner=None) -> dict
                             request.launch_agents_dir / f"{label}.plist") for label in labels}
     if labels != PUBGUARD_LABELS:
         current = _pg_load_manifest(request.old_manifest_path, commands)
-        current_full = runtime_manifest.activation_service_labels(current) == runtime_manifest.SERVICE_LABELS
+        current_full = runtime_manifest.activation_service_labels(current) in (
+            runtime_manifest.SERVICE_LABELS, runtime_manifest.PUBLISHER_PAUSED_LABELS)
         # 接受已停止但權威完整的 publisher；ABSENT 不取代後續 EX／後代程序檢查。
         _pg_require(all(previous[label]["topology"] in (
                         {"ABSENT"} if request.controlled_quiesce else {"LOADED"} if current_full else
                         {"LOADED", "ABSENT"} if label == PUBGUARD_LABELS[0] else
                         {"LOADED"} if label == PUBGUARD_LABELS[1] else {"ABSENT"})
                         for label in labels), "mixed previous topology mismatch")
-        plan["previous_authorities"] = _pg_previous_authorities(request, commands, current)
+        plan["previous_authorities"] = {label: item for label, item in
+            _pg_previous_authorities(request, commands, current).items() if label in labels}
         plan["startup_semantics"] = {
             label: {"previous": _pg_startup_semantics(plistlib.loads(
                         (request.launch_agents_dir / f"{label}.plist").read_bytes())),
