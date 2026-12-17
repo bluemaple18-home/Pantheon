@@ -361,11 +361,6 @@ def render_locale_chrome(markup: str, content: dict[str, Any], breadcrumb: dict 
             switch.append(f'<a href="{href}" hreflang="{candidate}" lang="{candidate}" data-locale="{candidate}">{label}</a>')
         else:
             switch.append(f'<span class="is-unavailable" aria-disabled="true" title="{html.escape(unavailable, quote=True)}" lang="{candidate}" data-locale="{candidate}">{label}</span>')
-    markup = re.sub(
-        r'<div\b[^>]* data-language-switcher[^>]*>.*?</div>',
-        lambda _: '<div class="article-language-switcher" role="group" aria-label="' + html.escape(language_label, quote=True) + '" data-language-switcher>' + "".join(switch) + '</div>',
-        markup, count=1, flags=re.S,
-    )
     links = "".join(f'<a href="{prefix}/articles/{key}">{html.escape(str(ui.get(key) or label))}</a>'
                     for key, label in zip(("fortune", "personality", "tarot", "astro"), category_labels))
     markup = re.sub(r'(<nav\b[^>]*class="article-primary-nav[^>]*>).*?(</nav>)',
@@ -377,6 +372,11 @@ def render_locale_chrome(markup: str, content: dict[str, Any], breadcrumb: dict 
     markup = re.sub(r'(<strong class="ui-brand-title">).*?(</strong>)', lambda m: m[1] + html.escape(latest) + m[2], markup, count=1, flags=re.S)
     markup = re.sub(r'(<a class="ui-button ui-button-secondary" href="[^"]+">).*?(</a>)',
                     lambda m: m[1] + html.escape(str(ui.get("popularArticles") or latest)) + m[2], markup, count=1, flags=re.S)
+    markup = re.sub(
+        r'<div\b[^>]* data-language-switcher[^>]*>.*?</div>',
+        lambda _: '<div class="article-language-switcher" role="group" aria-label="' + html.escape(language_label, quote=True) + '" data-language-switcher>' + "".join(switch) + '</div>',
+        markup, count=1, flags=re.S,
+    )
     if breadcrumb:
         items = breadcrumb["itemListElement"]
         def anchor(item, marker="", hidden=False):

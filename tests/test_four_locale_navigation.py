@@ -116,6 +116,13 @@ def test_pages_collections_are_indexable_ssr_with_four_language_controls(pages_s
     assert 'http-equiv="refresh"' not in markup
     assert 'data-language-switcher' in markup
     assert set(re.findall(r'data-locale="([^"]+)"', markup)) == set(LOCALES)
+    targets = {candidate: href for href, candidate in re.findall(r'<a\b[^>]*href="([^"]+)"[^>]*data-locale="([^"]+)"', markup)}
+    source_path = path[len(locale) + 1:]
+    for candidate in LOCALES:
+        if candidate != locale:
+            prefix = "" if candidate == "zh-Hant" else "/" + candidate
+            assert targets[candidate] == prefix + source_path
+
     assert 'article-hydration-entry-v1.js' not in markup
     assert re.search(r'<section[^>]*data-article-body>.*?<a href=', markup, re.S)
     schema = json.loads(script_json(markup, "article-jsonld"))
@@ -144,3 +151,13 @@ def test_all_foreign_pages_have_no_source_language_content_links(pages_site):
             count += 1
     assert count > 15
     assert not failures, failures[:20]
+
+
+def test_root_language_switch_keeps_the_chinese_destination():
+    from main import render_locale_chrome
+    html = '<div class="article-language-switcher" data-language-switcher></div><a href="/articles">Pantheon</a>'
+    content = {"locale": "ko", "canonicalUrl": ORIGIN + "/ko/articles", "articlesHubPath": "/ko/articles",
+               "uiMessages": {}, "languageLinks": [{"locale": "zh-Hant", "href": "/articles", "label": "繁體中文"}]}
+    rendered = render_locale_chrome(html, content)
+    assert re.search(r'<a href="/articles"[^>]*data-locale="zh-Hant"', rendered)
+    assert '<a href="/ko/articles">Pantheon</a>' in rendered

@@ -16,7 +16,7 @@
      if (meta.get("content_type") != "Article"
              or not isinstance(path, str)
              or re.fullmatch(r"/articles/[^/]+/[^/]+", path) is None
-@@ -424,23 +430,53 @@
+@@ -424,23 +430,39 @@
      # Raw shell supports file:// preview; HTTP responses keep site-root asset URLs.
      markup = markup.replace('href="static/', 'href="/static/').replace('src="static/', 'src="/static/')
      payload = _article_hydration_payload(meta)
@@ -56,26 +56,12 @@
      published = meta.get("published", ARTICLE_PUBLISHED_DATE)
      updated = meta.get("updated", ARTICLE_UPDATED_DATE)
      main_jsonld, breadcrumb_jsonld, faq_jsonld = build_raw_jsonld(meta)
-+    if korean_breadcrumb := meta.get("pages_breadcrumb"):
-+        breadcrumb_jsonld = korean_breadcrumb
-+        crumbs = korean_breadcrumb["itemListElement"]
-+        anchors = [
-+            f'<a href="{html.escape(item["item"], quote=True)}"'
-+            f'{" data-product-crumb" if item["position"] == 3 else ""}>'
-+            f'{html.escape(item["name"], quote=False)}</a>'
-+            for item in crumbs[:-1]
-+        ]
-+        anchors.append(f'<span aria-current="page" data-title-crumb>{html.escape(crumbs[-1]["name"], quote=False)}</span>')
-+        separator = '<span aria-hidden="true">/</span>'
-+        anchors[2] = '<span aria-hidden="true" data-product-separator>/</span>' + anchors[2]
-+        anchors[-1] = '<span aria-hidden="true" data-title-separator>/</span>' + anchors[-1]
-+        markup = re.sub(r'(<nav\b[^>]* data-breadcrumb>).*?(</nav>)',
-+                        lambda match: f'{match[1]}{separator.join(anchors[:2])}{"".join(anchors[2:])}{match[2]}',
-+                        markup, count=1, flags=re.S)
++    if pages_breadcrumb := meta.get("pages_breadcrumb"):
++        breadcrumb_jsonld = pages_breadcrumb
      markup = re.sub(r"<title>.*?</title>", f"<title>{page_title}</title>", markup, count=1)
      markup = replace_meta_content(markup, "name", "description", description)
      markup = replace_meta_content(markup, "property", "og:title", meta["page_title"])
-@@ -460,7 +496,7 @@
+@@ -460,7 +482,7 @@
      )
      markup = re.sub(
          r'(<script type="application/ld\+json" id="breadcrumb-jsonld">).*?(</script>)',
