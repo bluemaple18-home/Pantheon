@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1833] - 2026-12-17
+
+- Release tag：`v0.3.1833`
+- 公開文章總數：1355
+- 發布範圍：只換版選題、寫稿、審稿與容量守衛；既有 activation scope 明示 `publisher_paused`，發布器保持 disabled／ABSENT 與原設定，沒有新增公開文章。四語正式矩陣各補兩個新題，沿原已審配額暫掛修正累積核准稿；不重寫舊文，不改模型、品質、配額與重試上限。
+- 驗證：原 controller／manifest 受影響 158 項與 134 個子案例通過（156＋兩項舊模型 fixture 契約同步）；新增暫停換版、原 receipt 故障復原與漂移拒絕通過。原四語資料與配額驗證沿用；最新主線 web 修正原樣整合。active 仍可能保留舊失敗摘要，狀態與原 job 回件為準，不清除 transport 歷史。
+- 證據：`.work/guard-busy-retry-20261215/formal-release-20261216/single-publication-1830/publisher-paused-compat-20261217/`；正式換版及核准稿數依原控制器與實際 Reviewer 回件判定。
+
 ## [0.3.1832] - 2026-12-17
 
 - Release tag：`v0.3.1832`
