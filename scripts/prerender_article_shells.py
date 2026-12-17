@@ -159,6 +159,8 @@ def add_unique_link(links: list[dict[str, str]], href: str, label: str, current_
 
 
 def build_internal_links(article: dict[str, str], articles: list[dict[str, str]]) -> list[dict[str, str]]:
+    locale = article.get("locale", "zh-Hant")
+    articles = [item for item in articles if item.get("locale", "zh-Hant") == locale]
     route = article["route"]
     category = article_category(route)
     product_hub = article.get("product_hub") or category
@@ -282,6 +284,7 @@ def build_prerender_articles() -> list[dict[str, Any]]:
 
 
 def build_prerender_hubs(articles: list[dict[str, str]]) -> list[dict[str, str]]:
+    articles = [article for article in articles if article.get("locale", "zh-Hant") == "zh-Hant"]
     hubs = []
     for product, hub in PRODUCT_HUBS.items():
         route = f"/articles/{product}"
@@ -899,7 +902,8 @@ ARTICLE_HUB_CARDS_END = "<!-- END GENERATED ARTICLE HUB CARDS -->"
 
 def update_articles_hub_cards() -> Path:
     cards = sorted(
-        (article["hubCard"] for article in PRERENDER_ARTICLES if "hubCard" in article),
+        (article["hubCard"] for article in PRERENDER_ARTICLES
+         if "hubCard" in article and article.get("locale", "zh-Hant") == "zh-Hant"),
         key=lambda card: card["position"],
     )
     rendered = []

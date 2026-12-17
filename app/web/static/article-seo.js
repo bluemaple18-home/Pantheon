@@ -17,15 +17,15 @@ export function applyArticleSeo(content, dom, origin) {
     writeJsonLd(dom.articleJsonLd, buildArticleJsonLd(content, origin));
     writeJsonLd(dom.faqJsonLd, buildFaqJsonLd(content));
   }
-  if (!dom.pagesPrerender || content.locale === "ko") {
+  if (!dom.pagesPrerender || (content.locale && content.locale !== "zh-Hant")) {
     const breadcrumbOrigin = dom.pagesPrerender ? new URL(content.canonicalUrl).origin : origin;
     writeJsonLd(dom.breadcrumbJsonLd, buildBreadcrumbJsonLd(content, breadcrumbOrigin));
   }
 }
 
 export function buildBreadcrumbJsonLd(content, origin) {
-  // 韓文沒有獨立文章總入口，沿可直接使用的共用總入口。
-  const articlesHubPath = content.locale === "ko" ? "/articles" : content.articlesHubPath || "/articles";
+  // 集合入口與文章沿同一語系；只有未指定語系的舊頁沿中文預設。
+  const articlesHubPath = content.articlesHubPath || "/articles";
   const latestArticlesLabel = content.uiMessages?.latestArticles || "最新文章";
   const items = [
     { name: "Pantheon", item: `${origin}${articlesHubPath}` },

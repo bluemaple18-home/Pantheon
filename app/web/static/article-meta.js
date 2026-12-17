@@ -11,7 +11,7 @@ import {
   listTopicRecords,
   listArticlesForTopic,
   listPublicTagLabelsForArticle,
-} from "./article-registry.js?v=agy-auto-new-v1-20261217-007-01";
+} from "./article-registry.js?v=four-locale-navigation-20261217-1";
 import {
   ARTICLE_LOCALE_CONFIG,
   ARTICLE_UI_MESSAGES,
@@ -22,7 +22,7 @@ import {
   listArticleLocaleRecords,
   localizedArticlePath,
   parseArticleLocalePath,
-} from "./article-locales.js?v=agy-auto-new-v1-20261217-007-01";
+} from "./article-locales.js?v=four-locale-navigation-20261217-1";
 import { SECOND_BATCH_ARTICLE_BODY_LIBRARY } from "./article-bodies-second-batch.js?v=article-content-20260714-1";
 import { NEXT_30_ARTICLE_BODY_LIBRARY } from "./article-bodies-next-30.js?v=article-content-20260714-1";
 import { SCALE_44_ARTICLE_BODY_LIBRARY } from "./article-bodies-scale-44.js?v=article-content-20260714-2";
@@ -3737,6 +3737,134 @@ function buildArticleContentFromView(view) {
   };
 }
 
+// 語系清單是現有文章與翻譯資料的檢視，不建立第二份內容登錄表。
+const COLLECTION_MESSAGES = {
+  "zh-Hant": { summary: "依分類瀏覽已發布文章，閱讀與導覽維持目前語言。", empty: "這個分類目前還沒有此語言的文章。", topics: "主題文章" },
+  en: { summary: "Browse published articles by category and keep reading in English.", empty: "There are no published English articles in this collection yet.", topics: "Topic articles" },
+  ja: { summary: "公開済みの記事を分類から探し、日本語のまま読み進められます。", empty: "この分類には、まだ公開済みの日本語記事がありません。", topics: "テーマ別の記事" },
+  ko: { summary: "분류별로 발행된 글을 찾아보고 한국어로 계속 읽어 보세요.", empty: "이 분류에는 아직 발행된 한국어 글이 없습니다.", topics: "주제별 글" },
+};
+
+function localeEntries(locale, context) {
+  context.localeEntries ||= new Map();
+  if (context.localeEntries.has(locale)) return context.localeEntries.get(locale);
+  const byId = new Map(context.records.map((article) => [article.id, article]));
+  const entries = locale === DEFAULT_ARTICLE_LOCALE
+    ? context.records.map((article) => ({ article, path: getArticlePath(article), sourcePath: getArticlePath(article), title: article.title }))
+    : listArticleLocaleRecords().filter((record) => record.locale === locale && record.title && record.bodySections?.length)
+      .flatMap((record) => {
+        const article = record.origin === "native" ? { ...record, id: record.articleId } : byId.get(record.articleId);
+        if (!article || (record.origin !== "native" && record.sourcePath !== getArticlePath(article))) return [];
+        const path = record.origin === "native" ? record.canonicalPath : localizedArticlePath(record.sourcePath, locale);
+        return path ? [{ article, record, path, sourcePath: record.origin === "native" ? path : record.sourcePath, title: record.title }] : [];
+      });
+  const unique = [...new Map(entries.map((entry) => [entry.path, entry])).values()];
+  context.localeEntries.set(locale, unique);
+  return unique;
+}
+
+function collectionEntries(route, locale, context) {
+  let entries = localeEntries(locale, context);
+  if (route.product) entries = entries.filter(({ article }) => article.product === route.product || article.articleCategory === route.product
+    || (route.product === "astro" && article.articleCategory === "astrology"));
+  if (route.topic) {
+    const ids = new Set(listArticlesForTopic(route.topic).map((article) => article.id));
+    entries = entries.filter(({ article }) => ids.has(article.id) || getArticleTopicSlugs(article, context).includes(route.topic));
+  }
+  return entries;
+}
+
+function localeTopicLabel(route, locale, context) {
+  const ui = ARTICLE_UI_MESSAGES[locale];
+  if (ui[route.topic]) return ui[route.topic];
+  for (const entry of collectionEntries(route, locale, context)) {
+    const label = (entry.record?.tags || []).find((tag) => getTopicForLabel(tag)?.slug === route.topic);
+    if (label) return label;
+  }
+  return humanizeSlug(route.topic);
+}
+
+function buildLocaleCollection(route, locale, origin, defaults, context) {
+  const ui = ARTICLE_UI_MESSAGES[locale];
+  const config = ARTICLE_LOCALE_CONFIG[locale];
+  const copy = COLLECTION_MESSAGES[locale];
+  const sourcePath = route.topic ? `/topics/${route.topic}` : route.product ? `/articles/${route.product}` : "/articles";
+  const canonicalPath = localizedArticlePath(sourcePath, locale);
+  const entries = collectionEntries(route, locale, context);
+  const title = route.topic ? `${copy.topics}: ${localeTopicLabel(route, locale, context)}` : route.product ? ui[route.product] || ui.latestArticles : ui.latestArticles;
+  const product = route.product || "";
+  const languageLinks = Object.keys(ARTICLE_LOCALE_CONFIG).filter((candidate) => !route.topic
+    || candidate === DEFAULT_ARTICLE_LOCALE || collectionEntries(route, candidate, context).length).map((candidate) => ({
+    locale: candidate, label: ARTICLE_LOCALE_CONFIG[candidate].label,
+    hreflang: ARTICLE_LOCALE_CONFIG[candidate].hreflang, href: localizedArticlePath(sourcePath, candidate),
+  }));
+  return {
+    title, contentType: "CollectionPage", pageTitle: `${title} | Pantheon`, description: copy.summary,
+    locale, htmlLang: config.htmlLang, inLanguage: config.inLanguage, ogLocale: config.ogLocale,
+    uiMessages: ui, canonicalPath, sourcePath, canonicalUrl: `${origin}${canonicalPath}`,
+    product, productLabel: title, productHref: canonicalPath, productSchemaHref: canonicalPath,
+    articlesHubPath: localizedArticlePath("/articles", locale), languageLinks,
+    section: route.topic ? "topics" : product, productCrumb: route.topic ? "topics" : product,
+    productCrumbLabel: title, slug: "", serial: "", author: ui.authorName,
+    published: "", updated: entries.map(({ article }) => article.updated || "").sort().at(-1) || "",
+    sectionDescription: copy.summary, productTheme: product || "latest", productThemeLabel: title,
+    productThemeGlyph: ui.articleGlyph, productThemeDescription: copy.summary, intent: "",
+    keywords: ["Pantheon", title], tags: [], displayTags: [], displayTagLinks: [],
+    navigationLinks: [], relatedLinks: [], hubVisibleLinks: null, cta: null,
+    localeSourcePath: sourcePath, localeSourceSha256: "", answer: copy.summary,
+    bodySections: [{ heading: title, paragraphs: [entries.length ? copy.summary : copy.empty],
+      links: entries.map((entry) => ({ label: entry.title, href: entry.path, kind: ui.articleContent })) }],
+    faq: [],
+  };
+}
+
+function localizeArticleNavigation(metadata, localeRecord, article, context) {
+  const locale = metadata.locale;
+  if (locale === DEFAULT_ARTICLE_LOCALE) return;
+  const ui = ARTICLE_UI_MESSAGES[locale];
+  const entries = localeEntries(locale, context);
+  const byPath = new Map(entries.flatMap((entry) => [[entry.path, entry], [entry.sourcePath, entry]]));
+  const localLink = (link) => {
+    const entry = byPath.get(link.href);
+    return entry && entry.path !== metadata.canonicalPath ? { ...link, href: entry.path, label: entry.title, kind: ui.related } : null;
+  };
+  const category = metadata.product || "astro";
+  const categoryPath = metadata.productHref || "/articles";
+  metadata.productHref = localizedArticlePath(categoryPath, locale);
+  metadata.productSchemaHref = metadata.productHref;
+  metadata.productLabel = ui[category] || ui.categoryArticles;
+  metadata.productCrumbLabel = metadata.productLabel;
+  metadata.productThemeLabel = metadata.productLabel;
+  metadata.productThemeDescription = localeRecord?.description || metadata.description;
+  const tags = localeRecord?.tags?.length ? localeRecord.tags : [metadata.productLabel];
+  metadata.displayTags = uniqueList(tags).slice(0, 8);
+  metadata.displayTagLinks = metadata.displayTags.map((label) => {
+    const topic = getTopicForLabel(label);
+    return { label, href: topic && collectionEntries({ topic: topic.slug }, locale, context).length
+      ? localizedArticlePath(topic.href, locale) : "" };
+  });
+  metadata.tags = uniqueList(tags);
+  metadata.keywords = uniqueList(["Pantheon", metadata.title, ...tags]);
+  const categoryOf = (entry) => entry.article.articleCategory || entry.article.product;
+  const siblings = entries.filter((entry) => categoryOf(entry) === (article?.articleCategory || article?.product));
+  const index = siblings.findIndex((entry) => entry.path === metadata.canonicalPath);
+  metadata.navigationLinks = index < 0 ? [] : [
+    siblings[index - 1] ? { label: siblings[index - 1].title, href: siblings[index - 1].path, kind: ui.previous } : null,
+    siblings[index + 1] ? { label: siblings[index + 1].title, href: siblings[index + 1].path, kind: ui.next } : null,
+  ].filter(Boolean);
+  const related = (metadata.relatedLinks || []).map(localLink).filter(Boolean);
+  for (const entry of [...siblings, ...entries]) {
+    if (entry.path !== metadata.canonicalPath && !related.some((link) => link.href === entry.path)) {
+      related.push({ label: entry.title, href: entry.path, kind: ui.related });
+    }
+    if (related.length >= 6) break;
+  }
+  metadata.relatedLinks = related.slice(0, 6);
+  metadata.hubVisibleLinks = null;
+  metadata.cta = null;
+}
+
+
 function createArticleBuildContext() {
   const records = listArticleRecords();
   const byPath = new Map(records.map((article) => [getArticlePath(article), article]));
@@ -3797,12 +3925,17 @@ export function buildArticleHydrationMetadataIndex(origin, defaults = {}) {
 }
 
 function resolveArticleView(pathname, origin, defaults = {}, context = null) {
+  context ||= createArticleBuildContext();
   const localeRoute = parseArticleLocalePath(pathname);
   const locale = localeRoute.locale;
   const localeConfig = ARTICLE_LOCALE_CONFIG[locale] || ARTICLE_LOCALE_CONFIG[DEFAULT_ARTICLE_LOCALE];
   const uiMessages = ARTICLE_UI_MESSAGES[locale] || ARTICLE_UI_MESSAGES[DEFAULT_ARTICLE_LOCALE];
   const route = parseArticleRoute(localeRoute.pathname);
   const topic = route.topic ? getTopicRecord(route.topic) : null;
+  if (route.topic || (!route.slug && !route.intent && (locale !== DEFAULT_ARTICLE_LOCALE || !route.product))) {
+    if (route.topic && !topic) return { content: { redirectTo: localizedArticlePath("/articles", locale) } };
+    return { content: buildLocaleCollection(route, locale, origin, defaults, context) };
+  }
   if (route.topic) {
     if (locale !== DEFAULT_ARTICLE_LOCALE) return { content: { redirectTo: `/topics/${route.topic}` } };
     if (!topic) return { content: { redirectTo: "/articles" } };
@@ -3811,7 +3944,7 @@ function resolveArticleView(pathname, origin, defaults = {}, context = null) {
   const isLatestHub = !route.product && !route.slug && !route.intent;
   if (locale !== DEFAULT_ARTICLE_LOCALE && !route.slug) {
     return { content: {
-      redirectTo: route.product ? `/articles/${route.product}` : "/articles",
+      redirectTo: localizedArticlePath(route.product ? `/articles/${route.product}` : "/articles", locale),
     } };
   }
   const intent = route.intent ? getLifeIntentRecord(route.intent) : null;
@@ -3821,12 +3954,12 @@ function resolveArticleView(pathname, origin, defaults = {}, context = null) {
   const section = article ? getArticleSectionRecord(article.section) : getArticleSectionRecord(route.product);
   if (route.slug && !article) {
     return { content: {
-      redirectTo: section?.product ? `/articles/${section.product}` : "/articles",
+      redirectTo: localizedArticlePath(section?.product ? `/articles/${section.product}` : "/articles", locale),
     } };
   }
   if (route.slug && article && route.slug !== article.urlSlug) {
     return { content: {
-      redirectTo: getArticlePath(article),
+      redirectTo: nativeRecord?.canonicalPath || localizedArticlePath(getArticlePath(article), locale),
     } };
   }
   const productThemeRecord = getProductThemeRecord(article?.product || route.product || section?.product);
@@ -3852,7 +3985,7 @@ function resolveArticleView(pathname, origin, defaults = {}, context = null) {
     );
   if (!hasValidLocaleRecord) {
     return { content: {
-      redirectTo: section?.product ? `/articles/${section.product}` : "/articles",
+      redirectTo: localizedArticlePath(section?.product ? `/articles/${section.product}` : "/articles", locale),
     } };
   }
   const canonicalPath = nativeRecord?.canonicalPath || localizedArticlePath(sourcePath, locale);
@@ -3930,12 +4063,9 @@ function resolveArticleView(pathname, origin, defaults = {}, context = null) {
     productHref: localeProductHref,
     productSchemaHref: localeProductSchemaHref,
     articlesHubPath: localizedArticlePath("/articles", locale),
-    languageLinks: article ? buildArticleLanguageLinks(article.id, sourcePath, locale) : [{
-      locale: DEFAULT_ARTICLE_LOCALE,
-      label: ARTICLE_LOCALE_CONFIG[DEFAULT_ARTICLE_LOCALE].label,
-      hreflang: ARTICLE_LOCALE_CONFIG[DEFAULT_ARTICLE_LOCALE].hreflang,
-      href: sourcePath,
-    }],
+    languageLinks: article ? buildArticleLanguageLinks(article.id, sourcePath, locale) : Object.entries(ARTICLE_LOCALE_CONFIG).filter(([candidate]) => !route.intent || candidate === DEFAULT_ARTICLE_LOCALE).map(([candidate, config]) => ({
+      locale: candidate, label: config.label, hreflang: config.hreflang, href: localizedArticlePath(sourcePath, candidate),
+    })),
     section: managedArticle.section || "",
     productCrumb: route.product,
     productCrumbLabel: localeProductLabel,
@@ -3969,6 +4099,7 @@ function resolveArticleView(pathname, origin, defaults = {}, context = null) {
     localeSourcePath: localeRecord?.sourcePath || sourcePath,
     localeSourceSha256: localeRecord?.sourceSha256 || "",
   };
+  localizeArticleNavigation(metadata, localeRecord, article, context);
   return { metadata, route, article, section, intent, productTheme, managedArticle, localeRecord };
 }
 

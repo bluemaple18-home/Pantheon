@@ -1,0 +1,146 @@
+"""四語系集合、真翻譯切換與同語系導覽的公開行為契約。"""
+import json
+import re
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import pytest
+
+from scripts import agy_seo_copy_pipeline as pipeline
+from test_locale_loading_breadcrumbs import pages_site, read_route, script_json
+
+
+ROOT = Path(__file__).resolve().parents[1]
+ORIGIN = "https://www.mysticpantheon.com"
+LOCALES = ("zh-Hant", "en", "ja", "ko")
+PRODUCTS = ("", "/fortune", "/personality", "/tarot", "/astro")
+
+
+@pytest.fixture(scope="module")
+def views():
+    script = """
+import {createArticleContentBatch} from './app/web/static/article-meta.js';
+import {listArticleRecords, getArticlePath} from './app/web/static/article-registry.js';
+import {listArticleLocaleRecords, getArticleLocaleRecord} from './app/web/static/article-locales.js';
+const build = createArticleContentBatch();
+const locales = ['zh-Hant', 'en', 'ja', 'ko'];
+const collections = locales.flatMap(locale => ['', '/fortune', '/personality', '/tarot', '/astro']
+  .map(category => build((locale === 'zh-Hant' ? '' : '/' + locale) + '/articles' + category, 'https://www.mysticpantheon.com')));
+const articles = ['en', 'ja', 'ko'].map(locale => build('/' + locale + '/articles/astrology/astrology-0248', 'https://www.mysticpantheon.com'));
+const native = listArticleLocaleRecords().filter(record => record.origin === 'native')
+  .map(record => build(record.canonicalPath, 'https://www.mysticpantheon.com'));
+const missing = ['en','ja','ko'].map(locale => {
+  const article = listArticleRecords().find(article => !getArticleLocaleRecord(article.id, locale));
+  return {locale, source: getArticlePath(article), result: build('/'+locale+getArticlePath(article), 'https://www.mysticpantheon.com')};
+});
+console.log(JSON.stringify({collections, articles, native, missing}));
+"""
+    return json.loads(pipeline._run_registry_node_script(ROOT, script).stdout)
+
+
+def test_twenty_collections_have_real_content_and_own_locale(views):
+    assert len(views["collections"]) == 20
+    for content in views["collections"]:
+        assert content["contentType"] == "CollectionPage"
+        assert "redirectTo" not in content
+        locale = content["locale"]
+        prefix = "" if locale == "zh-Hant" else f"/{locale}"
+        assert content["canonicalUrl"] == ORIGIN + content["canonicalPath"]
+        links = [link for section in content["bodySections"] for link in section.get("links", [])]
+        links += (content.get("hubVisibleLinks") or {}).get("links", [])
+        assert links, content["canonicalPath"]
+        for link in links:
+            assert link["href"].startswith(prefix + "/articles/"), link
+            if locale == "zh-Hant":
+                assert not re.match(r"^/(en|ja|ko)/", link["href"])
+        assert {link["locale"] for link in content["languageLinks"]} == set(LOCALES)
+
+
+def test_translated_and_native_article_navigation_stays_in_locale(views):
+    for content in views["articles"] + views["native"]:
+        prefix = "/" + content["locale"]
+        assert content["productHref"].startswith(prefix + "/articles/")
+        assert content["articlesHubPath"] == prefix + "/articles"
+        assert content["relatedLinks"], content["canonicalPath"]
+        for link in content["navigationLinks"] + content["relatedLinks"] + content["displayTagLinks"]:
+            if link["href"]:
+                assert link["href"].startswith(prefix + "/"), link
+        assert content["cta"] is None
+
+
+def test_missing_translation_stays_in_requested_language(views):
+    for case in views["missing"]:
+        assert case["result"]["redirectTo"].startswith("/" + case["locale"] + "/articles")
+        assert "bodySections" not in case["result"]
+
+
+def test_translation_switch_preserves_article_and_native_has_no_fake_source(views):
+    for content in views["articles"]:
+        for link in content["languageLinks"]:
+            prefix = "" if link["locale"] == "zh-Hant" else "/" + link["locale"]
+            assert link["href"] == prefix + content["sourcePath"]
+    assert views["native"]
+    for content in views["native"]:
+        assert content["languageLinks"] == []
+
+
+class ContentLinks(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.stack = []
+        self.links = []
+
+    def handle_starttag(self, tag, pairs):
+        attrs = dict(pairs)
+        if tag == "a" and not any("data-language-switcher" in item for _, item in self.stack):
+            self.links.append(attrs.get("href", ""))
+        if tag not in {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}:
+            self.stack.append((tag, attrs))
+
+    def handle_endtag(self, tag):
+        for index in range(len(self.stack) - 1, -1, -1):
+            if self.stack[index][0] == tag:
+                self.stack = self.stack[:index]
+                return
+
+
+@pytest.mark.parametrize("locale", ["en", "ja", "ko"])
+@pytest.mark.parametrize("category", PRODUCTS)
+def test_pages_collections_are_indexable_ssr_with_four_language_controls(pages_site, locale, category):
+    path = f"/{locale}/articles{category}"
+    markup = read_route(pages_site, path)
+    assert f'<html lang="{locale}">' in markup
+    assert f'<link rel="canonical" href="{ORIGIN}{path}"' in markup
+    assert "noindex" not in markup
+    assert 'http-equiv="refresh"' not in markup
+    assert 'data-language-switcher' in markup
+    assert set(re.findall(r'data-locale="([^"]+)"', markup)) == set(LOCALES)
+    assert 'article-hydration-entry-v1.js' not in markup
+    assert re.search(r'<section[^>]*data-article-body>.*?<a href=', markup, re.S)
+    schema = json.loads(script_json(markup, "article-jsonld"))
+    assert schema["@type"] == "CollectionPage"
+    assert schema.get("inLanguage") == locale
+
+
+def test_all_foreign_pages_have_no_source_language_content_links(pages_site):
+    count = 0
+    failures = []
+    for locale in ("en", "ja", "ko"):
+        for page in (pages_site / "seo" / locale).rglob("index.html"):
+            markup = page.read_text()
+            parser = ContentLinks()
+            parser.feed(markup)
+            for href in parser.links:
+                parts = urlsplit(href)
+                if parts.netloc and parts.netloc != "www.mysticpantheon.com":
+                    continue
+                path = parts.path
+                if re.match(r"^/(?:(?:en|ja|ko)/)?(?:articles|topics)(?:/|$)", path):
+                    if not path.startswith(f"/{locale}/"):
+                        failures.append((str(page.relative_to(pages_site)), href))
+                    elif not (pages_site / "seo" / path.strip("/") / "index.html").is_file():
+                        failures.append((str(page.relative_to(pages_site)), "missing target: " + href))
+            count += 1
+    assert count > 15
+    assert not failures, failures[:20]

@@ -6034,3 +6034,12 @@ select:focus {
     min-width: 980px;
   }
 }
+
+/* 語系切換沿既有文章色彩；手機可換列，不壓縮分類導覽。 */
+.article-language-switcher { display:flex; flex-wrap:wrap; gap:4px; align-items:center; min-width:0; }
+.article-language-switcher a, .article-language-switcher span { display:inline-block; padding:6px 8px; border:1px solid transparent; border-radius:6px; color:var(--article-text); font-size:12px; line-height:1.4; text-decoration:none; white-space:nowrap; }
+.article-language-switcher .is-current { border-color:var(--article-line); background:var(--article-panel-bg); font-weight:800; }
+.article-language-switcher .is-unavailable { opacity:.45; cursor:not-allowed; }
+.article-language-switcher a:hover, .article-language-switcher a:focus-visible { border-color:var(--article-accent); outline-offset:2px; }
+.article-utility-nav { max-width:360px; }
+@media (max-width:720px) { .article-utility-nav { max-width:none; justify-content:flex-start; } .article-language-switcher { width:100%; } }

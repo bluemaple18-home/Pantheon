@@ -9,6 +9,8 @@ import json
 import re
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
 
 
 WEB_DIR = Path(__file__).parent / "app" / "web"
@@ -329,6 +331,89 @@ def _article_hydration_payload(meta: dict) -> str:
     return json_script({"version": 1, "path": path, "content": content}).replace("<", "\\u003c")
 
 
+def render_locale_chrome(markup: str, content: dict[str, Any], breadcrumb: dict | None = None) -> str:
+    """直接輸出可爬取的語系切換與同語系導覽；未翻譯的文章不假造連結。"""
+    canonical = str(content.get("canonicalUrl") or content.get("canonical") or "")
+    path = urlsplit(canonical).path
+    locale = str(content.get("locale") or "zh-Hant")
+    if locale not in {"zh-Hant", "en", "ja", "ko"}:
+        return markup
+    ui = content.get("uiMessages") or {}
+    prefix = "" if locale == "zh-Hant" else f"/{locale}"
+    hub = str(content.get("articlesHubPath") or f"{prefix}/articles")
+    labels = {"zh-Hant": "繁體中文", "en": "English", "ja": "日本語", "ko": "한국어"}
+    category_labels = {
+        "zh-Hant": ("命盤", "人格", "塔羅", "星座"),
+        "en": ("Destiny Charts", "Personality", "Tarot", "Astrology"),
+        "ja": ("命盤", "性格", "タロット", "占星術"),
+        "ko": ("명반", "성격", "타로", "점성술"),
+    }[locale]
+    latest = str(ui.get("latestArticles") or {"zh-Hant": "最新文章", "en": "Latest Articles", "ja": "最新記事", "ko": "최신 글"}[locale])
+    language_label = str(ui.get("language") or "Language")
+    unavailable = {"zh-Hant": "此文章尚無此語言版本", "en": "This article is not available in this language yet", "ja": "この記事にはまだこの言語版がありません", "ko": "이 글은 아직 이 언어로 제공되지 않습니다"}[locale]
+    known = {link["locale"]: link for link in content.get("languageLinks", [])}
+    switch = []
+    for candidate, label in labels.items():
+        if candidate == locale:
+            switch.append(f'<span class="is-current" aria-current="page" lang="{candidate}" data-locale="{candidate}">{label}</span>')
+        elif link := known.get(candidate):
+            href = html.escape(link["href"], quote=True)
+            switch.append(f'<a href="{href}" hreflang="{candidate}" lang="{candidate}" data-locale="{candidate}">{label}</a>')
+        else:
+            switch.append(f'<span class="is-unavailable" aria-disabled="true" title="{html.escape(unavailable, quote=True)}" lang="{candidate}" data-locale="{candidate}">{label}</span>')
+    markup = re.sub(
+        r'<div\b[^>]* data-language-switcher[^>]*>.*?</div>',
+        lambda _: '<div class="article-language-switcher" role="group" aria-label="' + html.escape(language_label, quote=True) + '" data-language-switcher>' + "".join(switch) + '</div>',
+        markup, count=1, flags=re.S,
+    )
+    links = "".join(f'<a href="{prefix}/articles/{key}">{html.escape(str(ui.get(key) or label))}</a>'
+                    for key, label in zip(("fortune", "personality", "tarot", "astro"), category_labels))
+    markup = re.sub(r'(<nav\b[^>]*class="article-primary-nav[^>]*>).*?(</nav>)',
+                    lambda m: m[1] + links + m[2], markup, count=1, flags=re.S)
+    for key, label in zip(("fortune", "personality", "tarot", "astro"), category_labels):
+        markup = re.sub(rf'<a href="/articles/{key}">[^<]*</a>',
+                        lambda _: f'<a href="{prefix}/articles/{key}">{html.escape(str(ui.get(key) or label))}</a>', markup)
+    markup = markup.replace('href="/articles"', f'href="{html.escape(hub, quote=True)}"')
+    markup = re.sub(r'(<strong class="ui-brand-title">).*?(</strong>)', lambda m: m[1] + html.escape(latest) + m[2], markup, count=1, flags=re.S)
+    markup = re.sub(r'(<a class="ui-button ui-button-secondary" href="[^"]+">).*?(</a>)',
+                    lambda m: m[1] + html.escape(str(ui.get("popularArticles") or latest)) + m[2], markup, count=1, flags=re.S)
+    if breadcrumb:
+        items = breadcrumb["itemListElement"]
+        def anchor(item, marker="", hidden=False):
+            href = html.escape(item["item"], quote=True)
+            return f'<a href="{href}"{marker}{" hidden" if hidden else ""}>{html.escape(item["name"])}</a>'
+        crumbs = anchor(items[0]) + '<span aria-hidden="true"> / </span>' + anchor(items[1])
+        show_product = bool(content.get("productCrumb"))
+        product_item = items[2] if show_product and len(items) > 2 else items[1]
+        crumbs += '<span aria-hidden="true" data-product-separator' + ('' if show_product else ' hidden') + '> / </span>'
+        current_product = ' aria-current="page"' if show_product and not (content.get("slug") or content.get("intent")) else ""
+        crumbs += anchor(product_item, ' data-product-crumb' + current_product, not show_product)
+        show_title = bool(content.get("slug") or content.get("intent"))
+        crumbs += '<span aria-hidden="true" data-title-separator' + ('' if show_title else ' hidden') + '> / </span>'
+        crumbs += '<span aria-current="page" data-title-crumb' + ('' if show_title else ' hidden') + '>' + html.escape(content.get("title", items[-1]["name"])) + '</span>'
+        markup = re.sub(r'(<nav\b[^>]* data-breadcrumb>).*?(</nav>)',
+                        lambda m: m[1] + crumbs + m[2], markup, count=1, flags=re.S)
+    if related := content.get("relatedLinks"):
+        rows = "".join(f'<li><a href="{html.escape(link["href"], quote=True)}">{html.escape(link["label"])}</a></li>' for link in related)
+        related_markup = '<section class="article-related ui-panel" data-article-related><h2>' + html.escape(str(ui.get("related") or "延伸閱讀")) + '</h2><ul class="article-link-list article-visible-link-list">' + rows + '</ul></section>'
+        markup = re.sub(r'<section\b[^>]* data-article-related[^>]*>.*?</section>', lambda _: related_markup, markup, count=1, flags=re.S)
+    if navigation := content.get("navigationLinks"):
+        actions = []
+        for link in navigation:
+            previous = link.get("kind") in {"上一篇", ui.get("previous")}
+            direction = "previous" if previous else "next"
+            label = str(ui.get(direction) or link.get("kind", ""))
+            actions.append(f'<a class="article-sequence-button article-sequence-button-{direction}" href="{html.escape(link["href"], quote=True)}"><span>{html.escape(label)}</span><strong>{html.escape(link["label"])}</strong></a>')
+        nav_markup = '<section class="article-navigation ui-panel" data-article-navigation><div class="article-sequence-actions">' + "".join(actions) + '</div></section>'
+        markup = re.sub(r'<section\b[^>]* data-article-navigation[^>]*>.*?</section>', lambda _: nav_markup, markup, count=1, flags=re.S)
+    if locale != "zh-Hant":
+        for source, field in (("重點答案", "answerSummary"), ("文章內容", "articleContent"), ("常見問題", "faq"), ("延伸閱讀", "related"), ("上一篇與下一篇", "previousAndNext")):
+            if label := ui.get(field):
+                markup = markup.replace(f'aria-label="{source}"', f'aria-label="{html.escape(label, quote=True)}"')
+                markup = markup.replace(f'<h2>{source}</h2>', f'<h2>{html.escape(label)}</h2>')
+    return markup
+
+
 def render_article_shell_from_meta(meta: dict[str, str]) -> HTMLResponse:
     markup = (WEB_DIR / "article.html").read_text(encoding="utf-8")
     if meta.get("origin") == "native" and meta.get("locale") in {"en", "ja", "ko"}:
@@ -410,6 +495,8 @@ def render_article_shell_from_meta(meta: dict[str, str]) -> HTMLResponse:
     markup = markup.replace("</article>", f"{build_prerender_internal_links(meta.get('internal_links', []))}</article>", 1)
     if payload:
         markup = markup.replace("</head>", f'<script type="application/json" id="article-hydration">{payload}</script></head>', 1)
+    navigation_content = json.loads(payload)["content"] if payload else meta.get("pages_collection_content", meta)
+    markup = render_locale_chrome(markup, navigation_content, meta.get("pages_breadcrumb"))
     return HTMLResponse(markup)
 
 

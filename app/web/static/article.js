@@ -1,5 +1,5 @@
 import { loadArticleContent, articleHydrationPayloadRequiredV2 } from "./article-content-loader.js?v=article-loader-20261216-2";
-import { applyArticleSeo, buildBreadcrumbJsonLd } from "./article-seo.js?v=article-seo-20261216-2";
+import { applyArticleSeo, buildBreadcrumbJsonLd } from "./article-seo.js?v=article-seo-20261217-1";
 
 const INLINE_TOPIC_MAX_LINKS = 8;
 const VISIBLE_RELATED_MAX_LINKS = 6;
@@ -54,7 +54,7 @@ const content = await loadArticleContent({
   requirePayload: articleHydrationPayloadRequiredV2 && Boolean(hydrationEntry),
   pagesPrerender: dom.pagesPrerender,
   legacy: async (pathname, origin, defaults) => {
-    const { buildArticleContent } = await import("./article-meta.js?v=agy-auto-new-v1-20261217-007-01");
+    const { buildArticleContent } = await import("./article-meta.js?v=four-locale-navigation-20261217-1");
     return buildArticleContent(pathname, origin, defaults);
   },
 });
@@ -149,7 +149,7 @@ function renderArticleChrome(content) {
   dom.articleTitle.textContent = content.title;
   dom.titleCrumb.textContent = content.title;
   dom.articleProduct.textContent = content.productCrumbLabel;
-  if (content.locale === "ko") {
+  if (content.locale && content.locale !== "zh-Hant") {
     const origin = dom.pagesPrerender ? new URL(content.canonicalUrl).origin : window.location.origin;
     const { itemListElement } = buildBreadcrumbJsonLd(content, origin);
     document.querySelectorAll("[data-breadcrumb] > a").forEach((anchor, index) => {
@@ -168,7 +168,7 @@ function renderArticleChrome(content) {
     dom.productSeparator.hidden = false;
     dom.productCrumb.textContent = content.slug ? content.productCrumbLabel : content.title;
     dom.productCrumb.href = content.productHref;
-    if (dom.pagesPrerender && content.locale === "ko") {
+    if (dom.pagesPrerender) {
       dom.productCrumb.href = new URL(content.productHref, content.canonicalUrl).href;
     }
   }
@@ -334,8 +334,8 @@ function renderArticleNavigation(content) {
     dom.articleNavigation.replaceChildren();
     return;
   }
-  const previous = navigationLinks.find((item) => item.kind === "上一篇");
-  const next = navigationLinks.find((item) => item.kind === "下一篇");
+  const previous = navigationLinks.find((item) => item.kind === "上一篇" || item.kind === content.uiMessages?.previous);
+  const next = navigationLinks.find((item) => item.kind === "下一篇" || item.kind === content.uiMessages?.next);
   const actions = document.createElement("div");
   actions.className = "article-sequence-actions";
   actions.append(
@@ -402,7 +402,7 @@ function buildVisibleRelatedLinks(content) {
 
   addLink({
     href: content.productHref,
-    label: `回到${content.productThemeLabel || content.productCrumbLabel || "分類"}文章`,
+    label: content.locale && content.locale !== "zh-Hant" ? `${categoryLabel}: ${content.productThemeLabel || content.productCrumbLabel}` : `回到${content.productThemeLabel || content.productCrumbLabel || "分類"}文章`,
     kind: categoryLabel,
   });
   (content.relatedLinks || []).forEach(addLink);
