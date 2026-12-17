@@ -145,7 +145,7 @@
                  "route": route,
                  "legacy_routes": [legacy for legacy in record["legacyPaths"] if legacy != route],
                  "target": target_for_route(route),
-@@ -281,6 +303,65 @@ def build_prerender_articles() -> list[dict[str, Any]]:
+@@ -281,6 +303,68 @@ def build_prerender_articles() -> list[dict[str, Any]]:
      return articles
 
 
@@ -181,11 +181,14 @@
 +    path, productHub: article.product, articleCategory: sourcePath.split('/')[2]};
 +});
 +const collections = COLLECTION_ROUTES.map(path => {
-+  const {canonicalUrl, contentType, answer, bodySections, faq, cta} = build(path, origin);
++  const {canonicalUrl, contentType, answer, bodySections, faq, cta, title, slug, intent,
++    productCrumb, productCrumbLabel, productHref, sectionDescription, productTheme,
++    productThemeLabel, productThemeGlyph, productThemeDescription, displayTagLinks} = build(path, origin);
 +  if (canonicalUrl !== origin + path || contentType !== 'CollectionPage' || !bodySections?.length) {
 +    throw new Error(`Invalid Pages collection: ${path}`);
 +  }
-+  return {answer, bodySections, faq, cta};
++  return {answer, bodySections, faq, cta, title, slug, intent, productCrumb, productCrumbLabel, productHref,
++    sectionDescription, productTheme, productThemeLabel, productThemeGlyph, productThemeDescription, displayTagLinks};
 +});
 +console.log(JSON.stringify({records, collections}));
 +"""
@@ -211,7 +214,7 @@
  def build_prerender_hubs(articles: list[dict[str, str]]) -> list[dict[str, str]]:
      hubs = []
      for product, hub in PRODUCT_HUBS.items():
-@@ -340,7 +421,8 @@ def build_prerender_topics() -> list[dict[str, str]]:
+@@ -340,7 +424,8 @@ def build_prerender_topics() -> list[dict[str, str]]:
  PRERENDER_ARTICLES = build_prerender_articles()
  PRERENDER_HUBS = build_prerender_hubs(PRERENDER_ARTICLES)
  PRERENDER_TOPICS = build_prerender_topics()
@@ -221,7 +224,7 @@
  PRERENDER_ROUTES = {page["route"]: page["target"] for page in PRERENDER_PAGES}
  LEGACY_REDIRECTS_START = "# BEGIN GENERATED LEGACY ARTICLE REDIRECTS"
  LEGACY_REDIRECTS_END = "# END GENERATED LEGACY ARTICLE REDIRECTS"
-@@ -408,6 +490,7 @@ def update_redirects() -> None:
+@@ -408,6 +493,7 @@ def update_redirects() -> None:
              (line.startswith("/articles/") and " /seo/articles/" in line)
              or (line.startswith("/topics/") and " /seo/topics/" in line)
              or line in {ARTICLE_PRERENDER_REWRITE, TOPIC_PRERENDER_REWRITE}
@@ -229,7 +232,7 @@
              or (line.split(maxsplit=1)[0] in native_routes if line.strip() else False)
          )
      ]
-@@ -424,6 +507,7 @@ def update_redirects() -> None:
+@@ -424,6 +510,7 @@ def update_redirects() -> None:
          # 會讓後段文章落入 noindex fallback；兩條 splat 規則可涵蓋全部預渲染頁。
          ARTICLE_PRERENDER_REWRITE,
          TOPIC_PRERENDER_REWRITE,
@@ -237,7 +240,7 @@
      ]
      next_lines = filtered[:insert_at] + generated + filtered[insert_at:]
      REDIRECTS_PATH.write_text("\n".join(next_lines) + "\n", encoding="utf-8")
-@@ -434,10 +518,11 @@ def update_sitemap() -> None:
+@@ -434,10 +521,11 @@ def update_sitemap() -> None:
          "/articles",
          *(page["route"] for page in PRERENDER_HUBS),
          *(page["route"] for page in PRERENDER_ARTICLES),
@@ -250,7 +253,7 @@
      lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
      for route in unique_routes:
          lines.extend(["  <url>", f"    <loc>{SITE_ORIGIN}{route}</loc>"])
-@@ -460,22 +545,17 @@ def _replace_section(markup: str, data_attribute: str, replacement: str) -> str:
+@@ -460,22 +548,17 @@ def _replace_section(markup: str, data_attribute: str, replacement: str) -> str:
      return updated
 
 
@@ -283,7 +286,7 @@
      answer_markup = (
          '<section class="article-answer-summary ui-panel" aria-label="重點答案" data-answer-summary>'
          "<h2>重點答案</h2>"
-@@ -490,6 +570,8 @@ def render_article_specific_shell(article: dict[str, Any]) -> str:
+@@ -490,6 +573,8 @@ def render_article_specific_shell(article: dict[str, Any]) -> str:
              f"<p>{html.escape(str(paragraph), quote=False)}</p>"
              for paragraph in section["paragraphs"]
          )
@@ -292,7 +295,7 @@
      body_markup = (
          '<section class="article-body" aria-label="文章內容" data-article-body>'
          f"{''.join(body_rows)}"
-@@ -508,8 +590,50 @@ def render_article_specific_shell(article: dict[str, Any]) -> str:
+@@ -508,8 +593,97 @@ def render_article_specific_shell(article: dict[str, Any]) -> str:
          "<h2>常見問題</h2>"
          f"{''.join(faq_rows)}"
          "</section>"
@@ -300,9 +303,56 @@
 +    return _replace_section(markup, "data-article-faq", faq_markup)
 +
 +
++def render_collection_chrome(markup: str, content: dict[str, Any]) -> str:
++    """把集合頁原由讀者端填入的頁首與導覽寫入初始 HTML。"""
++    title = html.escape(content["title"], quote=False)
++    tags = []
++    for tag in content["displayTagLinks"]:
++        label = html.escape(tag["label"], quote=False)
++        if href := tag["href"]:
++            tags.append(f'<a class="ui-chip" href="{html.escape(href, quote=True)}">{label}</a>')
++        else:
++            tags.append(f'<span class="ui-chip">{label}</span>')
++    fields = {
++        "article-title": title,
++        "article-product": html.escape(content["productCrumbLabel"], quote=False),
++        "section-description": html.escape(content["sectionDescription"], quote=False),
++        "product-theme-label": html.escape(content["productThemeLabel"], quote=False),
++        "product-theme-glyph": html.escape(content["productThemeGlyph"], quote=False),
++        "product-theme-description": html.escape(content["productThemeDescription"], quote=False),
++        "article-tags": "".join(tags),
++    }
++    for marker, value in fields.items():
++        markup = re.sub(
++            rf'(<(?P<tag>[a-z0-9]+)\b[^>]* data-{marker}>).*?(</(?P=tag)>)',
++            lambda match: f"{match[1]}{value}{match[3]}", markup, count=1, flags=re.S,
++        )
++    theme = html.escape(content["productTheme"], quote=True)
++    markup = markup.replace(
++        '<body class="article-screen">', f'<body class="article-screen" data-product-theme="{theme}">', 1,
++    )
++
++    show_title = bool(content["slug"] or content["intent"])
++    if content["productCrumb"]:
++        label = fields["article-product"] if content["slug"] else title
++        href = html.escape(content["productHref"], quote=True)
++        current = '' if show_title else ' aria-current="page"'
++        markup = re.sub(
++            r'<a href="[^"]*" data-product-crumb hidden>[^<]*</a>',
++            lambda _: f'<a href="{href}" data-product-crumb{current}>{label}</a>', markup, count=1,
++        ).replace(" data-product-separator hidden", " data-product-separator", 1)
++    if show_title:
++        markup = re.sub(
++            r'(<span aria-current="page" data-title-crumb) hidden>[^<]*</span>',
++            lambda match: f"{match[1]}>{title}</span>", markup, count=1,
++        ).replace(" data-title-separator hidden", " data-title-separator", 1)
++    return markup
++
++
 +def render_collection_shell(page: dict[str, Any]) -> str:
 +    markup = render_article_shell_from_meta(page).body.decode("utf-8")
 +    content = page["pages_collection_content"]
++    markup = render_collection_chrome(markup, content)
 +    markup = render_prerender_content(markup, content)
 +    if cta := content.get("cta"):
 +        markup = _replace_section(
@@ -344,7 +394,7 @@
 
      main_jsonld: dict[str, Any] = {
          "@context": "https://schema.org",
-@@ -878,7 +1002,7 @@ def prerender(
+@@ -878,7 +1052,7 @@ def prerender(
                      codes = ",".join(sorted({str(finding["code"]) for finding in findings}))
                      raise ValueError(f"policy v2 prerender acceptance blocked {page['id']}: {codes}")
          else:

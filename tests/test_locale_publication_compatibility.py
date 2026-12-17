@@ -13,7 +13,14 @@ import pytest
 
 from scripts import agy_content_publisher as publisher
 from scripts import agy_seo_copy_pipeline as pipeline
-from test_locale_loading_breadcrumbs import KO_ROUTE, ORIGIN, assert_node_entry, read_route, script_json
+from test_locale_loading_breadcrumbs import (
+    KO_ROUTE,
+    ORIGIN,
+    assert_collection_current_breadcrumb,
+    assert_node_entry,
+    read_route,
+    script_json,
+)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -213,6 +220,7 @@ def test_chinese_collections_remain_ssr_after_publication(published_pages, route
     markup = read_route(web, route)
     assert json.loads(script_json(markup, "article-jsonld"))["@type"] == "CollectionPage"
     assert 'id="article-hydration"' not in markup
+    assert_collection_current_breadcrumb(markup)
     cards = re.search(r'<section[^>]+data-(?:hub|topic)-visible-links>(.*?)</section>', markup, re.S)
     assert cards and re.search(r'<a href="/articles/[^"]+">', cards[1])
     assert_node_entry(web, route)

@@ -319,3 +319,127 @@ def test_collections_preserve_cards_body_and_public_hub(pages_site):
     index = (pages_site / "articles.html").read_text()
     assert re.findall(r'<script type="module" src="(/static/[^?]+)', index) == ["/static/articles.js"]
     assert 'href="/articles/fortune' in index
+
+def visible_collection_breadcrumbs(markup):
+    nav = re.search(r'<nav[^>]* data-breadcrumb>(.*?)</nav>', markup, re.S).group(1)
+    visible = []
+    for attrs, label in re.findall(r"<(?:a|span)\b([^>]*)>([^<]*)</(?:a|span)>", nav):
+        if re.search(r"\shidden(?:[\s=]|$)", attrs) or label == "/":
+            continue
+        href = re.search(r'\bhref="([^"]+)"', attrs)
+        visible.append((unescape(label), unescape(href[1]) if href else None))
+    return visible
+
+
+def assert_collection_current_breadcrumb(markup):
+    visible = visible_collection_breadcrumbs(markup)
+    crumbs = json.loads(script_json(markup, "breadcrumb-jsonld"))["itemListElement"]
+    assert visible[:2] == [(entry["name"], urlsplit(entry["item"]).path) for entry in crumbs[:2]]
+    assert visible[-1][0] == crumbs[-1]["name"]
+    if href := visible[-1][1]:
+        assert href == urlsplit(crumbs[-1]["item"]).path
+    return visible
+
+
+def reader_projection(script, data):
+    baseline = Path(os.environ.get("PANTHEON_PAGES_BASELINE_SITE", Path(__file__).resolve().parents[1] / "app/web"))
+    result = subprocess.run(
+        ["node", "--input-type=module", "-e", script, str(baseline.resolve())],
+        input=json.dumps(data), capture_output=True, text=True, check=True, timeout=30,
+    )
+    return json.loads(result.stdout)
+
+
+@pytest.mark.parametrize("kind", ["hub", "topic"])
+def test_collections_render_visible_current_breadcrumb_without_javascript(pages_site, kind):
+    topics, hubs = collection_pages(pages_site)
+    pages = {
+        "/" + page.parent.relative_to(pages_site / "seo").as_posix(): page
+        for page in (hubs if kind == "hub" else topics)
+    }
+    reader = reader_projection("""
+import fs from 'node:fs';
+import { pathToFileURL } from 'node:url';
+const { createArticleContentBatch } = await import(pathToFileURL(process.argv[1] + '/static/article-meta.js'));
+const build = createArticleContentBatch();
+const { routes, origin } = JSON.parse(fs.readFileSync(0, 'utf8'));
+console.log(JSON.stringify(Object.fromEntries(routes.map(route => {
+  const { title, productCrumbLabel, productHref, slug, sectionDescription, productTheme,
+    productThemeLabel, productThemeGlyph, productThemeDescription, displayTagLinks } = build(route, origin);
+  return [route, { title, productCrumbLabel, productHref, slug, sectionDescription, productTheme,
+    productThemeLabel, productThemeGlyph, productThemeDescription, displayTagLinks }];
+}))));
+""", {"routes": list(pages), "origin": ORIGIN})
+    for route, page in pages.items():
+        markup = page.read_text()
+        content = reader[route]
+        visible = assert_collection_current_breadcrumb(markup)
+        if content["slug"]:
+            assert visible[2:] == [(content["productCrumbLabel"], content["productHref"]), (content["title"], None)], route
+        else:
+            assert visible[2:] == [(content["title"], content["productHref"])], route
+        assert f'data-product-theme="{content["productTheme"]}"' in markup, route
+        for marker, field in (
+            ("article-title", "title"),
+            ("article-product", "productCrumbLabel"),
+            ("section-description", "sectionDescription"),
+            ("product-theme-label", "productThemeLabel"),
+            ("product-theme-glyph", "productThemeGlyph"),
+            ("product-theme-description", "productThemeDescription"),
+        ):
+            actual = re.search(rf' data-{marker}>([^<]*)<', markup).group(1)
+            assert unescape(actual) == content[field], (route, marker)
+        tags = re.search(r' data-article-tags>(.*?)</div>', markup, re.S).group(1)
+        actual = [
+            {"label": unescape(label), "href": unescape(href)}
+            for href, label in re.findall(r'<(?:a|span) class="ui-chip"(?: href="([^"]+)")?>([^<]*)</(?:a|span)>', tags)
+        ]
+        assert actual == content["displayTagLinks"], route
+
+
+def has_pages_target(site, path):
+    def file_exists(target):
+        file = site / target.lstrip("/")
+        return file.is_file() or (file / "index.html").is_file() or file.with_suffix(".html").is_file()
+
+    for line in (site / "_redirects").read_text().splitlines():
+        parts = line.split()
+        if len(parts) != 3 or line.startswith("#"):
+            continue
+        source, target, _ = parts
+        if source == path:
+            return file_exists(target)
+        if source.endswith("/*") and path.startswith(source[:-1]):
+            return file_exists(target.replace(":splat", path[len(source) - 1:]))
+    return file_exists(path)
+
+
+@pytest.mark.parametrize("locale", ["zh-Hant", "en", "ja"])
+def test_non_korean_article_breadcrumbs_keep_public_ancestor_semantics(pages_site, locale):
+    zh_route = "/articles/astrology/astrology-0002"
+    route = zh_route if locale == "zh-Hant" else f"/{locale}{zh_route}"
+    markup = read_route(pages_site, route)
+    contents = [
+        json.loads(script_json(read_route(pages_site, path), "article-hydration"))["content"]
+        for path in (zh_route, route)
+    ]
+    shared, reader = reader_projection("""
+import fs from 'node:fs';
+import { pathToFileURL } from 'node:url';
+const { buildBreadcrumbJsonLd } = await import(pathToFileURL(process.argv[1] + '/static/article-seo.js'));
+const { contents, origin } = JSON.parse(fs.readFileSync(0, 'utf8'));
+console.log(JSON.stringify(contents.map(content => buildBreadcrumbJsonLd(content, origin))));
+""", {"contents": contents, "origin": ORIGIN})
+    zh_crumbs, reader_crumbs = shared["itemListElement"], reader["itemListElement"]
+    schema = json.loads(script_json(markup, "breadcrumb-jsonld"))
+    # 現有三層 schema 沿共用文章入口與同頁 canonical，保留 reader 的分類連結供可見導覽。
+    assert schema == {
+        "@context": reader["@context"], "@type": reader["@type"],
+        "itemListElement": [*zh_crumbs[:2], {**reader_crumbs[-1], "position": 3}],
+    }
+    assert reader_crumbs[0]["name"] == zh_crumbs[0]["name"]
+    assert reader_crumbs[-1]["item"] == ORIGIN + route
+    for entry in [*schema["itemListElement"], *reader_crumbs[2:-1]]:
+        target = urlsplit(entry["item"])
+        assert f"{target.scheme}://{target.netloc}" == ORIGIN
+        assert has_pages_target(pages_site, target.path), entry
