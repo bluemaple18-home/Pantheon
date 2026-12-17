@@ -16,7 +16,7 @@
      if (meta.get("content_type") != "Article"
              or not isinstance(path, str)
              or re.fullmatch(r"/articles/[^/]+/[^/]+", path) is None
-@@ -432,23 +438,39 @@
+@@ -441,23 +447,39 @@
      # Raw shell supports file:// preview; HTTP responses keep site-root asset URLs.
      markup = markup.replace('href="static/', 'href="/static/').replace('src="static/', 'src="/static/')
      payload = _article_hydration_payload(meta)
@@ -61,7 +61,7 @@
      markup = re.sub(r"<title>.*?</title>", f"<title>{page_title}</title>", markup, count=1)
      markup = replace_meta_content(markup, "name", "description", description)
      markup = replace_meta_content(markup, "property", "og:title", meta["page_title"])
-@@ -468,7 +490,7 @@
+@@ -477,7 +499,7 @@
      )
      markup = re.sub(
          r'(<script type="application/ld\+json" id="breadcrumb-jsonld">).*?(</script>)',
@@ -130,7 +130,7 @@
      ...(hubCards.has(record.canonicalPath) ? { hubCard: hubCards.get(record.canonicalPath) } : {}),
      ...record, id: record.articleId, path: record.canonicalPath, legacyPaths: [],
      answer: content.answer, faq: content.faq, bodySections: content.bodySections,
-@@ -253,7 +274,11 @@
+@@ -265,7 +286,11 @@
              {
                  **({"hubCard": record["hubCard"]} if "hubCard" in record else {}),
                  **({"locale": record["locale"], "origin": "native", "htmlLang": record["htmlLang"],
@@ -143,7 +143,7 @@
                  "route": route,
                  "legacy_routes": [legacy for legacy in record["legacyPaths"] if legacy != route],
                  "target": target_for_route(route),
-@@ -279,8 +304,85 @@
+@@ -291,8 +316,85 @@
              }
          )
      for article in articles:
@@ -230,7 +230,7 @@
 
 
  def build_prerender_hubs(articles: list[dict[str, str]]) -> list[dict[str, str]]:
-@@ -343,7 +445,10 @@
+@@ -355,7 +457,10 @@
  PRERENDER_ARTICLES = build_prerender_articles()
  PRERENDER_HUBS = build_prerender_hubs(PRERENDER_ARTICLES)
  PRERENDER_TOPICS = build_prerender_topics()
@@ -242,7 +242,7 @@
  PRERENDER_ROUTES = {page["route"]: page["target"] for page in PRERENDER_PAGES}
  LEGACY_REDIRECTS_START = "# BEGIN GENERATED LEGACY ARTICLE REDIRECTS"
  LEGACY_REDIRECTS_END = "# END GENERATED LEGACY ARTICLE REDIRECTS"
-@@ -411,6 +516,7 @@
+@@ -423,6 +528,7 @@
              (line.startswith("/articles/") and " /seo/articles/" in line)
              or (line.startswith("/topics/") and " /seo/topics/" in line)
              or line in {ARTICLE_PRERENDER_REWRITE, TOPIC_PRERENDER_REWRITE}
@@ -250,7 +250,7 @@
              or (line.split(maxsplit=1)[0] in native_routes if line.strip() else False)
          )
      ]
-@@ -427,6 +533,7 @@
+@@ -439,6 +545,7 @@
          # 會讓後段文章落入 noindex fallback；兩條 splat 規則可涵蓋全部預渲染頁。
          ARTICLE_PRERENDER_REWRITE,
          TOPIC_PRERENDER_REWRITE,
@@ -258,7 +258,7 @@
      ]
      next_lines = filtered[:insert_at] + generated + filtered[insert_at:]
      REDIRECTS_PATH.write_text("\n".join(next_lines) + "\n", encoding="utf-8")
-@@ -437,10 +544,11 @@
+@@ -449,10 +556,11 @@
          "/articles",
          *(page["route"] for page in PRERENDER_HUBS),
          *(page["route"] for page in PRERENDER_ARTICLES),
@@ -271,7 +271,7 @@
      lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
      for route in unique_routes:
          lines.extend(["  <url>", f"    <loc>{SITE_ORIGIN}{route}</loc>"])
-@@ -463,22 +571,17 @@
+@@ -475,22 +583,17 @@
      return updated
 
 
@@ -305,7 +305,7 @@
      answer_markup = (
          '<section class="article-answer-summary ui-panel" aria-label="重點答案" data-answer-summary>'
          "<h2>重點答案</h2>"
-@@ -493,6 +596,8 @@
+@@ -505,6 +608,8 @@
              f"<p>{html.escape(str(paragraph), quote=False)}</p>"
              for paragraph in section["paragraphs"]
          )
@@ -314,7 +314,7 @@
      body_markup = (
          '<section class="article-body" aria-label="文章內容" data-article-body>'
          f"{''.join(body_rows)}"
-@@ -511,8 +616,98 @@
+@@ -523,8 +628,98 @@
          "<h2>常見問題</h2>"
          f"{''.join(faq_rows)}"
          "</section>"
@@ -414,7 +414,7 @@
 
      main_jsonld: dict[str, Any] = {
          "@context": "https://schema.org",
-@@ -596,7 +791,8 @@
+@@ -608,7 +803,8 @@
              markup,
              count=1,
          )
@@ -424,7 +424,7 @@
 
 
  def prerender_artifact_findings(
-@@ -881,7 +1077,7 @@
+@@ -893,7 +1089,7 @@
                      codes = ",".join(sorted({str(finding["code"]) for finding in findings}))
                      raise ValueError(f"policy v2 prerender acceptance blocked {page['id']}: {codes}")
          else:

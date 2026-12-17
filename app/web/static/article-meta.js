@@ -3906,8 +3906,7 @@ function createArticleBuildContext() {
 export function createArticleContentBatch() {
   const context = createArticleBuildContext();
   return (pathname, origin, defaults = {}) => {
-    const batchContext = context.byPath.has(pathname) ? context : null;
-    return buildArticleContentFromView(resolveArticleView(pathname, origin, defaults, batchContext));
+    return buildArticleContentFromView(resolveArticleView(pathname, origin, defaults, context));
   };
 }
 
@@ -3932,7 +3931,8 @@ function resolveArticleView(pathname, origin, defaults = {}, context = null) {
   const uiMessages = ARTICLE_UI_MESSAGES[locale] || ARTICLE_UI_MESSAGES[DEFAULT_ARTICLE_LOCALE];
   const route = parseArticleRoute(localeRoute.pathname);
   const topic = route.topic ? getTopicRecord(route.topic) : null;
-  if (route.topic || (!route.slug && !route.intent && (locale !== DEFAULT_ARTICLE_LOCALE || !route.product))) {
+  if ((locale !== DEFAULT_ARTICLE_LOCALE && (route.topic || (!route.slug && !route.intent)))
+    || (!route.topic && !route.product && !route.slug && !route.intent)) {
     if (route.topic && !topic) return { content: { redirectTo: localizedArticlePath("/articles", locale) } };
     return { content: buildLocaleCollection(route, locale, origin, defaults, context) };
   }
@@ -3950,7 +3950,7 @@ function resolveArticleView(pathname, origin, defaults = {}, context = null) {
   const intent = route.intent ? getLifeIntentRecord(route.intent) : null;
   const nativeRecord = getNativeArticleLocaleRecord(pathname);
   const article = nativeRecord ? { ...nativeRecord, id: nativeRecord.articleId } :
-    (route.product && route.slug ? (context ? context.byPath.get(pathname) : getArticleRecord(route.product, route.slug)) : null);
+    (route.product && route.slug ? (context.byPath.get(pathname) || getArticleRecord(route.product, route.slug)) : null);
   const section = article ? getArticleSectionRecord(article.section) : getArticleSectionRecord(route.product);
   if (route.slug && !article) {
     return { content: {

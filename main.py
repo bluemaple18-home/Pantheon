@@ -409,6 +409,15 @@ def render_locale_chrome(markup: str, content: dict[str, Any], breadcrumb: dict 
         nav_markup = '<section class="article-navigation ui-panel" data-article-navigation><div class="article-sequence-actions">' + "".join(actions) + '</div></section>'
         markup = re.sub(r'<section\b[^>]* data-article-navigation[^>]*>.*?</section>', lambda _: nav_markup, markup, count=1, flags=re.S)
     if locale != "zh-Hant":
+        # 顯示語言與閱讀導覽一致；未譯的作者說明不保留中文跳轉。
+        author = html.escape(str(content.get("author") or ui.get("authorName") or "Pantheon"))
+        markup = re.sub(r'(<span data-article-author>).*?(</span>)', lambda m: m[1] + author + m[2], markup, count=1, flags=re.S)
+        for old, translated in (("作者：", ui.get("author")), ("更新：", ui.get("updated"))):
+            if translated:
+                markup = markup.replace(old, html.escape(translated))
+        serial_label = {"en": "ID: ", "ja": "記事ID：", "ko": "글 ID: "}[locale]
+        markup = markup.replace("編號：", serial_label)
+    if locale != "zh-Hant":
         # 尚無翻譯的共用說明頁保留文案而不假造網址，也不暗中轉回中文。
         for fragment, field in (("about-pantheon", "about"), ("editorial-policy", "editorialPolicy")):
             label = str(ui.get(field) or unavailable)

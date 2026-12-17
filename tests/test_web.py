@@ -1377,7 +1377,7 @@ def test_articles_latest_hub_serves_collection_page() -> None:
     assert "/static/pantheon-orb-alpha-poster.webp" in response.text
     assert "/static/pantheon-orb-alpha-v2.webm" in response.text
     assert "data-pantheon-motion-visual" in response.text
-    assert "/static/styles.css?v=articles-mobile-lcp-20260723-1" in response.text
+    assert "/static/styles.css?v=four-locale-navigation-20261217-1" in response.text
     assert f"/static/articles.js?v={ARTICLE_CACHE_TOKEN}" in response.text
     assert "id=\"birth-form\"" not in response.text
 
@@ -1557,7 +1557,7 @@ def test_article_urls_serve_article_template() -> None:
         assert "/static/pantheon-orb-alpha-poster.webp" in response.text
         assert "ui-brand-mark" in response.text
         assert 'rel="icon" href="/static/pantheon-orb-alpha-poster.webp"' in response.text
-        assert "/static/styles.css?v=article-mobile-overflow-20260718-1" in response.text
+        assert "/static/styles.css?v=four-locale-navigation-20261217-1" in response.text
         assert f'src="/static/article.js?v={ARTICLE_CACHE_TOKEN}"' in response.text
 
 
@@ -2029,6 +2029,12 @@ def test_prerender_articles_have_non_visible_internal_link_clusters() -> None:
         links = article["internal_links"]
         article_links = [link for link in links if link["href"] in valid_article_routes]
         same_category_links = [link for link in article_links if link["href"].split("/")[2] == category]
+        if route.startswith(("/en/", "/ja/", "/ko/")):
+            prefix = "/" + route.strip("/").split("/")[0] + "/articles"
+            assert len(links) >= 2
+            assert all(link["href"] == prefix or link["href"].startswith(prefix + "/") for link in links)
+            assert all(link["href"] in valid_article_routes or link["href"] in {prefix, prefix + "/" + article["product_hub"]} for link in links)
+            continue
         assert len(links) >= 6, route
         assert any(link["href"] == f"/articles/{article['product_hub']}" for link in links), route
         assert len(same_category_links) >= min(3, article_counts_by_category[category] - 1), route
@@ -2214,7 +2220,7 @@ def test_article_breadcrumb_uses_product_and_slug_from_url() -> None:
     assert "data-hub-visible-links" in article_html
     assert "data-topic-visible-links" in article_html
     assert 'document.write(`<base href="${window.location.protocol === "file:" ? "./" : "/"}">`)' in article_html
-    assert 'href="static/styles.css?v=article-mobile-overflow-20260718-1"' in article_html
+    assert 'href="static/styles.css?v=four-locale-navigation-20261217-1"' in article_html
     assert f'src="static/article.js?v={ARTICLE_CACHE_TOKEN}"' in article_html
     entry = Path("app/web/static/article-entry.js").read_text(encoding="utf-8")
     assert re.fullmatch(r'import "\./article\.js\?v=[^"\r\n]+";\n', entry)
@@ -3607,7 +3613,7 @@ console.log(JSON.stringify({
     assert data["zh"]["sourcePath"] == "/articles/astrology/astrology-0181"
     assert data["zh"]["firstHeading"] == "這個問題通常在問什麼"
     assert data["zh"]["author"] == "Pantheon 編輯部"
-    assert data["missing"] == {"redirectTo": "/articles/astro"}
+    assert data["missing"] == {"redirectTo": "/en/articles/astro"}
 
 
 def test_locale_article_jsonld_uses_locale_paths() -> None:
@@ -3644,13 +3650,13 @@ console.log(JSON.stringify({
     assert data["article"]["url"] == "https://www.mysticpantheon.com/ja/articles/astrology/astrology-0181"
     assert data["article"]["mainEntityOfPage"] == "https://www.mysticpantheon.com/ja/articles/astrology/astrology-0181"
     assert data["article"]["author"]["name"] == "Pantheon 編集部"
-    assert data["article"]["articleSection"] == "星座"
+    assert data["article"]["articleSection"] == "占星術"
     breadcrumb_items = data["breadcrumb"]["itemListElement"]
     assert breadcrumb_items[0]["item"] == "https://www.mysticpantheon.com/ja/articles"
     assert breadcrumb_items[1]["item"] == "https://www.mysticpantheon.com/ja/articles"
     assert breadcrumb_items[1]["name"] == "最新記事"
-    assert breadcrumb_items[2]["name"] == "星座"
-    assert breadcrumb_items[2]["item"] == "https://www.mysticpantheon.com/articles/astro"
+    assert breadcrumb_items[2]["name"] == "占星術"
+    assert breadcrumb_items[2]["item"] == "https://www.mysticpantheon.com/ja/articles/astro"
     assert breadcrumb_items[3]["item"] == "https://www.mysticpantheon.com/ja/articles/astrology/astrology-0181"
 
 
@@ -4355,12 +4361,13 @@ def _fanout_renderer(monkeypatch):
 
     monkeypatch.setattr(pipeline, "_run_registry_node_script", run)
     ns = {"lru_cache": lru_cache, "Path": Path, "json": json, "html": html, "re": re,
+          "Any": Any, "urlsplit": __import__("urllib.parse", fromlist=["urlsplit"]).urlsplit,
           "WEB_DIR": FANOUT_ROOT / "app/web", "SITE_ORIGIN": FANOUT_ORIGIN,
           "ARTICLE_PUBLISHED_DATE": "2026-07-10", "ARTICLE_UPDATED_DATE": "2026-07-12",
           "HTMLResponse": lambda markup: SimpleNamespace(body=markup.encode())}
     _fanout_load_functions("main.py", ["json_script", "build_raw_jsonld", "replace_meta_content",
         "build_prerender_internal_links", "build_prerender_visible_links", "render_article_shell_from_meta",
-        "_article_hydration_metadata_index", "_article_hydration_payload"], ns)
+        "_article_hydration_metadata_index", "_article_hydration_payload", "render_locale_chrome"], ns)
     return ns, calls, index
 
 

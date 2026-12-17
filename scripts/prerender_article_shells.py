@@ -159,8 +159,20 @@ def add_unique_link(links: list[dict[str, str]], href: str, label: str, current_
 
 
 def build_internal_links(article: dict[str, str], articles: list[dict[str, str]]) -> list[dict[str, str]]:
-    locale = article.get("locale", "zh-Hant")
-    articles = [item for item in articles if item.get("locale", "zh-Hant") == locale]
+    route_locale = article["route"].strip("/").split("/")[0]
+    locale = route_locale if route_locale in {"en", "ja", "ko"} else "zh-Hant"
+    def same_locale(item):
+        first = item["route"].strip("/").split("/")[0]
+        return (first if first in {"en", "ja", "ko"} else "zh-Hant") == locale
+    articles = [item for item in articles if same_locale(item)]
+    if locale != "zh-Hant":
+        prefix = f"/{locale}/articles"
+        hub = article.get("product_hub") or "astro"
+        links = [{"href": f"{prefix}/{hub}", "label": article["product_label"]}]
+        links.extend({"href": item["route"], "label": item["title"]} for item in articles
+                     if item["route"] != article["route"])
+        latest = {"en": "Latest Articles", "ja": "最新記事", "ko": "최신 글"}[locale]
+        return [*links[:8], {"href": prefix, "label": latest}]
     route = article["route"]
     category = article_category(route)
     product_hub = article.get("product_hub") or category
