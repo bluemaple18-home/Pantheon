@@ -172,3 +172,20 @@ def test_untranslated_footer_does_not_silently_switch_language():
     assert '<a ' not in rendered
     assert rendered.count('aria-disabled="true"') == 2
     assert 'About</span>' in rendered and 'Editorial policy</span>' in rendered
+
+
+def test_chinese_topic_switch_preserves_existing_content_and_real_targets():
+    script = """
+import {createArticleContentBatch} from './app/web/static/article-meta.js';
+const build = createArticleContentBatch();
+console.log(JSON.stringify(['zh-Hant','en','ja','ko'].map(locale => build((locale === 'zh-Hant' ? '' : '/'+locale)+'/topics/astrology', 'https://www.mysticpantheon.com'))));
+"""
+    topics = json.loads(pipeline._run_registry_node_script(ROOT, script).stdout)
+    assert topics[0]['hubVisibleLinks']['type'] == 'topic'
+    assert len(topics[0]['bodySections'][0]['links']) == 24
+    for content in topics:
+        assert {link['locale'] for link in content['languageLinks']} == set(LOCALES)
+        for link in content['languageLinks']:
+            prefix = '' if link['locale'] == 'zh-Hant' else '/' + link['locale']
+            assert link['href'] == prefix + '/topics/astrology'
+    assert '占星術' in topics[2]['title'] and '점성술' in topics[3]['title']

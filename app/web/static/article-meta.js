@@ -3776,6 +3776,12 @@ function collectionEntries(route, locale, context) {
 
 function localeTopicLabel(route, locale, context) {
   const ui = ARTICLE_UI_MESSAGES[locale];
+  const labels = {
+    en: { mbti: "MBTI", personality: "Personality", tarot: "Tarot", upright: "Upright cards", fortune: "Destiny charts", bazi: "Bazi", ziwei: "Zi Wei Dou Shu", astrology: "Astrology", love: "Relationships", career: "Career", interpersonal: "Interpersonal relations", wealth: "Wealth", "life-direction": "Life direction", reversed: "Reversed cards" },
+    ja: { mbti: "MBTI", personality: "性格", tarot: "タロット", upright: "正位置", fortune: "命盤", bazi: "四柱推命", ziwei: "紫微斗数", astrology: "占星術", love: "恋愛", career: "仕事", interpersonal: "人間関係", wealth: "金運", "life-direction": "人生の方向性", reversed: "逆位置" },
+    ko: { mbti: "MBTI", personality: "성격", tarot: "타로", upright: "정방향", fortune: "명반", bazi: "사주", ziwei: "자미두수", astrology: "점성술", love: "연애", career: "직업", interpersonal: "대인관계", wealth: "재물", "life-direction": "삶의 방향", reversed: "역방향" },
+  };
+  if (labels[locale]?.[route.topic]) return labels[locale][route.topic];
   if (ui[route.topic]) return ui[route.topic];
   for (const entry of collectionEntries(route, locale, context)) {
     const label = (entry.record?.tags || []).find((tag) => getTopicForLabel(tag)?.slug === route.topic);
@@ -3939,7 +3945,11 @@ function resolveArticleView(pathname, origin, defaults = {}, context = null) {
   if (route.topic) {
     if (locale !== DEFAULT_ARTICLE_LOCALE) return { content: { redirectTo: `/topics/${route.topic}` } };
     if (!topic) return { content: { redirectTo: "/articles" } };
-    return { content: buildTopicContent(route, topic, origin, defaults) };
+    const collection = buildLocaleCollection(route, locale, origin, defaults, context);
+    return { content: { ...buildTopicContent(route, topic, origin, defaults),
+      locale, htmlLang: localeConfig.htmlLang, inLanguage: localeConfig.inLanguage,
+      uiMessages, articlesHubPath: "/articles", languageLinks: collection.languageLinks,
+    } };
   }
   const isLatestHub = !route.product && !route.slug && !route.intent;
   if (locale !== DEFAULT_ARTICLE_LOCALE && !route.slug) {
