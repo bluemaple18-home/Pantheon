@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1844] - 2026-12-18
+
+- Release tag：`v0.3.1844`
+- 公開文章總數：1355
+- 發布範圍：併入 coordinator 配額重掃修復（`790169b86` + `7adc63589`），於單次判定內共用讀取並先略過額滿語系多餘掃描，解決 `publisher.lock` 長時間持鎖導致寫文線與發文機 starvation 的問題。
+- 驗證：`tests/test_locale_quota_rescan.py`、`tests/test_locale_quota_projection.py` 7 項通過，`git diff --check` 通過，`scripts/check_release_record.py --require-head-tag` 通過。
+- 證據：`/Users/mattkuo/Documents/Pantheon/.ai/evidence/coordinator-quota-20261218/README.md`
+
 ## [0.3.1843] - 2026-12-18
 
 - Release tag：`v0.3.1843`
