@@ -52,12 +52,11 @@ def expected_cards():
     script = r'''
 import {listArticleRecords, getArticlePath, getProductThemeRecord} from './app/web/static/article-registry.js';
 import {pickLatestArticles} from './app/web/static/articles.js';
-import {listArticleLocaleRecords} from './app/web/static/article-locales.js';
 import {readFileSync} from 'node:fs';
 const source = readFileSync('./app/web/static/articles.js', 'utf8');
 const snippets = JSON.parse(source.split('const SEARCH_SNIPPETS = ')[1].split(';')[0].replace(/,\s*}/g, '}'));
-console.log(JSON.stringify(pickLatestArticles([...listArticleRecords(), ...listArticleLocaleRecords().filter(r => r.origin === 'native')]).map(a => ({
- path: a.origin === 'native' ? a.canonicalPath : getArticlePath(a), product: a.product, themeGlyph: getProductThemeRecord(a.product).glyph,
+console.log(JSON.stringify(pickLatestArticles(listArticleRecords()).map(a => ({
+ path: getArticlePath(a), product: a.product, themeGlyph: getProductThemeRecord(a.product).glyph,
  serial: a.serial, productLabel: getProductThemeRecord(a.product).label,
  primaryKeyword: a.primaryKeyword, title: a.title, description: snippets[a.slug] || a.description,
 }))));

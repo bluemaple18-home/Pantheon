@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1838] - 2026-12-18
+
+- Release tag：`v0.3.1838`
+- 公開文章總數：1355
+- 發布範圍：修正 `scripts/prerender_article_shells.py` 中文 `/articles` 首頁 12 卡選取改為純中文池（不混入 `nativeArticles`），同步更新 `tests/test_article_hub_load.py` 契約與 `app/web/articles.html`。
+- 驗證：`tests/test_article_hub_load.py`、`tests/test_build_pages_seo.py`、`tests/test_four_locale_navigation.py`、`tests/test_locale_navigation_boundaries.py` 通過，以及 `scripts/check_release_record.py --require-head-tag` 通過。
+- 證據：`/Users/mattkuo/ai-core/handoff_20261218_pantheon_publish_resume_for_gemini.md`
+
 ## [0.3.1837] - 2026-12-18
 
 - Release tag：`v0.3.1837`

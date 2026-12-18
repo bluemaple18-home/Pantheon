@@ -53,8 +53,8 @@ import { projectArticleHubCards } from './app/web/static/articles.js';
 const buildArticleContent = createArticleContentBatch();
 const articles = listArticleRecords();
 const nativeArticles = listArticleLocaleRecords().filter(r => r.origin === 'native');
-const hubCards = new Map(projectArticleHubCards([...articles, ...nativeArticles], {
-  getArticlePath: article => article.origin === 'native' ? article.canonicalPath : getArticlePath(article),
+const hubCards = new Map(projectArticleHubCards(articles, {
+  getArticlePath,
   getProductThemeRecord,
 })
   .map((card) => [card.path, card]));
