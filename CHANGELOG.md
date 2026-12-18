@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1837] - 2026-12-18
+
+- Release tag：`v0.3.1837`
+- 公開文章總數：1355
+- 發布範圍：執行期 actor 換版（flash v0.3.1831 → 本版），使線上 actor 與 origin/main 對齊以恢復自動發布；不新增、不重寫、不刪除任何公開文章，網站內容與 0.3.1836 完全相同。
+- 驗證：publisher clean-origin gate、runtime manifest digest 比對、aggregate_plist_preflight（normal）、capacity stop-loss 收據、promotion plan/prepare/apply 受控上線鏈。
+- 證據：`/Users/mattkuo/ai-core/audit_20261218_guard_direct_clear/`
+
 ## [0.3.1836] - 2026-12-17
 
 - Release tag：`v0.3.1836`
