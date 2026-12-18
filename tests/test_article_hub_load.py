@@ -73,6 +73,17 @@ def test_initial_html_has_twelve_clickable_cards():
     assert all(re.fullmatch(r"/(?:en/|ja/|ko/)?articles/[^/]+/[^/]+", c["path"]) and c["title"] for c in cards)
 
 
+@pytest.mark.parametrize("locale", ["en", "ja", "ko"])
+def test_locale_articles_hub_has_twelve_cards_and_consistent_header(locale):
+    response = TestClient(app).get(f"/{locale}/articles")
+    assert response.status_code == 200
+    markup = response.text
+    cards = Cards(markup).cards
+    assert len(cards) == 12
+    assert all(c["path"].startswith(f"/{locale}/articles/") and c["title"] for c in cards)
+    assert markup.index("article-language-switcher") < markup.index("topbar-title-lockup") < markup.index("topbar-actions")
+
+
 def test_initial_cards_match_original_registry_selection():
     assert Cards(TestClient(app).get("/articles").text).cards == expected_cards()
 

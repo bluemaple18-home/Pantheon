@@ -905,6 +905,8 @@ def prerender(
     update_redirects()
     update_sitemap()
     written.append(update_articles_hub_cards())
+    if PRERENDER_PAGES:
+        written.extend(update_locale_articles_hubs())
     return written
 
 
@@ -1017,6 +1019,241 @@ def main() -> None:
                 },
             )
         raise
+
+
+def _locale_hub_cards_by_locale() -> dict[str, list[dict[str, Any]]]:
+    """依各語系獨立挑選最新 12 篇本地化文章卡片。"""
+    script = """
+import { listArticleRecords, getArticlePath, getProductThemeRecord } from './app/web/static/article-registry.js';
+import { listArticleLocaleRecords, localizedArticlePath } from './app/web/static/article-locales.js';
+import { projectArticleHubCards } from './app/web/static/articles.js';
+const zhById = new Map(listArticleRecords().map((item) => [item.id, item]));
+const localeRecords = listArticleLocaleRecords();
+const productLabels = {
+  en: { fortune: 'Fortune', personality: 'Personality', tarot: 'Tarot', astro: 'Astrology' },
+  ja: { fortune: '命盤', personality: '性格', tarot: 'タロット', astro: '星座' },
+  ko: { fortune: '사주', personality: '성격', tarot: '타로', astro: '별자리' },
+};
+const out = {};
+for (const locale of ['en', 'ja', 'ko']) {
+  const pool = localeRecords
+    .filter((record) => record.locale === locale)
+    .map((record) => {
+      const base = zhById.get(record.articleId) || {};
+      const path = record.canonicalPath || localizedArticlePath(record.sourcePath || getArticlePath(base), locale);
+      return {
+        ...base,
+        ...record,
+        path,
+        product: record.product || base.product || 'fortune',
+        serial: record.serial || base.serial || '',
+        primaryKeyword: record.primaryKeyword || base.primaryKeyword || '',
+        title: record.title || base.title || '',
+        description: record.description || base.description || '',
+        updated: record.updated || base.updated || '',
+        published: record.published || base.published || '',
+      };
+    });
+  out[locale] = projectArticleHubCards(pool, {
+    getArticlePath: (record) => record.path,
+    getProductThemeRecord,
+  }).map((card) => ({
+    ...card,
+    productLabel: productLabels[locale][card.product] || card.productLabel,
+  }));
+}
+console.log(JSON.stringify(out));
+"""
+    result = subprocess.run(
+        ["node", "--input-type=module", "-e", script],
+        cwd=REPO_ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+        **formal_runtime.runtime_work_child_transport(),
+    )
+    return json.loads(result.stdout)
+
+
+def _render_hub_cards_html(cards: list[dict[str, Any]]) -> str:
+    rendered = []
+    for card in cards:
+        escaped = {key: html.escape(str(value), quote=True) for key, value in card.items()}
+        rendered.append(
+            f'<a class="home-article-card" href="{escaped["path"]}" '
+            f'data-product-theme="{escaped["product"]}" data-theme-glyph="{escaped["themeGlyph"]}">'
+            '<div class="home-article-meta">'
+            f'<span class="home-article-serial">{escaped["serial"]}</span>'
+            f'<span class="home-article-product">{escaped["productLabel"]}</span>'
+            f'<span class="home-article-keyword">{escaped["primaryKeyword"]}</span>'
+            f'</div><strong>{escaped["title"]}</strong><p>{escaped["description"]}</p></a>'
+        )
+    return ARTICLE_HUB_CARDS_START + "\n" + "\n".join(rendered) + "\n" + ARTICLE_HUB_CARDS_END
+
+
+def update_locale_articles_hubs() -> list[Path]:
+    """為 en/ja/ko 產生各自的最新文章首頁，維持與中文首頁一致的版面與 12 張卡片。"""
+    locale_meta = {
+        "en": {
+            "title": "Latest Articles | Pantheon",
+            "heading": "Latest Articles",
+            "eyebrow": "Latest",
+            "description": "Explore Pantheon's latest articles on MBTI personality, tarot meanings, fortune charts, and astrology.",
+            "og_locale": "en_US",
+            "lang_aria": "Language",
+            "nav_aria": "Main sections",
+            "breadcrumb_aria": "Breadcrumb",
+            "topics": {"fortune": "Fortune", "personality": "Personality", "tarot": "Tarot", "astro": "Astrology"},
+        },
+        "ja": {
+            "title": "最新記事 | Pantheon",
+            "heading": "最新記事",
+            "eyebrow": "Latest",
+            "description": "Pantheon の最新記事一覧。MBTI・性格診断、タロット、命盤、星座占いのテーマを分かりやすく整理しています。",
+            "og_locale": "ja_JP",
+            "lang_aria": "言語",
+            "nav_aria": "主要ページ",
+            "breadcrumb_aria": "パンくずリスト",
+            "topics": {"fortune": "命盤", "personality": "性格", "tarot": "タロット", "astro": "星座"},
+        },
+        "ko": {
+            "title": "최신 글 | Pantheon",
+            "heading": "최신 글",
+            "eyebrow": "Latest",
+            "description": "Pantheon의 최신 글 모음입니다. MBTI 성격, 타로 카드, 사주 명반, 별자리 주제를 쉽게 정리했습니다.",
+            "og_locale": "ko_KR",
+            "lang_aria": "언어",
+            "nav_aria": "주요 페이지",
+            "breadcrumb_aria": "탐색 경로",
+            "topics": {"fortune": "사주", "personality": "성격", "tarot": "타로", "astro": "별자리"},
+        },
+    }
+    locale_labels = [("zh-Hant", "繁體中文", "/articles"), ("en", "English", "/en/articles"),
+                     ("ja", "日本語", "/ja/articles"), ("ko", "한국어", "/ko/articles")]
+    template = (WEB_DIR / "articles.html").read_text(encoding="utf-8")
+    cards_by_locale = _locale_hub_cards_by_locale()
+    pattern = re.escape(ARTICLE_HUB_CARDS_START) + r".*?" + re.escape(ARTICLE_HUB_CARDS_END)
+    written: list[Path] = []
+    for locale, meta in locale_meta.items():
+        switcher_parts = []
+        for code, label, href in locale_labels:
+            if code == locale:
+                switcher_parts.append(
+                    f'<span class="is-current" aria-current="page" lang="{code}" data-locale="{code}">{label}</span>'
+                )
+            else:
+                switcher_parts.append(
+                    f'<a href="{href}" hreflang="{code}" lang="{code}" data-locale="{code}">{label}</a>'
+                )
+        switcher_html = (
+            f'<div class="article-language-switcher" role="group" aria-label="{html.escape(meta["lang_aria"], quote=True)}" data-language-switcher>'
+            + "".join(switcher_parts)
+            + "</div>"
+        )
+        nav_html = (
+            f'<nav class="topbar-actions ui-actions" aria-label="{html.escape(meta["nav_aria"], quote=True)}">\n'
+            + "\n".join(
+                f'          <a class="secondary-link ui-button ui-button-secondary" href="/{locale}/articles/{key}">{html.escape(label)}</a>'
+                for key, label in meta["topics"].items()
+            )
+            + "\n        </nav>"
+        )
+        collection_ld = json.dumps(
+            {
+                "@context": "https://schema.org",
+                "@type": "CollectionPage",
+                "name": meta["heading"],
+                "description": meta["description"],
+                "inLanguage": locale,
+                "url": f"{SITE_ORIGIN}/{locale}/articles",
+            },
+            ensure_ascii=False,
+        )
+        page = template
+        page = page.replace('<html lang="zh-Hant">', f'<html lang="{locale}">', 1)
+        page = re.sub(r"<title>.*?</title>", f'<title>{html.escape(meta["title"])}</title>', page, count=1, flags=re.S)
+        page = re.sub(
+            r'<meta name="description" content="[^"]*" />',
+            f'<meta name="description" content="{html.escape(meta["description"], quote=True)}" />',
+            page,
+            count=1,
+        )
+        page = re.sub(
+            r'<meta property="og:title" content="[^"]*" />',
+            f'<meta property="og:title" content="{html.escape(meta["title"], quote=True)}" />',
+            page,
+            count=1,
+        )
+        page = re.sub(
+            r'<meta property="og:description" content="[^"]*" />',
+            f'<meta property="og:description" content="{html.escape(meta["description"], quote=True)}" />',
+            page,
+            count=1,
+        )
+        page = page.replace(
+            f'<meta property="og:url" content="{SITE_ORIGIN}/articles" />',
+            f'<meta property="og:url" content="{SITE_ORIGIN}/{locale}/articles" />',
+            1,
+        )
+        page = page.replace('<meta property="og:locale" content="zh_TW" />', f'<meta property="og:locale" content="{meta["og_locale"]}" />', 1)
+        page = re.sub(
+            r'<meta name="twitter:title" content="[^"]*" />',
+            f'<meta name="twitter:title" content="{html.escape(meta["title"], quote=True)}" />',
+            page,
+            count=1,
+        )
+        page = re.sub(
+            r'<meta name="twitter:description" content="[^"]*" />',
+            f'<meta name="twitter:description" content="{html.escape(meta["description"], quote=True)}" />',
+            page,
+            count=1,
+        )
+        page = page.replace(
+            f'<link rel="canonical" href="{SITE_ORIGIN}/articles" />',
+            f'<link rel="canonical" href="{SITE_ORIGIN}/{locale}/articles" />',
+            1,
+        )
+        page = page.replace("</head>", f'  <script type="application/ld+json" id="article-jsonld">{collection_ld}</script>\n</head>', 1)
+        page = re.sub(
+            r'<div class="article-language-switcher"[^>]*data-language-switcher>.*?</div>',
+            lambda _: switcher_html,
+            page,
+            count=1,
+            flags=re.S,
+        )
+        page = page.replace("<h1>最新文章</h1>", f'<h1>{html.escape(meta["heading"])}</h1>', 1)
+        page = re.sub(
+            r'<nav class="topbar-actions ui-actions"[^>]*>.*?</nav>',
+            lambda _: nav_html,
+            page,
+            count=1,
+            flags=re.S,
+        )
+        page = page.replace(
+            '<nav class="articles-hub-breadcrumb ui-breadcrumb" aria-label="麵包屑">\n        <a href="/articles">Pantheon</a>\n        <span aria-hidden="true">/</span>\n        <a href="/articles">最新文章</a>\n      </nav>',
+            f'<nav class="articles-hub-breadcrumb ui-breadcrumb" aria-label="{html.escape(meta["breadcrumb_aria"], quote=True)}">\n        <a href="/{locale}/articles">Pantheon</a>\n        <span aria-hidden="true">/</span>\n        <a href="/{locale}/articles">{html.escape(meta["heading"])}</a>\n      </nav>',
+            1,
+        )
+        page = page.replace(
+            '<h2 id="latest-articles-title">最新文章</h2>',
+            f'<h2 id="latest-articles-title">{html.escape(meta["heading"])}</h2>',
+            1,
+        )
+        page = page.replace(
+            '<section class="article-entry-section" aria-labelledby="latest-articles-title">',
+            '<section class="article-entry-section" aria-labelledby="latest-articles-title" data-article-body>',
+            1,
+        )
+        for key, label in meta["topics"].items():
+            page = page.replace(f'href="/articles/{key}"', f'href="/{locale}/articles/{key}"')
+        cards_block = _render_hub_cards_html(cards_by_locale[locale])
+        page = re.sub(pattern, lambda _: cards_block, page, count=1, flags=re.S)
+        target = WEB_DIR / "seo" / locale / "articles" / "index.html"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if not target.exists() or target.read_text(encoding="utf-8") != page:
+            target.write_text(page, encoding="utf-8")
+        written.append(target)
+    return written
 
 
 if __name__ == "__main__":

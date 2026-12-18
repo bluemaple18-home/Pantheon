@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1840] - 2026-12-18
+
+- Release tag：`v0.3.1840`
+- 公開文章總數：1355
+- 發布範圍：統一全站頁首為「左：語系、中：Pantheon 最新文章、右：文章主題」三欄固定排版（桌機單列不換行、切換語系不跳動），並為 `en / ja / ko` 產出各自 12 張卡片的最新文章首頁（`/en/articles`、`/ja/articles`、`/ko/articles`）。
+- 驗證：`tests/test_article_hub_load.py`、`tests/test_build_pages_seo.py`、`tests/test_four_locale_navigation.py`、`tests/test_locale_navigation_boundaries.py`、`tests/test_web.py` 相關測項與瀏覽器四語頁首位置實測通過，以及 `scripts/check_release_record.py --require-head-tag` 通過。
+- 證據：`/Users/mattkuo/.gemini/antigravity/brain/f02d7827-51cd-419a-a51e-9d691009ad6c/browser_evidence/59556c98-d633-4774-bfaa-ee749150bbc2/final_step_21.png`
+
 ## [0.3.1839] - 2026-12-18
 
 - Release tag：`v0.3.1839`

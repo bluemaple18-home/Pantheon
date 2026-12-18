@@ -575,6 +575,13 @@ def create_app() -> FastAPI:
     def articles_page() -> FileResponse:
         return FileResponse(WEB_DIR / "articles.html")
 
+    @app.get("/{locale}/articles", include_in_schema=False)
+    def localized_articles_page(locale: str) -> FileResponse:
+        target = (WEB_DIR / "seo" / locale / "articles" / "index.html").resolve()
+        if locale not in {"en", "ja", "ko"} or not target.is_file():
+            raise HTTPException(status_code=404)
+        return FileResponse(target)
+
     @app.get("/articles/intents/{intent}", include_in_schema=False)
     def article_intent_page(intent: str) -> HTMLResponse:
         return render_article_shell(f"/articles/intents/{intent}")

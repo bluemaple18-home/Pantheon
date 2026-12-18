@@ -1379,7 +1379,7 @@ def test_articles_latest_hub_serves_collection_page() -> None:
     assert "/static/pantheon-orb-alpha-poster.webp" in response.text
     assert "/static/pantheon-orb-alpha-v2.webm" in response.text
     assert "data-pantheon-motion-visual" in response.text
-    assert "/static/styles.css?v=four-locale-navigation-20261217-1" in response.text
+    assert "/static/styles.css?v=four-locale-navigation-20261218-1" in response.text
     assert f"/static/articles.js?v={ARTICLE_CACHE_TOKEN}" in response.text
     assert "id=\"birth-form\"" not in response.text
 
@@ -1559,7 +1559,7 @@ def test_article_urls_serve_article_template() -> None:
         assert "/static/pantheon-orb-alpha-poster.webp" in response.text
         assert "ui-brand-mark" in response.text
         assert 'rel="icon" href="/static/pantheon-orb-alpha-poster.webp"' in response.text
-        assert "/static/styles.css?v=four-locale-navigation-20261217-1" in response.text
+        assert "/static/styles.css?v=four-locale-navigation-20261218-1" in response.text
         assert f'src="/static/article.js?v={ARTICLE_CACHE_TOKEN}"' in response.text
 
 
@@ -2222,7 +2222,7 @@ def test_article_breadcrumb_uses_product_and_slug_from_url() -> None:
     assert "data-hub-visible-links" in article_html
     assert "data-topic-visible-links" in article_html
     assert 'document.write(`<base href="${window.location.protocol === "file:" ? "./" : "/"}">`)' in article_html
-    assert 'href="static/styles.css?v=four-locale-navigation-20261217-1"' in article_html
+    assert 'href="static/styles.css?v=four-locale-navigation-20261218-1"' in article_html
     assert f'src="static/article.js?v={ARTICLE_CACHE_TOKEN}"' in article_html
     entry = Path("app/web/static/article-entry.js").read_text(encoding="utf-8")
     assert re.fullmatch(r'import "\./article\.js\?v=[^"\r\n]+";\n', entry)

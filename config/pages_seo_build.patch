@@ -192,7 +192,7 @@
 +  return {...content, breadcrumb: buildBreadcrumbJsonLd(content, origin)};
 +});
 +const localeCollectionRoutes = ['en', 'ja', 'ko'].flatMap(locale =>
-+  ['/articles', '/articles/fortune', '/articles/personality', '/articles/tarot', '/articles/astro',
++  ['/articles/fortune', '/articles/personality', '/articles/tarot', '/articles/astro',
 +   ...sourceRoutes.filter(path => path.startsWith('/topics/'))].map(path => `/${locale}${path}`));
 +const localeCollections = localeCollectionRoutes.map(path => build(path, origin))
 +  .filter(content => content.contentType === 'CollectionPage'
