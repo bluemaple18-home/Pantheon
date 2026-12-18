@@ -4076,6 +4076,8 @@ def locale_daily_quota_usage(
     owner_facts, _ = _locale_named_owner_facts(queue_root, state_root, ledger=ledger)
     history_context: dict[str, Any] = {"known_namespaces": {f["namespace"] for f in owner_facts
         if f["valid"] and f["kind"] != "pending_seed"}}
+    # 僅本次 quota 投影共用 metadata；每筆 run 的原件與 eligibility 仍逐一驗證。
+    inventory_by_locale: dict[str, list[dict[str, Any]]] = {}
     for run_id, state in states.items():
         if run_id in finished:
             continue
@@ -4141,7 +4143,8 @@ def locale_daily_quota_usage(
         # 先驗完原件／首次綁定才判已知不可寫；舊無pin工作與redraft保留原占位。
         if binding is not None and not state.get("create_redraft"):
             row_ids = {a.get("matrix", {}).get("id", a.get("target", {}).get("id")) for a in brief["articles"]}
-            if not pipeline.locale_topic_available(repo_root, locale, row_ids):
+            if not pipeline.locale_topic_available(repo_root, locale, row_ids,
+                    inventory_by_locale=inventory_by_locale):
                 continue
         pending[locale].update(identity["article_ids"])
         eligible_run_ids.add(run_id)

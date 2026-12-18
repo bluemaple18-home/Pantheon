@@ -6581,14 +6581,16 @@ def seed_new_matrix_runs(
                     return {"status": "busy", "created": 0, "created_run_ids": []}
                 journal._acquire_state(blocking=True)
                 commit = pipeline._locale_matrix_git(view, "rev-parse", "refs/remotes/origin/main^{commit}").strip()
+                usage: dict[str, Any] | None = None
                 for locale in _new_matrix_locale_order(queue_root, selected_locales):
                     if len(created) >= max_new_runs:
                         items.append({"locale": locale, "status": "cycle_limit", "created": 0})
                         continue
                     try:
                         if policy is not None:
-                            usage = publisher.locale_daily_quota_usage(view, queue_root, state_root,
-                                datetime.now(publisher.CONTINUOUS_TIMEZONE).date().isoformat(), **policy)
+                            day = datetime.now(publisher.CONTINUOUS_TIMEZONE).date().isoformat()
+                            if usage is None or usage["day"] != day:
+                                usage = publisher.locale_daily_quota_usage(view, queue_root, state_root, day, **policy)
                             if usage["legacy_in_flight"][locale]:
                                 items.append({"locale": locale, "status": "legacy_drain", "created": 0, "run_ids": usage["legacy_in_flight"][locale]})
                                 continue
@@ -6601,6 +6603,8 @@ def seed_new_matrix_runs(
                         if exact_run_id is None and active >= min_active_runs:
                             items.append({"locale": locale, "status": "active_floor_met", "created": 0})
                             continue
+                        # 以下可能登記／修復 run；下一語系須重讀 quota，失敗亦不得沿用。
+                        usage = None
                         source = pipeline.build_locale_matrix_source(view, locale, commit)
                         inventory = pipeline._registry_inventory(view, locale=locale)
                         campaign = create_redraft.load_campaign(view) if locale == "zh-TW" and exact_run_id is None else None

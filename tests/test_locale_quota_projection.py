@@ -38,6 +38,8 @@ def test_normal_seed_uses_same_eligible_quota_before_first_registration(native_v
     beta.pop('legacyArticleIds',None);beta.pop('legacyHoldArticleIds',None)
     matrix['rows'].append(beta);matrix['total']=2;pipeline.write_json(bank,matrix)
     plan=bank.with_name('cluster_plan.md');plan.write_text(plan.read_text()+f'| P1 | {B_ID} | Aries planning reflection | Aries planning reflection at work | informational |\n')
+    # 登記前鎖定本 fixture 的政策，避免沿用專案目前啟用的四語配置。
+    _policy(root,monkeypatch,2,['en','ja'],state)
     sha=_advance_fixture_main(root);source=pipeline.build_locale_matrix_source(root,'en',sha)
     path=pipeline.prepare_matrix_runs(root,'retained-alpha',output_root=runs,limit=1,exact_run_id='retained-alpha',
         matrix_source=source,inventory_snapshot=[],as_of_date=publisher.datetime.now(publisher.CONTINUOUS_TIMEZONE).date())[0]
@@ -47,7 +49,7 @@ def test_normal_seed_uses_same_eligible_quota_before_first_registration(native_v
     if held:
         matrix['rows'][0]['legacyHoldArticleIds']=[pipeline._registry_inventory(root,locale='en')[0]['id']]
         pipeline.write_json(bank,matrix)
-    _policy(root,monkeypatch,2,['en','ja'],state);_advance_fixture_main(root)
+    if held:_advance_fixture_main(root)
     assert pipeline.locale_topic_available(root,'en',{B_ID})
     alpha_path=coordinator._state_path(alpha['run_id'],queue);frozen=alpha_path.read_bytes()
     def seed():
@@ -90,6 +92,7 @@ def test_released_predecessor_cannot_borrow_successor_same_article_slot(native_v
         intent='Use practical work notes to reflect on planning and follow-up without predicting career outcomes.')
     matrix['rows'].append(beta);matrix['total']=2;pipeline.write_json(bank,matrix)
     plan=bank.with_name('cluster_plan.md');plan.write_text(plan.read_text()+f'| P1 | {B_ID} | Aries planning reflection | Aries planning reflection at work | informational |\n')
+    _policy(root,monkeypatch,60,['en','ja'],state)
     sha=_advance_fixture_main(root);source=pipeline.build_locale_matrix_source(root,'en',sha)
     def register(rid,second=False):
         path=pipeline.prepare_matrix_runs(root,rid,output_root=tmp_path/'runs',limit=1,exact_run_id=rid,

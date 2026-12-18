@@ -2576,7 +2576,10 @@ def locale_topic_exclusions(
     return excluded
 
 
-def locale_topic_available(repo_root: Path, locale: str, row_ids: set[str]) -> bool:
+def locale_topic_available(
+    repo_root: Path, locale: str, row_ids: set[str], *,
+    inventory_by_locale: dict[str, list[dict[str, Any]]] | None = None,
+) -> bool:
     """舊pin仍保留；送模／首次准入前另查本語系現行題庫的完成與待核事實。"""
     commit = _locale_matrix_git(repo_root, "rev-parse", "refs/remotes/origin/main^{commit}").strip()
     try:
@@ -2584,7 +2587,13 @@ def locale_topic_available(repo_root: Path, locale: str, row_ids: set[str]) -> b
     except LocaleMatrixUnavailable:
         return False
     rows = {r["id"]: r for r in load_pinned_locale_matrix_rows(repo_root, source)}
-    inventory = _registry_inventory(repo_root, locale=locale)
+    # 配額 caller 只在同一 repo 的單次判定內共用；不保存跨週期／版本的結果。
+    if inventory_by_locale is None:
+        inventory = _registry_inventory(repo_root, locale=locale)
+    else:
+        if locale not in inventory_by_locale:
+            inventory_by_locale[locale] = _registry_inventory(repo_root, locale=locale)
+        inventory = inventory_by_locale[locale]
     held = locale_topic_exclusions(locale, inventory, rows=list(rows.values()))
     return all(i in rows and i not in held and not _row_is_present(rows[i], inventory) for i in row_ids)
 
