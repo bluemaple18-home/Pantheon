@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1841] - 2026-12-18
+
+- Release tag：`v0.3.1841`
+- 公開文章總數：1355
+- 發布範圍：補齊 `en / ja / ko` 最新文章首頁（`/en/articles`、`/ja/articles`、`/ko/articles`）全頁區塊（hero、捷徑側欄、主題入口與編輯信任資訊）與卡片關鍵字的完整語系翻譯與同語系連結，清除殘留中文。
+- 驗證：`ALL_LOCALE_BODIES_CLEAN=OK`、以及 `tests/test_article_hub_load.py`、`tests/test_build_pages_seo.py`、`tests/test_four_locale_navigation.py`、`tests/test_locale_navigation_boundaries.py` 37 項通過、`scripts/check_release_record.py --require-head-tag` 通過。
+- 證據：`/Users/mattkuo/.gemini/antigravity/brain/f02d7827-51cd-419a-a51e-9d691009ad6c/browser_evidence/59556c98-d633-4774-bfaa-ee749150bbc2/final_step_21.png`
+
 ## [0.3.1840] - 2026-12-18
 
 - Release tag：`v0.3.1840`

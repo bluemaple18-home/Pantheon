@@ -1025,10 +1025,12 @@ def _locale_hub_cards_by_locale() -> dict[str, list[dict[str, Any]]]:
     """依各語系獨立挑選最新 12 篇本地化文章卡片。"""
     script = """
 import { listArticleRecords, getArticlePath, getProductThemeRecord } from './app/web/static/article-registry.js';
+import { createArticleContentBatch } from './app/web/static/article-meta.js';
 import { listArticleLocaleRecords, localizedArticlePath } from './app/web/static/article-locales.js';
 import { projectArticleHubCards } from './app/web/static/articles.js';
 const zhById = new Map(listArticleRecords().map((item) => [item.id, item]));
 const localeRecords = listArticleLocaleRecords();
+const buildContent = createArticleContentBatch();
 const productLabels = {
   en: { fortune: 'Fortune', personality: 'Personality', tarot: 'Tarot', astro: 'Astrology' },
   ja: { fortune: '命盤', personality: '性格', tarot: 'タロット', astro: '星座' },
@@ -1047,9 +1049,9 @@ for (const locale of ['en', 'ja', 'ko']) {
         path,
         product: record.product || base.product || 'fortune',
         serial: record.serial || base.serial || '',
-        primaryKeyword: record.primaryKeyword || base.primaryKeyword || '',
-        title: record.title || base.title || '',
-        description: record.description || base.description || '',
+        primaryKeyword: record.primaryKeyword || '',
+        title: record.title || '',
+        description: record.description || '',
         updated: record.updated || base.updated || '',
         published: record.published || base.published || '',
       };
@@ -1057,10 +1059,17 @@ for (const locale of ['en', 'ja', 'ko']) {
   out[locale] = projectArticleHubCards(pool, {
     getArticlePath: (record) => record.path,
     getProductThemeRecord,
-  }).map((card) => ({
-    ...card,
-    productLabel: productLabels[locale][card.product] || card.productLabel,
-  }));
+  }).map((card) => {
+    const built = buildContent(card.path, 'https://www.mysticpantheon.com');
+    const localizedProductLabel = productLabels[locale][card.product] || card.productLabel;
+    return {
+      ...card,
+      title: built.title || card.title,
+      description: built.description || card.description,
+      primaryKeyword: built.primaryKeyword || card.primaryKeyword || localizedProductLabel,
+      productLabel: localizedProductLabel,
+    };
+  });
 }
 console.log(JSON.stringify(out));
 """
@@ -1104,6 +1113,33 @@ def update_locale_articles_hubs() -> list[Path]:
             "nav_aria": "Main sections",
             "breadcrumb_aria": "Breadcrumb",
             "topics": {"fortune": "Fortune", "personality": "Personality", "tarot": "Tarot", "astro": "Astrology"},
+            "hero_eyebrow": "Popular Questions",
+            "hero_line1": "Stuck on love, work, or relationships?",
+            "hero_line2": "Start from your actual question",
+            "hero_desc": "When you are weighing a relationship, career move, or interpersonal tension, start with a concrete question. MBTI, tarot, and birth charts are placed back into real-life context.",
+            "hero_actions_aria": "Article topics",
+            "aside_aria": "Quick article shortcuts",
+            "visual_aria": "Five colored rune ribbons orbiting a golden core",
+            "aside_heading": "Where to start",
+            "aside_nav_aria": "Popular article shortcuts",
+            "aside_note": "Each guide separates real-life clues from what cannot be concluded directly, without treating labels as answers.",
+            "hub_aria": "Article topic hubs",
+            "hub_descs": {
+                "fortune": "Organizing work, wealth, and security when things feel stuck",
+                "personality": "Exhausting dynamics, communication friction, and self-doubt",
+                "tarot": "Mixed signals, reconciliation, waiting, and next steps",
+                "astro": "Emotional security, affection styles, and relationship needs",
+            },
+            "trust_kicker": "Editorial & Trust Info",
+            "trust_title": "About Pantheon Articles",
+            "author_line": "Author: Pantheon Editorial. Published: ",
+            "updated_sep": "; Last updated: ",
+            "policy_line": "Editorial Policy: Every article outlines verifiable situational clues, limits of use, and what cannot be concluded directly; public articles do not guarantee relationship, career, financial, or life outcomes.",
+            "trust_nav_aria": "Pantheon trust links",
+            "about_link": "About Pantheon",
+            "policy_link": "Editorial Policy",
+            "contact_link": "Contact Pantheon",
+            "schema_link": "Schema.org Article Reference",
         },
         "ja": {
             "title": "最新記事 | Pantheon",
@@ -1115,6 +1151,33 @@ def update_locale_articles_hubs() -> list[Path]:
             "nav_aria": "主要ページ",
             "breadcrumb_aria": "パンくずリスト",
             "topics": {"fortune": "命盤", "personality": "性格", "tarot": "タロット", "astro": "星座"},
+            "hero_eyebrow": "よくある悩み",
+            "hero_line1": "恋愛・仕事・人間関係で行き詰まったら",
+            "hero_line2": "まずは目の前の悩みから整理する",
+            "hero_desc": "恋愛の迷い、転職の判断、人間関係のすれ違いを具体的な状況から紐解きます。MBTI やタロット、命盤も現実の文脈に結びつけて分かりやすく解説します。",
+            "hero_actions_aria": "記事テーマ",
+            "aside_aria": "記事ショートカット",
+            "visual_aria": "黄金の核を囲んでゆっくり回転する5色のルーンリボン",
+            "aside_heading": "まず読むなら",
+            "aside_nav_aria": "人気記事ショートカット",
+            "aside_note": "各記事では確認できる現実の手がかりと、直接結論づけられない限界を整理し、用語を答えにしません。",
+            "hub_aria": "記事テーマ入口",
+            "hub_descs": {
+                "fortune": "仕事・お金・安心感が揺らぐときの整理法",
+                "personality": "付き合いの疲れ、すれ違い、自己疑念の読み解き",
+                "tarot": "曖昧な関係、復縁、待ち時間、次の一歩",
+                "astro": "心の安心感、好意の示し方、関係で求めるもの",
+            },
+            "trust_kicker": "コンテンツ信頼情報",
+            "trust_title": "Pantheon 記事について",
+            "author_line": "著者：Pantheon 編集部。公開日：",
+            "updated_sep": "／最終更新：",
+            "policy_line": "編集方針：すべての記事で確認できる状況の手がかり、利用上の限界、直接断定できない点を明記しています。公開記事は恋愛・仕事・金運・人生の結果を保証しません。",
+            "trust_nav_aria": "Pantheon 信頼情報リンク",
+            "about_link": "Pantheon について",
+            "policy_link": "編集方針",
+            "contact_link": "お問い合わせ",
+            "schema_link": "Schema.org Article リファレンス",
         },
         "ko": {
             "title": "최신 글 | Pantheon",
@@ -1126,6 +1189,33 @@ def update_locale_articles_hubs() -> list[Path]:
             "nav_aria": "주요 페이지",
             "breadcrumb_aria": "탐색 경로",
             "topics": {"fortune": "사주", "personality": "성격", "tarot": "타로", "astro": "별자리"},
+            "hero_eyebrow": "자주 묻는 고민",
+            "hero_line1": "연애·일·대인관계가 막힐 때",
+            "hero_line2": "지금 내 질문부터 시작하세요",
+            "hero_desc": "연애를 어떻게 해야 할지, 이직을 고민해야 할지, 관계가 왜 막히는지 실제 고민에서 출발해 글을 찾아보세요. MBTI, 타로, 명반도 현실 맥락 속에서 알기 쉽게 설명합니다.",
+            "hero_actions_aria": "글 주제",
+            "aside_aria": "주제 바로가기",
+            "visual_aria": "황금빛 중심을 감싸며 천천히 회전하는 다섯 빛깔 룬 리본",
+            "aside_heading": "먼저 볼 질문",
+            "aside_nav_aria": "인기 글 바로가기",
+            "aside_note": "각 글은 확인할 수 있는 현실 단서와 성급히 단정할 수 없는 한계를 먼저 구분하며, 도구 용어를 곧바로 답으로 삼지 않습니다.",
+            "hub_aria": "글 주제 입구",
+            "hub_descs": {
+                "fortune": "일·재물·안정감이 흔들릴 때 정리하는 법",
+                "personality": "지치는 관계, 소통 막힘, 자기 의심 다루기",
+                "tarot": "애매한 관계, 재회, 기다림과 다음 선택",
+                "astro": "정서적 안정감, 호감 표현 방식과 관계 욕구",
+            },
+            "trust_kicker": "콘텐츠 신뢰 정보",
+            "trust_title": "Pantheon 글 안내",
+            "author_line": "작성: Pantheon 편집부. 발행일: ",
+            "updated_sep": " · 최종 수정: ",
+            "policy_line": "편집 원칙: 모든 글은 확인 가능한 상황 단서, 활용 한계, 직접 단정할 수 없는 지점을 먼저 설명합니다. 공개 글은 연애·직장·재물·인생 결과를 보장하지 않습니다.",
+            "trust_nav_aria": "Pantheon 신뢰 링크",
+            "about_link": "Pantheon 소개",
+            "policy_link": "편집 원칙",
+            "contact_link": "문의하기",
+            "schema_link": "Schema.org Article 참고",
         },
     }
     locale_labels = [("zh-Hant", "繁體中文", "/articles"), ("en", "English", "/en/articles"),
@@ -1246,7 +1336,107 @@ def update_locale_articles_hubs() -> list[Path]:
         )
         for key, label in meta["topics"].items():
             page = page.replace(f'href="/articles/{key}"', f'href="/{locale}/articles/{key}"')
-        cards_block = _render_hub_cards_html(cards_by_locale[locale])
+        locale_cards = cards_by_locale[locale]
+        hero_cards = locale_cards[:3]
+        aside_cards = locale_cards[3:7]
+        hero_actions_html = (
+            f'<div class="content-hero-actions ui-actions" aria-label="{html.escape(meta["hero_actions_aria"], quote=True)}">\n'
+            + "\n".join(
+                f'              <a class="ui-button {"ui-button-primary" if idx == 0 else "ui-button-secondary"}" href="{html.escape(c["path"], quote=True)}">{html.escape(c["primaryKeyword"] or c["title"])}</a>'
+                for idx, c in enumerate(hero_cards)
+            )
+            + "\n            </div>"
+        )
+        page = re.sub(
+            r'<div class="content-hero-copy">.*?</div>\s*</div>',
+            lambda _: (
+                '<div class="content-hero-copy">\n'
+                f'            <p class="eyebrow">{html.escape(meta["hero_eyebrow"])}</p>\n'
+                '            <h2 id="content-home-title">\n'
+                f'              <span class="content-title-line">{html.escape(meta["hero_line1"])}</span>\n'
+                f'              <span class="content-title-line">{html.escape(meta["hero_line2"])}</span>\n'
+                '            </h2>\n'
+                f'            <p>{html.escape(meta["hero_desc"])}</p>\n'
+                f'            {hero_actions_html}\n'
+                '          </div>'
+            ),
+            page,
+            count=1,
+            flags=re.S,
+        )
+        aside_links_html = "\n".join(
+            f'              <a href="{html.escape(c["path"], quote=True)}">{html.escape(c["primaryKeyword"] or c["title"])}</a>'
+            for c in aside_cards
+        )
+        page = page.replace(
+            '<aside class="content-topic-panel" aria-label="文章主題捷徑">',
+            f'<aside class="content-topic-panel" aria-label="{html.escape(meta["aside_aria"], quote=True)}">',
+            1,
+        )
+        page = page.replace(
+            'aria-label="五條彩色符文緞帶圍繞金色核心緩慢旋轉"',
+            f'aria-label="{html.escape(meta["visual_aria"], quote=True)}"',
+            1,
+        )
+        page = page.replace('<span>先看哪個問題</span>', f'<span>{html.escape(meta["aside_heading"])}</span>', 1)
+        page = re.sub(
+            r'<nav aria-label="熱門文章主題">.*?</nav>',
+            lambda _: f'<nav aria-label="{html.escape(meta["aside_nav_aria"], quote=True)}">\n{aside_links_html}\n            </nav>',
+            page,
+            count=1,
+            flags=re.S,
+        )
+        page = page.replace(
+            '<p>每篇先整理困擾、可檢查的線索與不能直接下結論的地方，不把工具名詞當成答案。</p>',
+            f'<p>{html.escape(meta["aside_note"])}</p>',
+            1,
+        )
+        hub_glyphs = {"fortune": "命", "personality": "64", "tarot": "XVII", "astro": "星"}
+        hub_grid_html = (
+            f'<nav class="content-hub-grid" aria-label="{html.escape(meta["hub_aria"], quote=True)}">\n'
+            + "\n".join(
+                f'          <a href="/{locale}/articles/{key}" data-product-theme="{key}">\n'
+                f'            <em aria-hidden="true">{hub_glyphs[key]}</em>\n'
+                f'            <span>{html.escape(meta["topics"][key])}</span>\n'
+                f'            <strong>{html.escape(meta["hub_descs"][key])}</strong>\n'
+                f'          </a>'
+                for key in ("fortune", "personality", "tarot", "astro")
+            )
+            + "\n        </nav>"
+        )
+        page = re.sub(
+            r'<nav class="content-hub-grid"[^>]*>.*?</nav>',
+            lambda _: hub_grid_html,
+            page,
+            count=1,
+            flags=re.S,
+        )
+        page = re.sub(
+            r'<section class="content-topic-panel" id="editorial-policy"[^>]*>.*?</section>',
+            lambda _: (
+                '<section class="content-topic-panel" id="editorial-policy" aria-labelledby="editorial-policy-title">\n'
+                f'          <span id="about-pantheon">{html.escape(meta["trust_kicker"])}</span>\n'
+                f'          <h2 id="editorial-policy-title">{html.escape(meta["trust_title"])}</h2>\n'
+                '          <p>\n'
+                f'            {html.escape(meta["author_line"])}\n'
+                '            <time datetime="2026-07-10" data-articles-published>2026-07-10</time>'
+                f'{html.escape(meta["updated_sep"])}\n'
+                '            <time datetime="2026-12-14" data-articles-updated>2026-12-14</time>.\n'
+                '          </p>\n'
+                f'          <p>{html.escape(meta["policy_line"])}</p>\n'
+                f'          <nav aria-label="{html.escape(meta["trust_nav_aria"], quote=True)}">\n'
+                f'            <a href="#about-pantheon">{html.escape(meta["about_link"])}</a>\n'
+                f'            <a href="#editorial-policy">{html.escape(meta["policy_link"])}</a>\n'
+                f'            <a href="mailto:hello@mysticpantheon.com">{html.escape(meta["contact_link"])}</a>\n'
+                f'            <a href="https://schema.org/Article" rel="noopener noreferrer">{html.escape(meta["schema_link"])}</a>\n'
+                '          </nav>\n'
+                '        </section>'
+            ),
+            page,
+            count=1,
+            flags=re.S,
+        )
+        cards_block = _render_hub_cards_html(locale_cards)
         page = re.sub(pattern, lambda _: cards_block, page, count=1, flags=re.S)
         target = WEB_DIR / "seo" / locale / "articles" / "index.html"
         target.parent.mkdir(parents=True, exist_ok=True)
