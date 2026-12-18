@@ -6595,6 +6595,12 @@ def seed_new_matrix_runs(
                             if usage["published"][locale] + len(usage["in_flight"][locale]) >= usage["per_locale_limit"]:
                                 items.append({"locale": locale, "status": "daily_limit", "created": 0})
                                 continue
+                        # 滿佇列先讓位，避免持 publisher 鎖重掃未使用的題庫與 registry。
+                        active = _active_count_by_mode(queue_root, "create", locale=locale,
+                            **({"eligible_run_ids": set(usage["eligible_run_ids"])} if policy is not None else {}))
+                        if exact_run_id is None and active >= min_active_runs:
+                            items.append({"locale": locale, "status": "active_floor_met", "created": 0})
+                            continue
                         source = pipeline.build_locale_matrix_source(view, locale, commit)
                         inventory = pipeline._registry_inventory(view, locale=locale)
                         campaign = create_redraft.load_campaign(view) if locale == "zh-TW" and exact_run_id is None else None
@@ -6602,11 +6608,6 @@ def seed_new_matrix_runs(
                             pipeline.locale_topic_exclusions(locale, inventory, rows=pipeline.load_pinned_locale_matrix_rows(view, source))
                         if campaign is not None:
                             create_redraft._registry(queue_root)
-                        active = _active_count_by_mode(queue_root, "create", locale=locale,
-                            **({"eligible_run_ids": set(usage["eligible_run_ids"])} if policy is not None else {}))
-                        if exact_run_id is None and active >= min_active_runs:
-                            items.append({"locale": locale, "status": "active_floor_met", "created": 0})
-                            continue
                         if exact_run_id is None:
                             excluded = _registered_article_ids_by_mode(queue_root, "create", locale=locale,
                                 publisher_state_root=state_root)

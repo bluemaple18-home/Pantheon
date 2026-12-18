@@ -13,13 +13,19 @@ from scripts import agy_seo_copy_pipeline as pipeline
 from test_locale_matrix_native_vertical import native_vertical_repo, _git, ROW_ID
 
 
+@pytest.mark.parametrize("formal_policy", [False, True])
 @pytest.mark.parametrize("locale", ["en", "ja", "ko"])
 def test_normal_seed_uses_locale_matrix_and_does_not_reseed_active_locale(
-    native_vertical_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, locale: str,
+    native_vertical_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, locale: str, formal_policy: bool,
 ) -> None:
     """正常seed入口消費真Git approved fixture；不執行provider或重做垂直鏈。"""
     actor = native_vertical_repo
     monkeypatch.setattr(pipeline, "CREATE_INPUT_REPO_ROOT", actor)
+    policy = actor / "config/agy_content_locale_policy.json"
+    policy.parent.mkdir(exist_ok=True)
+    policy.write_text(json.dumps({"enabled": formal_policy, "daily_total": 60, "enabled_locales": [locale]}))
+    monkeypatch.setenv("PANTHEON_CONTENT_LOCALE_POLICY_FILE", str(policy))
+    _advance_fixture_main(actor)
     commit = _git(actor, "rev-parse", "origin/main")
     source = pipeline.build_locale_matrix_source(actor, locale, commit)
     assert [row["id"] for row in pipeline.load_pinned_locale_matrix_rows(actor, source)] == [ROW_ID]
@@ -37,13 +43,53 @@ def test_normal_seed_uses_locale_matrix_and_does_not_reseed_active_locale(
     assert brief["source"] == source and brief["mode"] == "create"
     assert brief["articles"][0]["matrix"]["id"] == ROW_ID
     before = {path: path.read_bytes() for path in (states[0], Path(state["run_dir"]) / "brief.json")}
+    source_reads, quota_source_reads, scans = [], [], []
+    original_source = pipeline.build_locale_matrix_source
+    original_usage = publisher.locale_daily_quota_usage
+    original_inventory = pipeline._registry_inventory
+    in_quota = False
+
+    def observe_source(*args, **kwargs):
+        source_reads.append(True)
+        return original_source(*args, **kwargs)
+
+    def observe_usage(*args, **kwargs):
+        nonlocal in_quota
+        before_count = len(source_reads)
+        in_quota = True
+        try:
+            usage = original_usage(*args, **kwargs)
+        finally:
+            in_quota = False
+        quota_source_reads.append(len(source_reads) - before_count)
+        return usage
+
+    def forbidden_scan(*args, **kwargs):
+        # 配額身分／題目可用性驗證仍走原入口；僅禁止額滿後新增的取題掃描。
+        if in_quota:
+            return original_inventory(*args, **kwargs)
+        scans.append(True)
+        raise AssertionError("滿佇列不得掃描 registry")
+
+    monkeypatch.setattr(pipeline, "build_locale_matrix_source", observe_source)
+    monkeypatch.setattr(publisher, "locale_daily_quota_usage", observe_usage)
+    monkeypatch.setattr(pipeline, "_registry_inventory", forbidden_scan)
     again = coordinator.seed_new_matrix_runs(
         actor, queue, runs, locales=[locale], publisher_state_root=state_root,
         min_active_runs=1, max_new_runs=1,
     )
+    assert scans == []
+    assert len(source_reads) == sum(quota_source_reads)
+    assert again["locales"][0]["status"] == "active_floor_met"
     assert again["created"] == 0
     assert len(list((queue / "runs").glob("*.json"))) == 1
     assert {path: path.read_bytes() for path in before} == before
+    # 指名 run 的入口仍須驗證來源，不受自動補件的 active floor 阻擋。
+    with pytest.raises(AssertionError, match="滿佇列不得掃描 registry"):
+        coordinator.seed_new_matrix_runs(
+            actor, queue, runs, locales=[locale], publisher_state_root=state_root,
+            min_active_runs=1, max_new_runs=1, exact_run_id="exact-floor-probe",
+        )
 
 
 def _advance_fixture_main(actor: Path) -> str:
