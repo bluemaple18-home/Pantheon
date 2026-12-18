@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1842] - 2026-12-18
+
+- Release tag：`v0.3.1842`
+- 公開文章總數：1355
+- 發布範圍：在 `scripts/prerender_article_shells.py` 的 `update_sitemap()` 補齊 `/en/articles`、`/ja/articles`、`/ko/articles` 三語最新文章首頁並同步重產 `app/web/sitemap.xml`。
+- 驗證：`tests/test_article_hub_load.py`、`tests/test_build_pages_seo.py`、`tests/test_four_locale_navigation.py`、`tests/test_locale_navigation_boundaries.py` 37 項通過、`scripts/check_release_record.py --require-head-tag` 通過。
+- 證據：`/Users/mattkuo/Documents/Pantheon-canary-runtime-v8/logs/agy-content-publisher.stdout.log`
+
 ## [0.3.1841] - 2026-12-18
 
 - Release tag：`v0.3.1841`

@@ -459,6 +459,9 @@ def update_sitemap() -> None:
         if lastmod := article_lastmods.get(route):
             lines.append(f"    <lastmod>{lastmod}</lastmod>")
         lines.append("  </url>")
+    for locale_hub in ("/en/articles", "/ja/articles", "/ko/articles"):
+        if locale_hub not in unique_routes:
+            lines.extend(["  <url>", f"    <loc>{SITE_ORIGIN}{locale_hub}</loc>", "  </url>"])
     lines.append("</urlset>")
     SITEMAP_PATH.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
