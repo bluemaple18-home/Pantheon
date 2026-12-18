@@ -459,7 +459,10 @@ def update_sitemap() -> None:
         if lastmod := article_lastmods.get(route):
             lines.append(f"    <lastmod>{lastmod}</lastmod>")
         lines.append("  </url>")
-    for locale_hub in ("/en/articles", "/ja/articles", "/ko/articles"):
+    for locale_hub in (
+        "/en/articles", "/ja/articles", "/ko/articles",
+        *(f"/{loc}/articles/{prod}" for loc in ("en", "ja", "ko") for prod in ("fortune", "personality", "tarot", "astro")),
+    ):
         if locale_hub not in unique_routes:
             lines.extend(["  <url>", f"    <loc>{SITE_ORIGIN}{locale_hub}</loc>", "  </url>"])
     lines.append("</urlset>")
@@ -910,6 +913,7 @@ def prerender(
     written.append(update_articles_hub_cards())
     if PRERENDER_PAGES:
         written.extend(update_locale_articles_hubs())
+        written.extend(update_product_articles_hubs())
     return written
 
 
@@ -1446,6 +1450,415 @@ def update_locale_articles_hubs() -> list[Path]:
         if not target.exists() or target.read_text(encoding="utf-8") != page:
             target.write_text(page, encoding="utf-8")
         written.append(target)
+    return written
+
+
+def _product_hub_cards_by_locale() -> dict[str, dict[str, list[dict[str, Any]]]]:
+    """依 (locale, product) 各自挑選最新 12 篇本地化文章卡片。"""
+    script = """
+import { listArticleRecords, getArticlePath, getArticleSectionRecord, getProductThemeRecord } from './app/web/static/article-registry.js';
+import { createArticleContentBatch } from './app/web/static/article-meta.js';
+import { listArticleLocaleRecords, localizedArticlePath } from './app/web/static/article-locales.js';
+import { projectArticleHubCards } from './app/web/static/articles.js';
+const zhRecords = listArticleRecords();
+const zhById = new Map(zhRecords.map((item) => [item.id, item]));
+const localeRecords = listArticleLocaleRecords();
+const buildContent = createArticleContentBatch();
+const products = ['fortune', 'personality', 'tarot', 'astro'];
+const productLabels = {
+  'zh-Hant': { fortune: '命盤', personality: '人格', tarot: '塔羅', astro: '星座' },
+  en: { fortune: 'Fortune', personality: 'Personality', tarot: 'Tarot', astro: 'Astrology' },
+  ja: { fortune: '命盤', personality: '性格', tarot: 'タロット', astro: '星座' },
+  ko: { fortune: '사주', personality: '성격', tarot: '타로', astro: '별자리' },
+};
+const out = { 'zh-Hant': {}, en: {}, ja: {}, ko: {} };
+for (const product of products) {
+  const zhPool = zhRecords.filter((item) => (getArticleSectionRecord(item.section)?.product || item.product) === product);
+  out['zh-Hant'][product] = projectArticleHubCards(zhPool, {
+    getArticlePath,
+    getProductThemeRecord,
+  }).map((card) => ({
+    ...card,
+    productLabel: productLabels['zh-Hant'][product] || card.productLabel,
+  }));
+  for (const locale of ['en', 'ja', 'ko']) {
+    const pool = localeRecords
+      .filter((record) => {
+        const base = zhById.get(record.articleId) || {};
+        const recProduct = record.product || getArticleSectionRecord(base.section)?.product || base.product;
+        return record.locale === locale && recProduct === product;
+      })
+      .map((record) => {
+        const base = zhById.get(record.articleId) || {};
+        const path = record.canonicalPath || localizedArticlePath(record.sourcePath || getArticlePath(base), locale);
+        return {
+          ...base,
+          ...record,
+          path,
+          product,
+          serial: record.serial || base.serial || '',
+          primaryKeyword: record.primaryKeyword || '',
+          title: record.title || '',
+          description: record.description || '',
+          updated: record.updated || base.updated || '',
+          published: record.published || base.published || '',
+        };
+      });
+    out[locale][product] = projectArticleHubCards(pool, {
+      getArticlePath: (record) => record.path,
+      getProductThemeRecord,
+    }).map((card) => {
+      const built = buildContent(card.path, 'https://www.mysticpantheon.com');
+      const localizedProductLabel = productLabels[locale][product] || card.productLabel;
+      return {
+        ...card,
+        title: built.title || card.title,
+        description: built.description || card.description,
+        primaryKeyword: built.primaryKeyword || card.primaryKeyword || localizedProductLabel,
+        productLabel: localizedProductLabel,
+      };
+    });
+  }
+}
+console.log(JSON.stringify(out));
+"""
+    result = subprocess.run(
+        ["node", "--input-type=module", "-e", script],
+        cwd=REPO_ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+        **formal_runtime.runtime_work_child_transport(),
+    )
+    return json.loads(result.stdout)
+
+
+def update_product_articles_hubs() -> list[Path]:
+    """為四語 × 四產品（共 16 頁）產出與最新文章頁一致的深色 12 卡版面。"""
+    product_meta = {
+        "zh-Hant": {
+            "home_label": "最新文章",
+            "lang_aria": "語言",
+            "nav_aria": "主要頁面",
+            "breadcrumb_aria": "麵包屑",
+            "hero_eyebrow": "分類精選",
+            "hero_actions_aria": "精選文章",
+            "aside_aria": "分類文章捷徑",
+            "visual_aria": "五條彩色符文緞帶圍繞金色核心緩慢旋轉",
+            "aside_heading": "先看哪一篇",
+            "aside_nav_aria": "本分類熱門文章",
+            "aside_note": "每篇先整理困擾、可檢查的線索與不能直接下結論的地方，不把工具名詞當成答案。",
+            "hub_aria": "文章主題入口",
+            "trust_kicker": "內容信任資訊",
+            "trust_title": "關於 Pantheon 文章",
+            "author_line": "作者：Pantheon 編輯部。發布日期：",
+            "updated_sep": "；最後更新：",
+            "policy_line": "編輯政策：每篇文章先說明可檢查的情境線索、使用限制與不能直接下結論的地方；公開文章不保證感情、工作、財富或人生結果。",
+            "trust_nav_aria": "Pantheon 信任入口",
+            "about_link": "關於 Pantheon",
+            "policy_link": "編輯政策",
+            "contact_link": "聯絡 Pantheon",
+            "schema_link": "Schema.org Article 參考",
+            "og_locale": "zh_TW",
+            "topics": {"fortune": "命盤", "personality": "人格", "tarot": "塔羅", "astro": "星座"},
+            "hub_descs": {
+                "fortune": "工作、財富與安全感卡住時怎麼整理",
+                "personality": "相處很累、溝通不順與自我懷疑",
+                "tarot": "曖昧、復合、等待與下一步怎麼辦",
+                "astro": "情緒安全感、喜歡方式與關係需求",
+            },
+            "products": {
+                "fortune": {"heading": "命盤文章", "line1": "命盤、八字與紫微怎麼看", "line2": "把工作、財富與人生階段放回現實整理", "desc": PRODUCT_HUBS["fortune"]["description"]},
+                "personality": {"heading": "人格文章", "line1": "MBTI 與 16 型人格怎麼用", "line2": "先看相處摩擦、溝通差異與界線", "desc": PRODUCT_HUBS["personality"]["description"]},
+                "tarot": {"heading": "塔羅文章", "line1": "塔羅牌義與正逆位怎麼讀", "line2": "先分清情緒、資源與下一步選擇", "desc": PRODUCT_HUBS["tarot"]["description"]},
+                "astro": {"heading": "星座文章", "line1": "星盤、上升、月亮與金星", "line2": "看懂情緒安全感與關係需求", "desc": PRODUCT_HUBS["astro"]["description"]},
+            },
+        },
+        "en": {
+            "home_label": "Latest Articles",
+            "lang_aria": "Language",
+            "nav_aria": "Main sections",
+            "breadcrumb_aria": "Breadcrumb",
+            "hero_eyebrow": "Category Highlights",
+            "hero_actions_aria": "Featured articles",
+            "aside_aria": "Category shortcuts",
+            "visual_aria": "Five colored rune ribbons orbiting a golden core",
+            "aside_heading": "Where to start",
+            "aside_nav_aria": "Popular articles in this category",
+            "aside_note": "Each guide separates real-life clues from what cannot be concluded directly, without treating labels as answers.",
+            "hub_aria": "Article topic hubs",
+            "trust_kicker": "Editorial & Trust Info",
+            "trust_title": "About Pantheon Articles",
+            "author_line": "Author: Pantheon Editorial. Published: ",
+            "updated_sep": "; Last updated: ",
+            "policy_line": "Editorial Policy: Every article outlines verifiable situational clues, limits of use, and what cannot be concluded directly; public articles do not guarantee relationship, career, financial, or life outcomes.",
+            "trust_nav_aria": "Pantheon trust links",
+            "about_link": "About Pantheon",
+            "policy_link": "Editorial Policy",
+            "contact_link": "Contact Pantheon",
+            "schema_link": "Schema.org Article Reference",
+            "og_locale": "en_US",
+            "topics": {"fortune": "Fortune", "personality": "Personality", "tarot": "Tarot", "astro": "Astrology"},
+            "hub_descs": {
+                "fortune": "Organizing work, wealth, and security when things feel stuck",
+                "personality": "Exhausting dynamics, communication friction, and self-doubt",
+                "tarot": "Mixed signals, reconciliation, waiting, and next steps",
+                "astro": "Emotional security, affection styles, and relationship needs",
+            },
+            "products": {
+                "fortune": {"heading": "Fortune Articles", "line1": "Birth Charts, Bazi & Ziwei", "line2": "Organize career, wealth, and life stages with grounded context", "desc": "Explore Pantheon Fortune articles on birth charts, Bazi, Ziwei, career, wealth, and life direction."},
+                "personality": {"heading": "Personality Articles", "line1": "MBTI & 16 Personalities", "line2": "Understand communication friction, dynamics, and boundaries", "desc": "Explore Pantheon Personality articles on MBTI, 16 types, interpersonal dynamics, and self-understanding."},
+                "tarot": {"heading": "Tarot Articles", "line1": "Tarot Meanings & Reversals", "line2": "Separate emotions, resources, and practical next steps", "desc": "Explore Pantheon Tarot articles on card meanings, upright/reversed interpretations, love, and work."},
+                "astro": {"heading": "Astrology Articles", "line1": "Natal Charts, Moon & Venus", "line2": "Read emotional security and relationship needs clearly", "desc": "Explore Pantheon Astrology articles on natal charts, rising signs, moon signs, and relationship patterns."},
+            },
+        },
+        "ja": {
+            "home_label": "最新記事",
+            "lang_aria": "言語",
+            "nav_aria": "主要ページ",
+            "breadcrumb_aria": "パンくずリスト",
+            "hero_eyebrow": "カテゴリー特集",
+            "hero_actions_aria": "注目記事",
+            "aside_aria": "カテゴリーショートカット",
+            "visual_aria": "黄金の核を囲んでゆっくり回転する5色のルーンリボン",
+            "aside_heading": "まず読むなら",
+            "aside_nav_aria": "このカテゴリーの人気記事",
+            "aside_note": "各記事では確認できる現実の手がかりと、直接結論づけられない限界を整理し、用語を答えにしません。",
+            "hub_aria": "記事テーマ入口",
+            "trust_kicker": "コンテンツ信頼情報",
+            "trust_title": "Pantheon 記事について",
+            "author_line": "著者：Pantheon 編集部。公開日：",
+            "updated_sep": "／最終更新：",
+            "policy_line": "編集方針：すべての記事で確認できる状況の手がかり、利用上の限界、直接断定できない点を明記しています。公開記事は恋愛・仕事・金運・人生の結果を保証しません。",
+            "trust_nav_aria": "Pantheon 信頼情報リンク",
+            "about_link": "Pantheon について",
+            "policy_link": "編集方針",
+            "contact_link": "お問い合わせ",
+            "schema_link": "Schema.org Article リファレンス",
+            "og_locale": "ja_JP",
+            "topics": {"fortune": "命盤", "personality": "性格", "tarot": "タロット", "astro": "星座"},
+            "hub_descs": {
+                "fortune": "仕事・お金・安心感が揺らぐときの整理法",
+                "personality": "付き合いの疲れ、すれ違い、自己疑念の読み解き",
+                "tarot": "曖昧な関係、復縁、待ち時間、次の一歩",
+                "astro": "心の安心感、好意の示し方、関係で求めるもの",
+            },
+            "products": {
+                "fortune": {"heading": "命盤記事", "line1": "命盤・八字・紫微斗数の読み方", "line2": "仕事・財運・人生の転機を現実の文脈で整理", "desc": "Pantheon の命盤記事一覧。八字、紫微斗数、仕事、財運、人生の方向性を分かりやすく解説します。"},
+                "personality": {"heading": "性格記事", "line1": "MBTI・16タイプ性格診断の活用", "line2": "人間関係の疲れや伝え方のすれ違いを紐解く", "desc": "Pantheon の性格記事一覧。MBTI、16タイプ、対人関係、自己理解を現実の場面から整理します。"},
+                "tarot": {"heading": "タロット記事", "line1": "タロットの意味と正位置・逆位置", "line2": "感情や資源、次の一歩を落ち着いて見極める", "desc": "Pantheon のタロット記事一覧。カードの意味、正位置・逆位置、恋愛や仕事の問いを整理します。"},
+                "astro": {"heading": "星座記事", "line1": "ホロスコープ・月星座・金星星座", "line2": "心の安心感と関係で求めるものを読み解く", "desc": "Pantheon の星座記事一覧。アセンダント、月星座、金星星座、恋愛傾向を分かりやすく解説します。"},
+            },
+        },
+        "ko": {
+            "home_label": "최신 글",
+            "lang_aria": "언어",
+            "nav_aria": "주요 페이지",
+            "breadcrumb_aria": "탐색 경로",
+            "hero_eyebrow": "카테고리 엄선",
+            "hero_actions_aria": "추천 글",
+            "aside_aria": "카테고리 바로가기",
+            "visual_aria": "황금빛 중심을 감싸며 천천히 회전하는 다섯 빛깔 룬 리본",
+            "aside_heading": "먼저 볼 글",
+            "aside_nav_aria": "이 카테고리의 인기 글",
+            "aside_note": "각 글은 확인할 수 있는 현실 단서와 성급히 단정할 수 없는 한계를 먼저 구분하며, 도구 용어를 곧바로 답으로 삼지 않습니다.",
+            "hub_aria": "글 주제 입구",
+            "trust_kicker": "콘텐츠 신뢰 정보",
+            "trust_title": "Pantheon 글 안내",
+            "author_line": "작성: Pantheon 편집부. 발행일: ",
+            "updated_sep": " · 최종 수정: ",
+            "policy_line": "편집 원칙: 모든 글은 확인 가능한 상황 단서, 활용 한계, 직접 단정할 수 없는 지점을 먼저 설명합니다. 공개 글은 연애·직장·재물·인생 결과를 보장하지 않습니다.",
+            "trust_nav_aria": "Pantheon 신뢰 링크",
+            "about_link": "Pantheon 소개",
+            "policy_link": "편집 원칙",
+            "contact_link": "문의하기",
+            "schema_link": "Schema.org Article 참고",
+            "og_locale": "ko_KR",
+            "topics": {"fortune": "사주", "personality": "성격", "tarot": "타로", "astro": "별자리"},
+            "hub_descs": {
+                "fortune": "일·재물·안정감이 흔들릴 때 정리하는 법",
+                "personality": "지치는 관계, 소통 막힘, 자기 의심 다루기",
+                "tarot": "애매한 관계, 재회, 기다림과 다음 선택",
+                "astro": "정서적 안정감, 호감 표현 방식과 관계 욕구",
+            },
+            "products": {
+                "fortune": {"heading": "사주 글", "line1": "명반·사주·자미두수 읽는 법", "line2": "일·재물·인생의 흐름을 현실 맥락에서 정리", "desc": "Pantheon 사주 글 모음입니다. 명반, 사주, 자미두수, 커리어와 재물 주제를 쉽게 정리했습니다."},
+                "personality": {"heading": "성격 글", "line1": "MBTI와 16가지 성격 유형 활용", "line2": "관계의 피로감과 소통 차이를 먼저 점검", "desc": "Pantheon 성격 글 모음입니다. MBTI, 16유형, 대인관계와 자기 이해를 현실 맥락으로 다룹니다."},
+                "tarot": {"heading": "타로 글", "line1": "타로 카드 의미와 정·역방향", "line2": "감정·자원·다음 선택지를 차분히 구분", "desc": "Pantheon 타로 글 모음입니다. 카드 의미, 정방향·역방향, 연애와 직장 질문을 정리했습니다."},
+                "astro": {"heading": "별자리 글", "line1": "출생 차트·달·금성 별자리", "line2": "정서적 안정감과 관계 욕구 이해하기", "desc": "Pantheon 별자리 글 모음입니다. 상승궁, 달 별자리, 금성 별자리와 관계 패턴을 다룹니다."},
+            },
+        },
+    }
+    zh_hub_by_product = {hub["product"]: hub for hub in PRERENDER_HUBS}
+    template = (WEB_DIR / "articles.html").read_text(encoding="utf-8")
+    cards_by_locale = _product_hub_cards_by_locale()
+    pattern = re.escape(ARTICLE_HUB_CARDS_START) + r".*?" + re.escape(ARTICLE_HUB_CARDS_END)
+    locale_names = [("zh-Hant", "繁體中文"), ("en", "English"), ("ja", "日本語"), ("ko", "한국어")]
+    hub_glyphs = {"fortune": "命", "personality": "64", "tarot": "XVII", "astro": "星"}
+    written: list[Path] = []
+    for locale, meta in product_meta.items():
+        prefix = "" if locale == "zh-Hant" else f"/{locale}"
+        for product in ("fortune", "personality", "tarot", "astro"):
+            pmeta = meta["products"][product]
+            route = f"{prefix}/articles/{product}"
+            page_title = f'{pmeta["heading"]} | Pantheon'
+            switcher_parts = []
+            for code, label in locale_names:
+                lprefix = "" if code == "zh-Hant" else f"/{code}"
+                if code == locale:
+                    switcher_parts.append(f'<span class="is-current" aria-current="page" lang="{code}" data-locale="{code}">{label}</span>')
+                else:
+                    switcher_parts.append(f'<a href="{lprefix}/articles/{product}" hreflang="{code}" lang="{code}" data-locale="{code}">{label}</a>')
+            switcher_html = (
+                f'<div class="article-language-switcher" role="group" aria-label="{html.escape(meta["lang_aria"], quote=True)}" data-language-switcher>'
+                + "".join(switcher_parts)
+                + "</div>"
+            )
+            nav_html = (
+                f'<nav class="topbar-actions ui-actions" aria-label="{html.escape(meta["nav_aria"], quote=True)}">\n'
+                + "\n".join(
+                    f'          <a class="secondary-link ui-button ui-button-secondary" href="{prefix}/articles/{key}">{html.escape(label)}</a>'
+                    for key, label in meta["topics"].items()
+                )
+                + "\n        </nav>"
+            )
+            cards = cards_by_locale[locale][product]
+            has_part = [{"@type": "Article", "name": c["title"], "url": f'{SITE_ORIGIN}{c["path"]}'} for c in cards]
+            collection_ld = json.dumps(
+                {
+                    "@context": "https://schema.org",
+                    "@type": "CollectionPage",
+                    "name": pmeta["heading"],
+                    "description": pmeta["desc"],
+                    "inLanguage": locale,
+                    "url": f"{SITE_ORIGIN}{route}",
+                    "hasPart": has_part,
+                },
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
+            page = template
+            page = page.replace('<html lang="zh-Hant">', f'<html lang="{locale}">', 1)
+            page = re.sub(r"<title>.*?</title>", f"<title>{html.escape(page_title)}</title>", page, count=1, flags=re.S)
+            page = re.sub(r'<meta name="description" content="[^"]*" />', f'<meta name="description" content="{html.escape(pmeta["desc"], quote=True)}" />', page, count=1)
+            page = re.sub(r'<meta property="og:title" content="[^"]*" />', f'<meta property="og:title" content="{html.escape(page_title, quote=True)}" />', page, count=1)
+            page = re.sub(r'<meta property="og:description" content="[^"]*" />', f'<meta property="og:description" content="{html.escape(pmeta["desc"], quote=True)}" />', page, count=1)
+            page = page.replace(f'<meta property="og:url" content="{SITE_ORIGIN}/articles" />', f'<meta property="og:url" content="{SITE_ORIGIN}{route}" />', 1)
+            page = page.replace('<meta property="og:locale" content="zh_TW" />', f'<meta property="og:locale" content="{meta["og_locale"]}" />', 1)
+            page = re.sub(r'<meta name="twitter:title" content="[^"]*" />', f'<meta name="twitter:title" content="{html.escape(page_title, quote=True)}" />', page, count=1)
+            page = re.sub(r'<meta name="twitter:description" content="[^"]*" />', f'<meta name="twitter:description" content="{html.escape(pmeta["desc"], quote=True)}" />', page, count=1)
+            page = page.replace(f'<link rel="canonical" href="{SITE_ORIGIN}/articles" />', f'<link rel="canonical" href="{SITE_ORIGIN}{route}" />', 1)
+            for code in ("zh-Hant", "en", "ja", "ko"):
+                lprefix = "" if code == "zh-Hant" else f"/{code}"
+                page = page.replace(f'href="{SITE_ORIGIN}{lprefix}/articles"', f'href="{SITE_ORIGIN}{lprefix}/articles/{product}"')
+            page = page.replace("</head>", f'  <script type="application/ld+json" id="article-jsonld">{collection_ld}</script>\n</head>', 1)
+            page = re.sub(r'<div class="article-language-switcher"[^>]*data-language-switcher>.*?</div>', lambda _: switcher_html, page, count=1, flags=re.S)
+            page = page.replace("<h1>最新文章</h1>", f'<h1>{html.escape(pmeta["heading"])}</h1>', 1)
+            page = re.sub(r'<nav class="topbar-actions ui-actions"[^>]*>.*?</nav>', lambda _: nav_html, page, count=1, flags=re.S)
+            page = page.replace(
+                '<nav class="articles-hub-breadcrumb ui-breadcrumb" aria-label="麵包屑">\n        <a href="/articles">Pantheon</a>\n        <span aria-hidden="true">/</span>\n        <a href="/articles">最新文章</a>\n      </nav>',
+                f'<nav class="articles-hub-breadcrumb ui-breadcrumb" aria-label="{html.escape(meta["breadcrumb_aria"], quote=True)}">\n'
+                f'        <a href="{prefix}/articles">Pantheon</a>\n'
+                '        <span aria-hidden="true">/</span>\n'
+                f'        <a href="{prefix}/articles">{html.escape(meta["home_label"])}</a>\n'
+                '        <span aria-hidden="true">/</span>\n'
+                f'        <a href="{route}">{html.escape(pmeta["heading"])}</a>\n'
+                '      </nav>',
+                1,
+            )
+            hero_actions_html = (
+                f'<div class="content-hero-actions ui-actions" aria-label="{html.escape(meta["hero_actions_aria"], quote=True)}">\n'
+                + "\n".join(
+                    f'              <a class="ui-button {"ui-button-primary" if idx == 0 else "ui-button-secondary"}" href="{html.escape(c["path"], quote=True)}">{html.escape(c["primaryKeyword"] or c["title"])}</a>'
+                    for idx, c in enumerate(cards[:3])
+                )
+                + "\n            </div>"
+            )
+            page = re.sub(
+                r'<div class="content-hero-copy">.*?</div>\s*</div>',
+                lambda _: (
+                    '<div class="content-hero-copy">\n'
+                    f'            <p class="eyebrow">{html.escape(meta["hero_eyebrow"])}</p>\n'
+                    '            <h2 id="content-home-title">\n'
+                    f'              <span class="content-title-line">{html.escape(pmeta["line1"])}</span>\n'
+                    f'              <span class="content-title-line">{html.escape(pmeta["line2"])}</span>\n'
+                    '            </h2>\n'
+                    f'            <p>{html.escape(pmeta["desc"])}</p>\n'
+                    f'            {hero_actions_html}\n'
+                    '          </div>'
+                ),
+                page,
+                count=1,
+                flags=re.S,
+            )
+            aside_links_html = "\n".join(
+                f'              <a href="{html.escape(c["path"], quote=True)}">{html.escape(c["primaryKeyword"] or c["title"])}</a>'
+                for c in cards[3:7]
+            )
+            page = page.replace('<aside class="content-topic-panel" aria-label="文章主題捷徑">', f'<aside class="content-topic-panel" aria-label="{html.escape(meta["aside_aria"], quote=True)}">', 1)
+            page = page.replace('aria-label="五條彩色符文緞帶圍繞金色核心緩慢旋轉"', f'aria-label="{html.escape(meta["visual_aria"], quote=True)}"', 1)
+            page = page.replace('<span>先看哪個問題</span>', f'<span>{html.escape(meta["aside_heading"])}</span>', 1)
+            page = re.sub(r'<nav aria-label="熱門文章主題">.*?</nav>', lambda _: f'<nav aria-label="{html.escape(meta["aside_nav_aria"], quote=True)}">\n{aside_links_html}\n            </nav>', page, count=1, flags=re.S)
+            page = page.replace('<p>每篇先整理困擾、可檢查的線索與不能直接下結論的地方，不把工具名詞當成答案。</p>', f'<p>{html.escape(meta["aside_note"])}</p>', 1)
+            page = page.replace('<h2 id="latest-articles-title">最新文章</h2>', f'<h2 id="latest-articles-title">{html.escape(pmeta["heading"])}</h2>', 1)
+            page = page.replace('<section class="article-entry-section" aria-labelledby="latest-articles-title">', '<section class="article-entry-section" aria-labelledby="latest-articles-title" data-article-body>', 1)
+            hub_grid_html = (
+                f'<nav class="content-hub-grid" aria-label="{html.escape(meta["hub_aria"], quote=True)}">\n'
+                + "\n".join(
+                    f'          <a href="{prefix}/articles/{key}" data-product-theme="{key}">\n'
+                    f'            <em aria-hidden="true">{hub_glyphs[key]}</em>\n'
+                    f'            <span>{html.escape(meta["topics"][key])}</span>\n'
+                    f'            <strong>{html.escape(meta["hub_descs"][key])}</strong>\n'
+                    f'          </a>'
+                    for key in ("fortune", "personality", "tarot", "astro")
+                )
+                + "\n        </nav>"
+            )
+            page = re.sub(r'<nav class="content-hub-grid"[^>]*>.*?</nav>', lambda _: hub_grid_html, page, count=1, flags=re.S)
+            internal_links_html = ""
+            if locale == "zh-Hant" and product in zh_hub_by_product:
+                all_seo_links = list({
+                    item["href"]: item["label"]
+                    for item in [*zh_hub_by_product[product]["internal_links"], *zh_hub_by_product[product]["visible_links"]]
+                }.items())
+                links_li = "".join(
+                    f'<li><a href="{html.escape(href, quote=True)}">{html.escape(label)}</a></li>'
+                    for href, label in all_seo_links
+                )
+                internal_links_html = f'\n        <section class="article-prerender-links" aria-label="文章內鏈" hidden data-prerender-internal-links><ul>{links_li}</ul></section>'
+            page = re.sub(
+                r'<section class="content-topic-panel" id="editorial-policy"[^>]*>.*?</section>',
+                lambda _: (
+                    '<section class="content-topic-panel" id="editorial-policy" aria-labelledby="editorial-policy-title">\n'
+                    f'          <span id="about-pantheon">{html.escape(meta["trust_kicker"])}</span>\n'
+                    f'          <h2 id="editorial-policy-title">{html.escape(meta["trust_title"])}</h2>\n'
+                    '          <p>\n'
+                    f'            {html.escape(meta["author_line"])}\n'
+                    '            <time datetime="2026-07-10" data-articles-published>2026-07-10</time>'
+                    f'{html.escape(meta["updated_sep"])}\n'
+                    '            <time datetime="2026-12-14" data-articles-updated>2026-12-14</time>.\n'
+                    '          </p>\n'
+                    f'          <p>{html.escape(meta["policy_line"])}</p>\n'
+                    f'          <nav aria-label="{html.escape(meta["trust_nav_aria"], quote=True)}">\n'
+                    f'            <a href="#about-pantheon">{html.escape(meta["about_link"])}</a>\n'
+                    f'            <a href="#editorial-policy">{html.escape(meta["policy_link"])}</a>\n'
+                    f'            <a href="mailto:hello@mysticpantheon.com">{html.escape(meta["contact_link"])}</a>\n'
+                    f'            <a href="https://schema.org/Article" rel="noopener noreferrer">{html.escape(meta["schema_link"])}</a>\n'
+                    '          </nav>\n'
+                    '        </section>'
+                    + internal_links_html
+                ),
+                page,
+                count=1,
+                flags=re.S,
+            )
+            cards_block = _render_hub_cards_html(cards)
+            page = re.sub(pattern, lambda _: cards_block, page, count=1, flags=re.S)
+            target = WEB_DIR / "seo" / (f"{locale}/articles/{product}/index.html" if locale != "zh-Hant" else f"articles/{product}/index.html")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if not target.exists() or target.read_text(encoding="utf-8") != page:
+                target.write_text(page, encoding="utf-8")
+            written.append(target)
     return written
 
 

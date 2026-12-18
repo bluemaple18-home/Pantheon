@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1843] - 2026-12-18
+
+- Release tag：`v0.3.1843`
+- 公開文章總數：1355
+- 發布範圍：將四語 × 四產品共 16 個產品頁（`/articles/{fortune,personality,tarot,astro}` 與 `/en|ja|ko/articles/{fortune,personality,tarot,astro}`）全面升級為最新文章格式（固定三欄頁首、各自 12 張卡片、語系切換與 `sitemap.xml` 收錄），同步接上 `main.py` 路由並更新 `config/pages_seo_build.patch`。
+- 驗證：`tests/test_article_hub_load.py`、`tests/test_build_pages_seo.py`、`tests/test_four_locale_navigation.py`、`tests/test_locale_navigation_boundaries.py` 37 項通過、`tests/test_web.py` 相關測項通過、`scripts/check_release_record.py --require-head-tag` 通過。
+- 證據：`/Volumes/VibeCode/Development/Codex-Worktrees/pantheon-hub-locale-12cards-20261218/app/web/seo/articles/tarot/index.html`
+
 ## [0.3.1842] - 2026-12-18
 
 - Release tag：`v0.3.1842`

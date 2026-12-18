@@ -143,7 +143,7 @@
                  "route": route,
                  "legacy_routes": [legacy for legacy in record["legacyPaths"] if legacy != route],
                  "target": target_for_route(route),
-@@ -291,8 +316,85 @@
+@@ -291,8 +316,84 @@
              }
          )
      for article in articles:
@@ -192,8 +192,7 @@
 +  return {...content, breadcrumb: buildBreadcrumbJsonLd(content, origin)};
 +});
 +const localeCollectionRoutes = ['en', 'ja', 'ko'].flatMap(locale =>
-+  ['/articles/fortune', '/articles/personality', '/articles/tarot', '/articles/astro',
-+   ...sourceRoutes.filter(path => path.startsWith('/topics/'))].map(path => `/${locale}${path}`));
++  sourceRoutes.filter(path => path.startsWith('/topics/')).map(path => `/${locale}${path}`));
 +const localeCollections = localeCollectionRoutes.map(path => build(path, origin))
 +  .filter(content => content.contentType === 'CollectionPage'
 +    && (!content.canonicalPath.includes('/topics/') || content.bodySections.some(section => section.links?.length)))

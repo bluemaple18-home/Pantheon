@@ -1503,7 +1503,7 @@ console.log(JSON.stringify([...records].sort(compareNewestArticles).map(getArtic
 
 def test_article_urls_serve_article_template() -> None:
     client = TestClient(app)
-    for path in ["/articles/astro", "/articles/astrology/astrology-0004", "/articles/intents/love", "/topics/mbti"]:
+    for path in ["/articles/astrology/astrology-0004", "/articles/intents/love", "/topics/mbti"]:
         response = client.get(path)
         assert response.status_code == 200
         assert "data-article-header" in response.text
@@ -1715,16 +1715,12 @@ def test_cloudflare_pages_wildcard_rewrite_uses_prerendered_product_hubs() -> No
         assert f'rel="canonical" href="https://www.mysticpantheon.com{route}"' in html
         assert '"@type":"CollectionPage"' in html
         assert '"hasPart":[' in html
-        assert 'data-hub-visible-links>' in html
-        assert '<h2>分類文章</h2>' in html
+        assert html.count('class="home-article-card"') == 12
         assert 'data-prerender-internal-links' in html
         assert '<section class="article-prerender-links" aria-label="文章內鏈" hidden' in html
 
     tarot_html = Path("app/web/seo/articles/tarot/index.html").read_text()
-    tarot_visible = re.search(r'<section class="article-hub-visible-links ui-panel" aria-label="分類文章" data-hub-visible-links>(.*?)</section>', tarot_html, re.S)
-    assert tarot_visible
-    assert 6 <= tarot_visible.group(1).count("<li>") <= 12
-    assert 'data-topic-visible-links hidden' in tarot_html
+    assert tarot_html.count('class="home-article-card"') == 12
     tarot_routes = [article["route"] for article in PRERENDER_ARTICLES if article["product_hub"] == "tarot"]
     assert f'href="{tarot_routes[0]}"' in tarot_html
     assert f'href="{tarot_routes[-1]}"' in tarot_html

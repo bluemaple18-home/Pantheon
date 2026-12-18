@@ -587,8 +587,19 @@ def create_app() -> FastAPI:
         return render_article_shell(f"/articles/intents/{intent}")
 
     @app.get("/articles/{product}", include_in_schema=False)
-    def article_product_page(product: str) -> HTMLResponse:
+    def article_product_page(product: str) -> Any:
+        if product in {"fortune", "personality", "tarot", "astro"}:
+            target = (WEB_DIR / "seo" / "articles" / product / "index.html").resolve()
+            if target.is_file():
+                return FileResponse(target)
         return render_article_shell(f"/articles/{product}")
+
+    @app.get("/{locale}/articles/{product}", include_in_schema=False)
+    def localized_article_product_page(locale: str, product: str) -> FileResponse:
+        target = (WEB_DIR / "seo" / locale / "articles" / product / "index.html").resolve()
+        if locale not in {"en", "ja", "ko"} or product not in {"fortune", "personality", "tarot", "astro"} or not target.is_file():
+            raise HTTPException(status_code=404)
+        return FileResponse(target)
 
     @app.get("/articles/{product}/{slug}", include_in_schema=False)
     def article_page(product: str, slug: str) -> HTMLResponse:
