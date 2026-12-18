@@ -26,7 +26,7 @@
       document.write(`<base href="${window.location.protocol === "file:" ? "./" : "/"}">`);
     </script>
     <link rel="preload" as="image" href="/static/pantheon-orb-alpha-poster.webp" type="image/webp" />
-    <link rel="stylesheet" href="/static/styles.css?v=article-mobile-overflow-20260718-1" />
+    <link rel="stylesheet" href="/static/styles.css?v=four-locale-navigation-20261217-1" />
     <script type="application/ld+json" id="site-entity-jsonld">
       {
         "@context": "https://schema.org",
@@ -70,13 +70,9 @@
             <strong class="ui-brand-title">最新文章</strong>
           </span>
         </a>
-        <nav class="article-primary-nav ui-nav" aria-label="文章產品">
-          <a href="/articles/fortune">命盤</a>
-          <a href="/articles/personality">人格</a>
-          <a href="/articles/tarot">塔羅</a>
-          <a href="/articles/astro">星座</a>
-        </nav>
+        <nav class="article-primary-nav ui-nav" aria-label="文章產品"><a href="/articles/fortune">命盤</a><a href="/articles/personality">人格</a><a href="/articles/tarot">塔羅</a><a href="/articles/astro">星座</a></nav>
         <nav class="article-utility-nav ui-actions" aria-label="站內連結">
+          <div class="article-language-switcher" role="group" aria-label="語言" data-language-switcher><span class="is-current" aria-current="page" lang="zh-Hant" data-locale="zh-Hant">繁體中文</span><span class="is-unavailable" aria-disabled="true" title="此頁面尚無此語言版本" lang="en" data-locale="en">English</span><span class="is-unavailable" aria-disabled="true" title="此頁面尚無此語言版本" lang="ja" data-locale="ja">日本語</span><span class="is-unavailable" aria-disabled="true" title="此頁面尚無此語言版本" lang="ko" data-locale="ko">한국어</span></div>
           <a class="ui-button ui-button-secondary" href="/articles">熱門文章</a>
         </nav>
       </div>
@@ -100,8 +96,8 @@
             <h1 data-article-title>MBTI 準嗎？準確度、限制與自我理解怎麼看</h1>
             <p class="article-section-description" data-section-description>MBTI 會讓人覺得準，常是因為它描述偏好模式；但偏好不等於固定人格，也不等於專業評估，結果仍要放回情境理解。</p>
             <p class="article-meta">
-              <span data-article-serial-wrapper hidden>編號：<span data-article-serial></span></span>
-              <span>作者：<span data-article-author><a href="https://www.mysticpantheon.com/#organization">Pantheon 編輯部</a></span></span>
+              <span data-article-serial-wrapper hidden><span data-article-serial-label>編號：</span><span data-article-serial></span></span>
+              <span><span data-article-author-label>作者：</span><span data-article-author><a href="https://www.mysticpantheon.com/#organization">Pantheon 編輯部</a></span></span>
               <span data-article-date-missing>更新日期待真實資料補齊</span>
             </p>
             <div class="article-tag-list ui-chip-list" aria-label="文章標籤" data-article-tags></div>
@@ -117,13 +113,11 @@
         <section class="article-body" aria-label="文章內容" data-article-body><h2>MBTI 準嗎，要看你拿它回答什麼問題</h2><p>MBTI 準嗎，不能只用一次測驗的命中感回答。它有時能準確說中你的偏好，有時又會因題目、情境和自我理解不同而變動。</p><p>有人在讀到「需要獨處」時很有共鳴，卻忽略自己在工作中其實很會主動協調。先找出描述在哪些場景成立、在哪些場合失效，才知道這個工具對你有沒有用。</p><h2>把覺得準的地方拆成可觀察行為</h2><p>不要只記得「我很理性」或「我很敏感」，改記最近一次做決策的過程：你先收集了哪些資訊、問了誰、拖延在哪一段、最後用什麼理由定案。具體行為可以被檢查，也能被調整。</p><p>如果同一個人測出不同結果，也不必立刻判斷工具失效。可能是邊界本來就接近，也可能是你在不同角色裡使用了不同策略；把差異記下來，比爭論哪個版本才是真的更有用。</p><h2>準確不等於可以替你下決定</h2><p>MBTI 就算描述得很像，也不能變成心理診斷、職涯配對或感情判決。類型的可信度要放在具體問題裡衡量，而不是延伸成所有人生選擇都由它說了算。</p><p>收尾時只保留一個可用的觀察：你想在下一次對話、會議或選擇裡調整哪個反應。能影響行動的理解，比得到一個永遠正確的標籤更值得留下。</p></section>
         <section class="article-hub-visible-links ui-panel" aria-label="分類文章" data-hub-visible-links hidden></section>
         <section class="article-hub-visible-links ui-panel" aria-label="相關文章" data-topic-visible-links hidden></section>
-        <section class="article-sequence ui-panel" aria-label="上一篇與下一篇" data-article-navigation hidden></section>
+        <section class="article-navigation ui-panel" data-article-navigation><div class="article-sequence-actions"><a class="article-sequence-button article-sequence-button-previous" href="/articles/personality/personality-0003"><span>上一篇</span><strong>MBTI 測驗前先知道：能看什麼、不能代表什麼</strong></a><a class="article-sequence-button article-sequence-button-next" href="/articles/personality/personality-0005"><span>下一篇</span><strong>INTJ 是什麼？感情、事業、人際與長期規劃怎麼看</strong></a></div></section>
         <section class="article-faq ui-panel" aria-label="常見問題" data-article-faq><h2>常見問題</h2><details><summary>MBTI 準嗎是什麼？</summary><p>MBTI 可作為理解偏好的語言，但不適合當成絕對人格判定。</p></details><details><summary>讀MBTI 準嗎時，應該先看哪一層？</summary><p>先看MBTI 準嗎描述的偏好和壓力反應，再對照真實互動；不要只把類型名稱當成身份標籤。</p></details><details><summary>最容易把MBTI 準嗎誤會成什麼？</summary><p>最常見的誤會，是把MBTI 準嗎當成固定人格或感情答案；它比較適合用來整理偏好，不適合替人下定論。</p></details><details><summary>哪些情況不適合用MBTI 準嗎下結論？</summary><p>MBTI 準嗎只能整理常見偏好，不能取代專業評估，也不能單獨判定感情、工作或人生結果。</p></details><details><summary>想看自己的狀況，應該先整理什麼？</summary><p>先整理最近一次真的卡住的互動：誰、什麼情境、你怎麼反應、哪裡讓你不舒服，再回頭看人格描述是否能幫你說清楚需求。</p></details></section>
-        <section class="article-related ui-panel" aria-label="延伸閱讀" data-article-related data-visible-related-links hidden>
-          <h2>延伸閱讀</h2>
-        </section>
+        <section class="article-related ui-panel" data-article-related><h2>延伸閱讀</h2><ul class="article-link-list article-visible-link-list"><li><a href="/articles/personality/personality-0001">MBTI 是什麼？16 型人格、測驗與自我理解怎麼看</a></li><li><a href="/articles/personality/personality-0003">MBTI 測驗前先知道：能看什麼、不能代表什麼</a></li><li><a href="/articles/tarot/tarot-0394">塔羅 MBTI 晚間復盤怎麼做？下班後先整理消耗</a></li><li><a href="/articles/interpersonal/interpersonal-0001">人際關係卡住怎麼辦？人格、塔羅與命盤可以看什麼</a></li><li><a href="/articles/career/career-0002">工作很努力卻沒被看見，問題可能在哪？</a></li></ul></section>
         <section class="article-cta ui-panel" aria-label="補充導覽" data-article-cta hidden></section>
-      <section class="article-prerender-links" aria-label="文章內鏈" hidden data-prerender-internal-links><h2>文章內鏈</h2><nav><a href="/articles/personality">人格文章</a><a href="/articles/personality/personality-0003">上一篇：MBTI 測驗前先知道：能看什麼、不能代表什麼</a><a href="/articles/personality/personality-0005">下一篇：INTJ 是什麼？感情、事業、人際與長期規劃怎麼看</a><a href="/articles/personality/personality-0001">MBTI 是什麼？16 型人格、測驗與自我理解怎麼看</a><a href="/articles/personality/personality-0002">16 型人格完整整理：特質、感情、工作與人際怎麼看</a><a href="/articles/personality/personality-0006">INFP 是什麼？感情、事業、人際與內在價值怎麼看</a><a href="/articles/personality/personality-0007">INFJ 是什麼？關係、理想、人際與人生方向怎麼看</a><a href="/articles/personality/personality-0008">ENFP 是什麼？熱情、關係、人際與人生方向怎麼看</a></nav></section></article>
+      <section class="article-prerender-links" aria-label="文章內鏈" hidden data-prerender-internal-links><h2>文章內鏈</h2><nav><a href="/articles/personality">人格</a><a href="/articles/personality/personality-0003">上一篇：MBTI 測驗前先知道：能看什麼、不能代表什麼</a><a href="/articles/personality/personality-0005">下一篇：INTJ 是什麼？感情、事業、人際與長期規劃怎麼看</a><a href="/articles/personality/personality-0001">MBTI 是什麼？16 型人格、測驗與自我理解怎麼看</a><a href="/articles/personality/personality-0002">16 型人格完整整理：特質、感情、工作與人際怎麼看</a><a href="/articles/personality/personality-0006">INFP 是什麼？感情、事業、人際與內在價值怎麼看</a><a href="/articles/personality/personality-0007">INFJ 是什麼？關係、理想、人際與人生方向怎麼看</a><a href="/articles/personality/personality-0008">ENFP 是什麼？熱情、關係、人際與人生方向怎麼看</a></nav></section></article>
     </main>
 
     <footer class="article-site-footer" data-article-footer>

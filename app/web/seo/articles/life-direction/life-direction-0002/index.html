@@ -26,7 +26,7 @@
       document.write(`<base href="${window.location.protocol === "file:" ? "./" : "/"}">`);
     </script>
     <link rel="preload" as="image" href="/static/pantheon-orb-alpha-poster.webp" type="image/webp" />
-    <link rel="stylesheet" href="/static/styles.css?v=article-mobile-overflow-20260718-1" />
+    <link rel="stylesheet" href="/static/styles.css?v=four-locale-navigation-20261217-1" />
     <script type="application/ld+json" id="site-entity-jsonld">
       {
         "@context": "https://schema.org",
@@ -70,13 +70,9 @@
             <strong class="ui-brand-title">最新文章</strong>
           </span>
         </a>
-        <nav class="article-primary-nav ui-nav" aria-label="文章產品">
-          <a href="/articles/fortune">命盤</a>
-          <a href="/articles/personality">人格</a>
-          <a href="/articles/tarot">塔羅</a>
-          <a href="/articles/astro">星座</a>
-        </nav>
+        <nav class="article-primary-nav ui-nav" aria-label="文章產品"><a href="/articles/fortune">命盤</a><a href="/articles/personality">人格</a><a href="/articles/tarot">塔羅</a><a href="/articles/astro">星座</a></nav>
         <nav class="article-utility-nav ui-actions" aria-label="站內連結">
+          <div class="article-language-switcher" role="group" aria-label="語言" data-language-switcher><span class="is-current" aria-current="page" lang="zh-Hant" data-locale="zh-Hant">繁體中文</span><span class="is-unavailable" aria-disabled="true" title="此頁面尚無此語言版本" lang="en" data-locale="en">English</span><span class="is-unavailable" aria-disabled="true" title="此頁面尚無此語言版本" lang="ja" data-locale="ja">日本語</span><span class="is-unavailable" aria-disabled="true" title="此頁面尚無此語言版本" lang="ko" data-locale="ko">한국어</span></div>
           <a class="ui-button ui-button-secondary" href="/articles">熱門文章</a>
         </nav>
       </div>
@@ -100,8 +96,8 @@
             <h1 data-article-title>該動還是該等？時機問題先看三個條件</h1>
             <p class="article-section-description" data-section-description>卡在該動還是該等時，先不要急著找答案；這篇從資訊、資源和承擔能力整理時機問題，不替讀者做人生決定。閱讀時仍要搭配具體問題、情境脈絡與使用限制，不能直接當成個人結論。</p>
             <p class="article-meta">
-              <span data-article-serial-wrapper hidden>編號：<span data-article-serial></span></span>
-              <span>作者：<span data-article-author><a href="https://www.mysticpantheon.com/#organization">Pantheon 編輯部</a></span></span>
+              <span data-article-serial-wrapper hidden><span data-article-serial-label>編號：</span><span data-article-serial></span></span>
+              <span><span data-article-author-label>作者：</span><span data-article-author><a href="https://www.mysticpantheon.com/#organization">Pantheon 編輯部</a></span></span>
               <span data-article-date-missing>更新日期待真實資料補齊</span>
             </p>
             <div class="article-tag-list ui-chip-list" aria-label="文章標籤" data-article-tags></div>
@@ -117,13 +113,11 @@
         <section class="article-body" aria-label="文章內容" data-article-body><h2>該動還是該等？</h2><p>該動還是該等，通常不是單純勇氣問題，而是條件還沒被看清楚。你可能一邊怕錯過，一邊怕太早行動後悔；每天想同一題，卻沒有新的資訊進來。</p><p>轉職、告白、搬家、創業、分手，看起來是不同選擇，底層都在問三件事：資訊夠不夠、資源能不能承擔、行動後的代價你是否願意接住。</p><h2>塔羅和命盤可以補什麼？</h2><p>塔羅可以幫你整理當下阻塞：你缺的是資訊、信心、資源，還是承擔後果的準備。命盤可以提供長期節奏的語言，例如你比較適合穩定累積後轉換，還是在變動中找到方向。</p><p>但工具不能替你宣布命運，也不能直接指定重大選擇。它能幫你看卡點，不能替你承擔離職、搬家、創業、分手或投資後的現實後果。</p><h2>時機問題先看三個條件</h2><p>如果資訊不足，下一步是詢問、查資料、試做一次，而不是繼續想像。若資源不足，下一步是存時間、存錢、找支援、降低風險。若你已經能承擔，就要看等待是不是只是在拖延。</p><p>可以把下一步寫成一句可檢查的動作：本週補一個資料、約一個人討論、做一次低成本測試。公開文章不能替你決定人生，只能幫你判斷下一步該補哪個條件。</p></section>
         <section class="article-hub-visible-links ui-panel" aria-label="分類文章" data-hub-visible-links hidden></section>
         <section class="article-hub-visible-links ui-panel" aria-label="相關文章" data-topic-visible-links hidden></section>
-        <section class="article-sequence ui-panel" aria-label="上一篇與下一篇" data-article-navigation hidden></section>
+        <section class="article-navigation ui-panel" data-article-navigation><div class="article-sequence-actions"><a class="article-sequence-button article-sequence-button-previous" href="/articles/life-direction/life-direction-0001"><span>上一篇</span><strong>人生方向迷惘怎麼辦？塔羅、人格與命盤能幫你整理什麼</strong></a><a class="article-sequence-button article-sequence-button-next" href="/articles/life-direction/life-direction-0003"><span>下一篇</span><strong>塔羅怎麼整理人生方向？先把大問題切成下一步</strong></a></div></section>
         <section class="article-faq ui-panel" aria-label="常見問題" data-article-faq><h2>常見問題</h2><details><summary>該動還是該等要怎麼判斷？</summary><p>先看資訊是否足夠、資源是否能承擔，以及等待期間是否有具體準備。</p></details><details><summary>塔羅可以看時機嗎？</summary><p>可以整理當下卡點和風險，但不能替你決定重大人生選擇。</p></details><details><summary>一直猶豫是不是代表不適合？</summary><p>未必。猶豫可能來自資訊不足、害怕風險，也可能是方向真的不合。</p></details><details><summary>什麼時候需要完整資料，而不是只看該動還是該等？</summary><p>該動還是該等只能幫你理解命盤的通用概念，不能替代個人資料、具體問題與專業判斷。</p></details><details><summary>想看自己的狀況，應該先整理什麼？</summary><p>先把問題寫成一句具體描述，再看命盤文章能不能幫你分清定義、限制和下一步要確認的條件。</p></details></section>
-        <section class="article-related ui-panel" aria-label="延伸閱讀" data-article-related data-visible-related-links hidden>
-          <h2>延伸閱讀</h2>
-        </section>
+        <section class="article-related ui-panel" data-article-related><h2>延伸閱讀</h2><ul class="article-link-list article-visible-link-list"><li><a href="/articles/life-direction/life-direction-0001">人生方向迷惘怎麼辦？塔羅、人格與命盤能幫你整理什麼</a></li><li><a href="/articles/life-direction/life-direction-0003">塔羅怎麼整理人生方向？先把大問題切成下一步</a></li><li><a href="/articles/career/career-0003">現在適合轉職嗎？先分清逃離、成長與方向</a></li><li><a href="/articles/fortune/fortune-0004">命宮是什麼？它在紫微斗數裡代表什麼</a></li><li><a href="/articles/tarot/tarot-0004">魔術師牌意思：正位、逆位、感情與事業情境怎麼看</a></li></ul></section>
         <section class="article-cta ui-panel" aria-label="補充導覽" data-article-cta hidden></section>
-      <section class="article-prerender-links" aria-label="文章內鏈" hidden data-prerender-internal-links><h2>文章內鏈</h2><nav><a href="/articles/fortune">人生方向文章</a><a href="/articles/life-direction/life-direction-0001">上一篇：人生方向迷惘怎麼辦？塔羅、人格與命盤能幫你整理什麼</a><a href="/articles/life-direction/life-direction-0003">下一篇：塔羅怎麼整理人生方向？先把大問題切成下一步</a><a href="/articles/life-direction/life-direction-0004">人格結果怎麼看長期選擇？理解偏好，不把選項鎖死</a><a href="/articles/life-direction/life-direction-0005">命盤怎麼看人生階段？用週期回顧，不把時間寫成事件</a><a href="/articles/life-direction/life-direction-0006">創業、轉職、搬家怎麼整理？重大變動先看可逆性</a><a href="/articles/fortune/fortune-0001">命盤是什麼？八字、紫微斗數和星盤差在哪</a><a href="/articles/fortune/fortune-0002">八字是什麼？出生年月日時怎麼看人生節奏</a></nav></section></article>
+      <section class="article-prerender-links" aria-label="文章內鏈" hidden data-prerender-internal-links><h2>文章內鏈</h2><nav><a href="/articles/fortune">命盤</a><a href="/articles/life-direction/life-direction-0001">上一篇：人生方向迷惘怎麼辦？塔羅、人格與命盤能幫你整理什麼</a><a href="/articles/life-direction/life-direction-0003">下一篇：塔羅怎麼整理人生方向？先把大問題切成下一步</a><a href="/articles/life-direction/life-direction-0004">人格結果怎麼看長期選擇？理解偏好，不把選項鎖死</a><a href="/articles/life-direction/life-direction-0005">命盤怎麼看人生階段？用週期回顧，不把時間寫成事件</a><a href="/articles/life-direction/life-direction-0006">創業、轉職、搬家怎麼整理？重大變動先看可逆性</a><a href="/articles/fortune/fortune-0001">命盤是什麼？八字、紫微斗數和星盤差在哪</a><a href="/articles/fortune/fortune-0002">八字是什麼？出生年月日時怎麼看人生節奏</a></nav></section></article>
     </main>
 
     <footer class="article-site-footer" data-article-footer>

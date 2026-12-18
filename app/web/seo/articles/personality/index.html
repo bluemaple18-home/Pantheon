@@ -28,7 +28,7 @@
       document.write(`<base href="${window.location.protocol === "file:" ? "./" : "/"}">`);
     </script>
     <link rel="preload" as="image" href="/static/pantheon-orb-alpha-poster.webp" type="image/webp" />
-    <link rel="stylesheet" href="/static/styles.css?v=article-mobile-overflow-20260718-1" />
+    <link rel="stylesheet" href="/static/styles.css?v=four-locale-navigation-20261217-1" />
     <script type="application/ld+json" id="site-entity-jsonld">
       {
         "@context": "https://schema.org",
@@ -72,13 +72,9 @@
             <strong class="ui-brand-title">最新文章</strong>
           </span>
         </a>
-        <nav class="article-primary-nav ui-nav" aria-label="文章產品">
-          <a href="/articles/fortune">命盤</a>
-          <a href="/articles/personality">人格</a>
-          <a href="/articles/tarot">塔羅</a>
-          <a href="/articles/astro">星座</a>
-        </nav>
+        <nav class="article-primary-nav ui-nav" aria-label="文章產品"><a href="/articles/fortune">命盤</a><a href="/articles/personality">人格</a><a href="/articles/tarot">塔羅</a><a href="/articles/astro">星座</a></nav>
         <nav class="article-utility-nav ui-actions" aria-label="站內連結">
+          <div class="article-language-switcher" role="group" aria-label="語言" data-language-switcher><span class="is-current" aria-current="page" lang="zh-Hant" data-locale="zh-Hant">繁體中文</span><span class="is-unavailable" aria-disabled="true" title="此頁面尚無此語言版本" lang="en" data-locale="en">English</span><span class="is-unavailable" aria-disabled="true" title="此頁面尚無此語言版本" lang="ja" data-locale="ja">日本語</span><span class="is-unavailable" aria-disabled="true" title="此頁面尚無此語言版本" lang="ko" data-locale="ko">한국어</span></div>
           <a class="ui-button ui-button-secondary" href="/articles">熱門文章</a>
         </nav>
       </div>
@@ -102,9 +98,9 @@
             <h1 data-article-title>人格文章</h1>
             <p class="article-section-description" data-section-description>Pantheon 人格文章主頁，整理 MBTI、16 型人格、人際互動與自我理解主題，協助讀者分清偏好、情境與使用限制。</p>
             <p class="article-meta">
-              <span data-article-serial-wrapper hidden>編號：<span data-article-serial></span></span>
-              <span>作者：<span data-article-author>Pantheon 編輯部</span></span>
-              <span>更新：<time datetime="2026-07-12" data-article-updated>2026-07-12</time></span>
+              <span data-article-serial-wrapper hidden><span data-article-serial-label>編號：</span><span data-article-serial></span></span>
+              <span><span data-article-author-label>作者：</span><span data-article-author>Pantheon 編輯部</span></span>
+              <span><span data-article-updated-label>更新：</span><time datetime="2026-07-12" data-article-updated>2026-07-12</time></span>
             </p>
             <div class="article-tag-list ui-chip-list" aria-label="文章標籤" data-article-tags></div>
           </div>
@@ -141,7 +137,7 @@
           <h2>延伸閱讀</h2>
         </section>
         <section class="article-cta ui-panel" aria-label="補充導覽" data-article-cta hidden></section>
-      <section class="article-prerender-links" aria-label="文章內鏈" hidden data-prerender-internal-links><h2>文章內鏈</h2><nav><a href="/articles">最新文章</a><a href="/articles/fortune">命盤文章</a><a href="/articles/tarot">塔羅文章</a><a href="/articles/astro">星座文章</a><a href="/articles/personality/personality-0001">MBTI 是什麼？16 型人格、測驗與自我理解怎麼看</a><a href="/articles/personality/personality-0002">16 型人格完整整理：特質、感情、工作與人際怎麼看</a><a href="/articles/personality/personality-0003">MBTI 測驗前先知道：能看什麼、不能代表什麼</a><a href="/articles/personality/personality-0004">MBTI 準嗎？準確度、限制與自我理解怎麼看</a><a href="/articles/personality/personality-4552">ENTP和ISFJ衝突適合嗎？從互動差異、優勢與磨合方式判斷</a><a href="/articles/personality/personality-4555">ENTP和ESFJ戀愛適合嗎？從互動差異與磨合點分析</a></nav></section></article>
+      <section class="article-prerender-links" aria-label="文章內鏈" hidden data-prerender-internal-links><h2>文章內鏈</h2><nav><a href="/articles">最新文章</a><a href="/articles/fortune">命盤</a><a href="/articles/tarot">塔羅</a><a href="/articles/astro">星座</a><a href="/articles/personality/personality-0001">MBTI 是什麼？16 型人格、測驗與自我理解怎麼看</a><a href="/articles/personality/personality-0002">16 型人格完整整理：特質、感情、工作與人際怎麼看</a><a href="/articles/personality/personality-0003">MBTI 測驗前先知道：能看什麼、不能代表什麼</a><a href="/articles/personality/personality-0004">MBTI 準嗎？準確度、限制與自我理解怎麼看</a><a href="/articles/personality/personality-4552">ENTP和ISFJ衝突適合嗎？從互動差異、優勢與磨合方式判斷</a><a href="/articles/personality/personality-4555">ENTP和ESFJ戀愛適合嗎？從互動差異與磨合點分析</a></nav></section></article>
     </main>
 
     <footer class="article-site-footer" data-article-footer>
@@ -167,6 +163,6 @@
       </div>
     </footer>
 
-    <script type="module" src="/static/article.js?v=agy-auto-new-v1-20261217-008-01"></script>
+    <script type="module" src="/static/article.js?v=agy-auto-new-v1-20261217-011-01"></script>
   </body>
 </html>
