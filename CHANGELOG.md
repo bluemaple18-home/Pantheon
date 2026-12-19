@@ -2,6 +2,16 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1857] - 2026-12-20
+
+- Release tag：`v0.3.1857`
+- 公開文章總數：1356
+- 發布範圍：修正runner claim後、模型前遇LocaleQuotaFull時被誤寫failed的分支；本版不新增文章或題目。
+- 尚未進入provider階段且沒有production attempt evidence時，沿原restore helper保留原request、mtime及FIFO位置；provider已開始或已有attempt evidence時維持原終態，不可重派。
+- Writer、Reviewer、publication policy、模型路由與既有失敗收據不改；不增加特殊恢復權限或回寫舊failed。
+- 驗證：舊版claim後Writer／Reviewer兩例RED，claim前兩例及provider開始後不重排一例PASS；修後受影響runner20項PASS，git diff --check PASS。
+- 證據：`/Volumes/VibeCode/Development/Codex-Worktrees/coordinator-active-floor-20261218/.work/capacity-operator-20261218/runner-hold-20261220`；真實ed33原failed／archive保留，沒有production attempt。本版仍以原排程完成一篇寫審發及公開正文為驗收，不以版本或測試通過宣稱完成。
+
 ## [0.3.1856] - 2026-12-20
 
 - Release tag：`v0.3.1856`

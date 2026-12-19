@@ -1829,6 +1829,7 @@ def process_once(
     production_api_key: str | None = None
     production_state_path: Path | None = None
     production_manifest_sha256: str | None = None
+    provider_stage_started = False
     cooldown_seconds: int | None = None
     clock_function = clock or time.time
     work_scope = ExitStack()
@@ -2028,6 +2029,7 @@ def process_once(
 
             translation_content_sha = _validate_translation_dispatch(queue_root, request, lane, translation_content_sha)
 
+        provider_stage_started = True
         if os.environ.get("AGY_GEMINI_V4_BROKER") == "1":
             executable = Path(os.environ["AGY_GEMINI_V4_EXECUTABLE"])
             expected_executable_digest = os.environ["AGY_GEMINI_V4_EXECUTABLE_SHA256"]
@@ -2157,6 +2159,13 @@ def process_once(
             processed["credential_pool"] = credential_pool
         return processed
     except Exception as error:
+        if (isinstance(error, publisher.LocaleQuotaFull) and not provider_stage_started
+                and production_attempt_evidence is None):
+            # claim 後重驗仍可能鎖忙；尚未送模只能沿原 helper 放回，保留 FIFO 時間與原件。
+            if processing_path is not None:
+                _restore_unattempted_claim(queue_root, processing_path)
+                processing_path = None
+            return {"status": "daily_limit", "reason": str(error), "job_id": job_id}
         if processing_path is None:
             return {
                 "status": "failed", "error_type": type(error).__name__,
