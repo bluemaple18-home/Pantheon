@@ -2,6 +2,16 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1855] - 2026-12-20
+
+- Release tag：`v0.3.1855`
+- 公開文章總數：1356
+- 發布範圍：原英日韓各15筆題目的intent資料補件，未新增題目或文章；原程式、品質gate、policy版本及排程不改。
+- 明示首段首句完整包含固定主關鍵字、直接回答情境，description本身具體說明適用限制；回應原opening_primary_intent及description_context_and_limit要求。
+- 新資料只進後續新brief的原Git來源pin；已送prompt、原candidate／回件、歷史失敗與1/1保留，不人工修成品。
+- 驗證：原版45筆精確編輯要求缺失RED，補後45/45實際Writer prompt PASS；45筆完整brief大小檢查PASS（最大4484bytes）；102項來源快照及重寫發布原件測試PASS。runtime digest與v1854相同，git diff --check PASS。
+- 證據：`/Volumes/VibeCode/Development/Codex-Worktrees/coordinator-active-floor-20261218/.work/capacity-operator-20261218/native-brief-20261220`；首次audit缺id與字串JSON轉義誤判的操作失敗亦保留。此資料整合不是寫審發驗收，後續仍須原排程新Writer／Reviewer及公開正文證據。
+
 ## [0.3.1854] - 2026-12-19
 
 - Release tag：`v0.3.1854`
