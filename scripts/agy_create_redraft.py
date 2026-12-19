@@ -144,7 +144,7 @@ def _previous(queue_root: Path, item: dict) -> tuple[dict, str]:
     return state, hashlib.sha256(raw).hexdigest()
 
 
-def validate_lineage(repo_root, queue_root, state, brief) -> dict | None:
+def validate_lineage(repo_root, queue_root, state, brief, *, _registry_snapshot=None) -> dict | None:
     from scripts import agy_gemini_coordinator as coordinator
 
     if type(state) is not dict or type(brief) is not dict:
@@ -184,11 +184,11 @@ def validate_lineage(repo_root, queue_root, state, brief) -> dict | None:
     }
     if state.get("create_redraft") != expected or brief.get("create_redraft") != expected:
         raise ValueError("重新創作 lineage 或前任原件摘要不符")
-    _validate_reserved_lineage(queue_root, brief)
+    _validate_reserved_lineage(queue_root, brief, _registry_snapshot=_registry_snapshot)
     return expected
 
 
-def _validate_reserved_lineage(queue_root: Path, brief: dict) -> None:
+def _validate_reserved_lineage(queue_root: Path, brief: dict, *, _registry_snapshot=None) -> None:
     """沿既有啟用鎖，在目錄可見之前再次核對前任與同題登記。"""
     from scripts import agy_gemini_coordinator as coordinator
 
@@ -212,11 +212,13 @@ def _validate_reserved_lineage(queue_root: Path, brief: dict) -> None:
     _, previous_hash = _previous(queue_root, lineage)
     if lineage["previous_state_sha256"] != previous_hash:
         raise ValueError("重新創作啟用前任原件摘要不符")
-    for other in _registry(queue_root):
+    for other in _registry(queue_root) if _registry_snapshot is None else _registry_snapshot:
         if other["run_id"] in {run_id, lineage["previous_run_id"]}:
             continue
         identity = other.get("identity_envelope", {})
-        if identity.get("mode") == "create" and article_id in identity["article_ids"]:
+        if (identity.get("mode") == "create" and article_id in identity["article_ids"]
+                and (other.get("create_input", {}).get("source") or {}).get("locale", "zh-TW")
+                == brief.get("source", {}).get("locale", "zh-TW")):
             raise ValueError("重新創作同題已有其他登記 run")
 
 
@@ -258,7 +260,9 @@ def _admission(repo_root: Path, queue_root: Path, brief: dict) -> None:
 def _next_brief(repo_root: Path, queue_root: Path, run_root: Path, campaign: dict) -> dict | None:
     from scripts import agy_gemini_coordinator as coordinator
 
-    states = {state["run_id"]: state for state in _registry(queue_root)}
+    # 只供本輪未變更的預選；真正准入／啟用／發布仍走預設重讀。
+    registry = _registry(queue_root)
+    states = {state["run_id"]: state for state in registry}
     backlog = pipeline.build_matrix_backlog(repo_root)
     rows = {row["id"]: row for row in backlog}
     for item in campaign["ready"]:
@@ -267,7 +271,8 @@ def _next_brief(repo_root: Path, queue_root: Path, run_root: Path, campaign: dic
         if run_id in states:
             state = states[run_id]
             if state.get("status") != "reserved":
-                validate_lineage(repo_root, queue_root, state, coordinator._brief(Path(state["run_dir"])))
+                validate_lineage(repo_root, queue_root, state, coordinator._brief(Path(state["run_dir"])),
+                    _registry_snapshot=registry)
             continue
         if (run_root / run_id).exists():
             raise ValueError("重新創作固定目錄存在但缺 registry")
@@ -276,6 +281,7 @@ def _next_brief(repo_root: Path, queue_root: Path, run_root: Path, campaign: dic
             other["run_id"] not in {run_id, item["previous_run_id"]}
             and other.get("identity_envelope", {}).get("mode") == "create"
             and article_id in other["identity_envelope"]["article_ids"]
+            and (other.get("create_input", {}).get("source") or {}).get("locale", "zh-TW") == "zh-TW"
             for other in states.values()
         ):
             continue

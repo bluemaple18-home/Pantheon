@@ -6507,10 +6507,16 @@ def _seed_exact_new_matrix_run(
 
 def _seed_create_redraft(
     repo_root: Path, queue_root: Path, run_root: Path, campaign: dict[str, Any],
+    *, matrix_source: dict[str, Any] | None = None, publisher_state_root: Path | None = None,
+    publisher_journal: publisher.MutationJournal | None = None,
+    daily_total: int | None = None, enabled_locales: Iterable[str] | None = None,
 ) -> dict[str, Any] | None:
     brief = create_redraft._next_brief(repo_root, queue_root, run_root, campaign)
     if brief is None:
         return None
+    if matrix_source is not None:
+        brief = {**brief, "source": matrix_source}
+        pipeline.validate_locale_matrix_brief(repo_root, brief)
     run_id = brief["run_id"]
     run_dir = run_root / run_id
     correlation_id, token = secrets.token_hex(16), secrets.token_hex(16)
@@ -6527,7 +6533,9 @@ def _seed_create_redraft(
         }
         create_redraft.validate_lineage(repo_root, queue_root, state, prepared)
         create_redraft._admission(repo_root, queue_root, prepared)
-        return _activate_run_reservation(run_id, staging_dir, run_dir, queue_root, correlation_id, token)
+        return _activate_run_reservation(run_id, staging_dir, run_dir, queue_root, correlation_id, token,
+            publisher_state_root=publisher_state_root, publisher_journal=publisher_journal,
+            daily_total=daily_total, enabled_locales=enabled_locales)
     except BaseException:
         try:
             _cleanup_staging(staging_root)
@@ -6633,8 +6641,12 @@ def seed_new_matrix_runs(
                             excluded.update(pipeline.locale_topic_exclusions(locale, inventory, rows=pipeline.load_pinned_locale_matrix_rows(view, source)))
                             if not any(row["id"] not in excluded and not pipeline._row_is_present(row, inventory)
                                        for row in pipeline.load_pinned_locale_matrix_rows(view, source)):
-                                state = _seed_create_redraft(view, queue_root, run_root, campaign) if campaign is not None and policy is None else None
+                                redraft_args = {"matrix_source": source, "publisher_state_root": state_root,
+                                    "publisher_journal": journal, **policy} if policy is not None else {}
+                                state = _seed_create_redraft(view, queue_root, run_root, campaign,
+                                    **redraft_args) if campaign is not None else None
                                 if state is not None:
+                                    registered_by_locale = None
                                     created.append(str(state["run_id"]))
                                     items.append({"locale": locale, "status": "seeded", "created": 1,
                                                   "created_run_ids": [str(state["run_id"])]})

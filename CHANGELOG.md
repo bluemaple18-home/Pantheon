@@ -2,6 +2,16 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1854] - 2026-12-19
+
+- Release tag：`v0.3.1854`
+- 公開文章總數：1356
+- 發布範圍：恢復原核准中文重寫供稿，英日韓各補15筆本地探索題；本版不新增已發布文章。
+- 新重寫接回原語系來源pin、日額與journal；同概念ID依語系防重，不互借配額，不重置歷史失敗、held或事故1/1。
+- 重寫預選每輪只讀一次registry；原准入／啟用／發文仍重讀驗證，不建跨輪cache或新排程。
+- 驗證：174項重寫／發文／配額回歸通過；新增日額負向案例後7項供稿測試通過，git diff --check通過。45筆新題均無現行公開／占用／held衝突，所有舊矩陣列及引用保持原值。
+- 證據：`/Volumes/VibeCode/Development/Codex-Worktrees/coordinator-active-floor-20261218/.work/capacity-operator-20261218/backlog-supply-20261219`；保留原RED及新增測試欄位誤用的失敗紀錄。公開發文另由原排程新Writer／Reviewer及正文驗收，不以本版資料整合宣稱已發布。
+
 ## [0.3.1853] - 2026-12-19
 
 - Release tag：`v0.3.1853`
