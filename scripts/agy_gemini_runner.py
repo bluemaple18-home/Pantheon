@@ -817,13 +817,15 @@ def _claim_next(
             return None
     processing.mkdir(parents=True, exist_ok=True)
 
-    def priority(source: Path) -> tuple[int, str]:
+    def priority(source: Path) -> tuple[int, int, str]:
         try:
             request = json.loads(source.read_text(encoding="utf-8"))
             validate_external_request(request)
+            queued_at = source.stat().st_mtime_ns
         except Exception:
-            return 2, source.name
-        return (0 if request["role"] == "reviewer" else 1), source.name
+            return 2, 0, source.name
+        # 原子 claim／restore 保留 mtime；同角色依到件時間，名稱只作同時到件的決勝。
+        return (0 if request["role"] == "reviewer" else 1), queued_at, source.name
 
     for source in sorted(sources, key=priority):
         target = processing / source.name
@@ -854,23 +856,24 @@ def _peek_next_model(
     outbox = queue_root / "outbox"
     sources = list(outbox.glob("*.json")) if outbox.exists() else []
     sources = [p for p in sources if p.stem not in exclude_job_ids]
-    candidates: list[tuple[int, str, str]] = []
+    candidates: list[tuple[int, int, str, str]] = []
     for source in sources:
         try:
             request = json.loads(source.read_text(encoding="utf-8"))
             validate_external_request(request)
+            queued_at = source.stat().st_mtime_ns
         except (OSError, json.JSONDecodeError, ValueError):
             if exact_namespaces is None:
-                candidates.append((2, source.name, ""))
+                candidates.append((2, 0, source.name, ""))
             continue
         if exact_namespaces is not None and str(request["namespace"]) not in exact_namespaces:
             continue
         candidates.append(
-            (0 if request["role"] == "reviewer" else 1, source.name, str(request["model"]))
+            (0 if request["role"] == "reviewer" else 1, queued_at, source.name, str(request["model"]))
         )
     if not candidates:
         return None
-    _priority, name, model = min(candidates)
+    _priority, _queued_at, name, model = min(candidates)
     return model, Path(name).stem
 
 

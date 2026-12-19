@@ -2,6 +2,16 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1856] - 2026-12-20
+
+- Release tag：`v0.3.1856`
+- 公開文章總數：1356
+- 發布範圍：原runner同角色改按到件mtime_ns先到先服務，名稱僅作同時到件的決勝；Reviewer仍優先。本版不新增文章或題目。
+- peek與claim使用相同順序；保留exact namespace、quota-held排除、原子claim／restore及原request payload。不改Writer／Reviewer指令、模型路由或品質政策。
+- 驗證：舊版兩處同角色hash插隊RED，Reviewer／quota-held原行為PASS；修後受影響runner與新案例15 passed，git diff --check PASS。
+- 證據：`/Volumes/VibeCode/Development/Codex-Worktrees/coordinator-active-floor-20261218/.work/capacity-operator-20261218/runner-fifo-20261220`；發文恢復仍須原排程完整Writer／Reviewer／publish／公開正文驗收。
+- 前版驗證紀錄補正：v1855初次brief大小查核選了merged最後15列，4484bytes並非原45題最大值；後續按structured JSON的45個id讀正式pin全部PASS，實測最大5062bytes。原失敗與更正收據保留，未更動brief上限或品質gate。
+
 ## [0.3.1855] - 2026-12-20
 
 - Release tag：`v0.3.1855`
