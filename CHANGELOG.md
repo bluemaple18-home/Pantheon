@@ -2,6 +2,17 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1848] - 2026-12-19
+
+- Release tag：`v0.3.1848`
+- 公開文章總數：1356
+- 發布範圍：配額重掃及持鎖最小修復；本版不新增文章。
+- 證據：`/Volumes/VibeCode/Development/Codex-Worktrees/coordinator-active-floor-20261218/.work/capacity-operator-20261218/quota-hold-20261219`
+- Coordinator 同一持鎖准入階段共讀配額，避免逐 run 重掃四語 registry。
+- Publisher 同一選取鎖內重用固定 registry metadata；可變配額仍逐 lane 重判，跨呼叫與跨日重新讀取。
+- 不新增持久快取，不改配額、queue／ledger 契約及寫審發流程。
+- 驗證：42 項配額、隔離、新鮮度與掃描回歸通過；現役基準同一 cycle／idle 測試可重現重掃。
+
 ## [0.3.1847] - 2026-12-19
 
 - Release tag：`v0.3.1847`

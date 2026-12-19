@@ -3978,43 +3978,70 @@ def resolve_locale_policy(
     return {"daily_total": total, "enabled_locales": tuple(locales)}
 
 
+def locale_dispatch_holds(
+    repo_root: Path, queue_root: Path, state_root: Path, states: Iterable[dict[str, Any]],
+    *, publisher_journal: MutationJournal | None = None,
+) -> dict[str, str]:
+    """單一非mutation准入階段共用quota；跨日／跨呼叫重讀，不保留快取。"""
+    selected = list(states)
+    policy = resolve_locale_policy(repo_root)
+    if policy is None or not selected:
+        return {}
+    journal = publisher_journal or MutationJournal(repo_root, run_git)
+    holds: dict[str, str] = {}
+    with journal.state_scope(state_root, blocking=False) as admitted:
+        if not admitted:
+            return {state["run_id"]: "publisher busy; retain queued work" for state in selected}
+        journal._acquire_state(blocking=False)
+        usage = None
+        for state in selected:
+            day = datetime.now(CONTINUOUS_TIMEZONE).date().isoformat()
+            if usage is None or usage["day"] != day:
+                usage = locale_daily_quota_usage(repo_root, queue_root, state_root, day, **policy)
+            try:
+                identity = state.get("identity_envelope") or {}
+                mode = identity.get("mode")
+                brief = _read_json(Path(state["run_dir"]) / "brief.json")
+                binding = state.get("create_input")
+                targets = ({a["locale"] for a in brief["articles"]} if mode == "translate_existing" else
+                           {binding["source"]["locale"] if binding else "zh-TW"})
+                for locale in targets:
+                    if locale not in policy["enabled_locales"]:
+                        raise LocaleQuotaFull("locale_disabled")
+                    if mode == "create" and usage["legacy_in_flight"][locale]:
+                        raise LocaleQuotaFull("legacy_drain")
+                if mode == "create" and state["run_id"] not in usage["eligible_run_ids"]:
+                    raise LocaleQuotaFull("legacy_topic_completed_or_held")
+                if state["run_id"] not in usage["dispatch_run_ids"]:
+                    raise LocaleQuotaFull("daily_limit; retain excess admitted work for later")
+            except LocaleQuotaFull as error:
+                holds[state["run_id"]] = str(error)
+    return holds
+
+
 def assert_locale_dispatch(
     repo_root: Path, queue_root: Path, state_root: Path, state: dict[str, Any],
     *, publisher_journal: MutationJournal | None = None,
 ) -> None:
-    """原送模前重讀已存在的占位／回件；正常滿額不claim、不失敗、不重派。"""
-    policy = resolve_locale_policy(repo_root)
-    if policy is None:
-        return
-    journal = publisher_journal or MutationJournal(repo_root, run_git)
-    with journal.state_scope(state_root, blocking=False) as admitted:
-        if not admitted:
-            raise LocaleQuotaFull("publisher busy; retain queued work")
-        journal._acquire_state(blocking=False)
-        usage = locale_daily_quota_usage(repo_root, queue_root, state_root,
-            datetime.now(CONTINUOUS_TIMEZONE).date().isoformat(), **policy)
-        identity = state.get("identity_envelope") or {}
-        mode = identity.get("mode")
-        brief = _read_json(Path(state["run_dir"]) / "brief.json")
-        binding = state.get("create_input")
-        targets = ({a["locale"] for a in brief["articles"]} if mode == "translate_existing" else
-                   {binding["source"]["locale"] if binding else "zh-TW"})
-        for locale in targets:
-            if locale not in policy["enabled_locales"]:
-                raise LocaleQuotaFull("locale_disabled")
-            if mode == "create" and usage["legacy_in_flight"][locale]:
-                raise LocaleQuotaFull("legacy_drain")
-        if mode == "create" and state["run_id"] not in usage["eligible_run_ids"]:
-            raise LocaleQuotaFull("legacy_topic_completed_or_held")
-        if state["run_id"] not in usage["dispatch_run_ids"]:
-            raise LocaleQuotaFull("daily_limit; retain excess admitted work for later")
+    """原單筆送模入口保持每次重讀，不claim、不失敗、不重派。"""
+    holds = locale_dispatch_holds(repo_root, queue_root, state_root, [state], publisher_journal=publisher_journal)
+    if holds:
+        raise LocaleQuotaFull(holds[state["run_id"]])
 
 
 def locale_daily_quota_usage(
     repo_root: Path, queue_root: Path, state_root: Path, day: str, *,
     daily_total: int, enabled_locales: Iterable[str],
+    publisher_journal: MutationJournal | None = None,
+    _inventory_by_locale: dict[str, list[dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     """原queue保留所有權；日額只計已驗身分且目前可寫的在途槽，不另建帳。"""
+    if _inventory_by_locale is not None and (publisher_journal is None
+            or not publisher_journal._scope_active or publisher_journal._locks is None
+            or publisher_journal.repo_root.resolve() != repo_root.resolve()
+            or publisher_journal._state_root is None
+            or publisher_journal._state_root.resolve() != state_root.resolve()):
+        raise PublishBlocked("quota inventory reuse requires original publisher lock scope")
     from scripts import agy_gemini_coordinator as coordinator
 
     known = ("zh-TW", "en", "ja", "ko")
@@ -4077,7 +4104,7 @@ def locale_daily_quota_usage(
     history_context: dict[str, Any] = {"known_namespaces": {f["namespace"] for f in owner_facts
         if f["valid"] and f["kind"] != "pending_seed"}}
     # 僅本次 quota 投影共用 metadata；每筆 run 的原件與 eligibility 仍逐一驗證。
-    inventory_by_locale: dict[str, list[dict[str, Any]]] = {}
+    inventory_by_locale = _inventory_by_locale if _inventory_by_locale is not None else {}
     for run_id, state in states.items():
         if run_id in finished:
             continue
@@ -7344,6 +7371,8 @@ def _select_continuous_run(
     with journal.state_scope(state_root) as admitted:
         if not admitted:
             return "busy"
+        # 選取只改queue／ledger／cursor，repo registry仍為固定view。
+        inventory_by_locale: dict[str, list[dict[str, Any]]] = {}
         cursor_file = state_root / "continuous-publisher-attempt.json"
         if cursor_file.is_symlink():
             raise PublishBlocked("continuous publisher attempt state is untrusted")
@@ -7380,12 +7409,14 @@ def _select_continuous_run(
                 else:
                     usage = locale_daily_quota_usage(repo_root, queue_root, state_root,
                         datetime.now(CONTINUOUS_TIMEZONE).date().isoformat(),
-                        daily_total=daily_total, enabled_locales=enabled_locales)
+                        daily_total=daily_total, enabled_locales=enabled_locales,
+                        publisher_journal=journal, _inventory_by_locale=inventory_by_locale)
                     ready = _quota_ready_new_runs(repo_root, queue_root, state_root, usage, record_attempt=record_attempt)
                 phase = "create"
             elif configured_policy is not None:
                 usage = locale_daily_quota_usage(repo_root, queue_root, state_root,
-                    datetime.now(CONTINUOUS_TIMEZONE).date().isoformat(), **configured_policy)
+                    datetime.now(CONTINUOUS_TIMEZONE).date().isoformat(), **configured_policy,
+                    publisher_journal=journal, _inventory_by_locale=inventory_by_locale)
                 ready = _quota_ready_existing_runs(repo_root, queue_root, state_root, usage, lane)
                 phase = "rewrite" if lane == "rewrite" else "translation"
             elif lane == "rewrite":

@@ -6963,6 +6963,7 @@ def cycle_once(
         held_reasons: dict[str, str] = {}
         if policy is not None:
             enabled = set(policy["enabled_locales"])
+            dispatch_states = []
             for state in active_states:
                 brief = _brief(Path(state["run_dir"]))
                 mode = (state.get("identity_envelope") or {}).get("mode")
@@ -6972,11 +6973,10 @@ def cycle_once(
                     held_run_ids.append(state["run_id"])
                     held_reasons[state["run_id"]] = "locale_disabled"
                 elif mode == "create":
-                    try:
-                        publisher.assert_locale_dispatch(resolved_repo, root, publisher_state_root, state)
-                    except publisher.LocaleQuotaFull as error:
-                        held_run_ids.append(state["run_id"])
-                        held_reasons[state["run_id"]] = str(error)
+                    dispatch_states.append(state)
+            held_reasons.update(publisher.locale_dispatch_holds(
+                resolved_repo, root, publisher_state_root, dispatch_states))
+            held_run_ids = [state["run_id"] for state in active_states if state["run_id"] in held_reasons]
             active_states = [s for s in active_states if s["run_id"] not in held_run_ids]
         if new_only:
             states = [
