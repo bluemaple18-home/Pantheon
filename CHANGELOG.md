@@ -2,6 +2,16 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1853] - 2026-12-19
+
+- Release tag：`v0.3.1853`
+- 公開文章總數：1356
+- 發布範圍：配額重掃與持鎖的最小補件；本版不新增文章。
+- Coordinator 空題庫巡檢只完整查原 registry 一次並按語系取用；原歷史收據驗證保留，登記／錯誤前失效，不跨輪保存。
+- Publisher 只為可能有完成稿的線查配額；未知線仍走原全准入，無完成稿仍在鎖外完整驗證。
+- 驗證：49項配額／鎖／語系所有權／新鮮度回歸通過；原legacy身份12案在明示私有legacy actor通過。原失敗與政策fixture記錄分開保留。
+- 證據：`/Volumes/VibeCode/Development/Codex-Worktrees/coordinator-active-floor-20261218/.work/capacity-operator-20261218/quota-registry-20261219`；八筆空題庫歷史驗證40→16次，只有新文完成稿的quota4→1次。
+
 ## [0.3.1852] - 2026-12-19
 
 - Release tag：`v0.3.1852`

@@ -7373,6 +7373,7 @@ def _select_continuous_run(
             return "busy"
         # 選取只改queue／ledger／cursor，repo registry仍為固定view。
         inventory_by_locale: dict[str, list[dict[str, Any]]] = {}
+        possible_lanes: set[str] | None = None
         cursor_file = state_root / "continuous-publisher-attempt.json"
         if cursor_file.is_symlink():
             raise PublishBlocked("continuous publisher attempt state is untrusted")
@@ -7400,14 +7401,24 @@ def _select_continuous_run(
             quarantined = {entry.get("run_id") for entry in ledger["quarantined_runs"]
                            if isinstance(entry, dict)}
             states = [_read_json(path) for path in _run_files(queue_root)]
-            if not any(not isinstance(state, dict) or (
-                state.get("status") == "complete" and state.get("run_id") not in finished
-                and not (state.get("mode") == "create" and state.get("run_id") in quarantined)
-            ) for state in states):
+            possible_lanes = set()
+            for state in states:
+                if not isinstance(state, dict) or (
+                    state.get("status") == "complete" and state.get("run_id") not in finished
+                    and not (state.get("mode") == "create" and state.get("run_id") in quarantined)
+                ):
+                    lane = state.get("lane") if isinstance(state, dict) else None
+                    if lane not in CONTINUOUS_LANES:
+                        possible_lanes = set(CONTINUOUS_LANES)  # 身分不明仍走原完整驗證。
+                        break
+                    possible_lanes.add(lane)
+            if not possible_lanes:
                 # 僅排除本輪不可能發布的情況；idle 出口仍在鎖外完整驗 quota／歷史。
                 return None
         for offset in range(len(CONTINUOUS_LANES)):
             lane = CONTINUOUS_LANES[(start + offset) % len(CONTINUOUS_LANES)]
+            if possible_lanes is not None and lane not in possible_lanes:
+                continue
             if daily_total is not None and configured_policy is None and lane != "new":
                 # 明示隔離語系配置只選native新文；既有翻譯工作留原件，不結案或清queue。
                 continue

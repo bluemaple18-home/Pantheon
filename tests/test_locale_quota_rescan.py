@@ -219,12 +219,55 @@ def test_empty_backlogs_share_quota_until_a_real_mutation(snapshot_repo,tmp_path
             'topicRef':{'locale':locale,'rowId':f'TOPIC-{suffix}'}}
             for suffix in ('FIRST','SECOND')]
     monkeypatch.setattr(pipeline,'_registry_inventory',occupied)
+    history_reads=[];verify=coordinator._verified_closed_run_history
+    def observed_history(*args,**kwargs):
+        history_reads.append(args[1]);return verify(*args,**kwargs)
+    monkeypatch.setattr(coordinator,'_verified_closed_run_history',observed_history)
     calls=[];original=publisher.locale_daily_quota_usage
     def quota(*args,**kwargs):calls.append(args[3]);return original(*args,**kwargs)
     monkeypatch.setattr(publisher,'locale_daily_quota_usage',quota)
-    publisher_state=publisher.MutationJournal(root,publisher.run_git)
-    result=coordinator.seed_new_matrix_runs(root,queue,tmp_path/'new-runs',locales=LOCALES,
-        min_active_runs=3,publisher_state_root=state,publisher_journal=publisher_state)
-    assert result['created']==0 and {i['status'] for i in result['locales']}=={'backlog_empty'}
-    assert {p:p.read_bytes() for p in frozen}==frozen
+    for _ in range(2):
+        calls.clear();history_reads.clear()
+        publisher_state=publisher.MutationJournal(root,publisher.run_git)
+        result=coordinator.seed_new_matrix_runs(root,queue,tmp_path/'new-runs',locales=LOCALES,
+            min_active_runs=3,publisher_state_root=state,publisher_journal=publisher_state)
+        assert result['created']==0 and {i['status'] for i in result['locales']}=={'backlog_empty'}
+        assert {p:p.read_bytes() for p in frozen}==frozen
+        assert len(calls)==1
+        # 一次 quota 與一次所有語系共讀 registry，不能逐語系重驗同批歷史。
+        assert len(history_reads)==len(frozen)*2
+
+
+def test_registry_grouping_preserves_locale_ownership_and_reloads(snapshot_repo,tmp_path,monkeypatch):
+    root,queue,state=_full_queue(snapshot_repo,tmp_path,monkeypatch)
+    expected={locale:{'TOPIC-FIRST','TOPIC-SECOND'} for locale in LOCALES}
+    assert coordinator._registered_article_ids_by_locale(queue,'create',publisher_state_root=state)==expected
+    for locale in LOCALES:
+        assert coordinator._registered_article_ids_by_mode(queue,'create',locale=locale,publisher_state_root=state)==expected[locale]
+    assert coordinator._registered_article_ids_by_mode(queue,'create',publisher_state_root=state)==set().union(*expected.values())
+    registry=[p for p in (queue/'runs').glob('*.json') if json.loads(p.read_text())['run_id']=='en-1']
+    assert len(registry)==1
+    registry[0].unlink()
+    expected['en'].remove('TOPIC-SECOND')
+    assert coordinator._registered_article_ids_by_locale(queue,'create',publisher_state_root=state)==expected
+
+
+def test_single_completed_lane_skips_empty_lane_quota(snapshot_repo,tmp_path,monkeypatch):
+    root,queue,state=_full_queue(snapshot_repo,tmp_path,monkeypatch)
+    file=next((queue/'runs').glob('*.json')); row=json.loads(file.read_text());row['status']='complete';pipeline.write_json(file,row)
+    calls=[];original=publisher.locale_daily_quota_usage
+    def quota(*args,**kwargs):calls.append(args[3]);return original(*args,**kwargs)
+    monkeypatch.setattr(publisher,'locale_daily_quota_usage',quota)
+    # 僅留可能完成稿上界；尚未有可發布正文，原 collector 結果保留為空。
+    monkeypatch.setattr(publisher,'_quota_ready_new_runs',lambda *a,**k:[])
+    assert publisher._select_continuous_run(root,queue,state,1,publisher.run_git,record_attempt=False) is None
     assert len(calls)==1
+
+
+def test_completed_unknown_lane_still_reaches_full_validation(snapshot_repo,tmp_path,monkeypatch):
+    import pytest
+    root,queue,state=_full_queue(snapshot_repo,tmp_path,monkeypatch)
+    file=next((queue/'runs').glob('*.json'));row=json.loads(file.read_text())
+    row.update(status='complete',lane='unknown');pipeline.write_json(file,row)
+    with pytest.raises(publisher.PublishBlocked,match='locale quota pending identity'):
+        publisher._select_continuous_run(root,queue,state,0,publisher.run_git,record_attempt=False)

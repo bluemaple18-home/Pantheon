@@ -4360,9 +4360,10 @@ def _assert_closed_history_unchanged(context: dict[str, Any]) -> None:
         raise ValueError("closed run history evidence changed during query")
 
 
-def _registered_article_ids_by_mode(queue_root: Path, mode: str, *, locale: str | None = None,
-                                    publisher_state_root: Path | None = None) -> set[str]:
-    article_ids: set[str] = set()
+def _registered_article_ids_by_locale(queue_root: Path, mode: str, *,
+                                      publisher_state_root: Path | None = None) -> dict[str, set[str]]:
+    """一次完整驗原 registry／歷史，結果僅供目前呼叫按語系取用。"""
+    by_locale: dict[str, set[str]] = {}
     owner_facts, _ = publisher._locale_named_owner_facts(queue_root, publisher_state_root)
     history_context: dict[str, Any] = {"known_namespaces": {f["namespace"] for f in owner_facts
         if f["valid"] and f["kind"] != "pending_seed"}}
@@ -4382,12 +4383,16 @@ def _registered_article_ids_by_mode(queue_root: Path, mode: str, *, locale: str 
             continue
         binding = state.get("create_input")
         state_locale = (binding.get("source") or {}).get("locale", "zh-TW") if isinstance(binding, dict) else "zh-TW"
-        if locale is not None and state_locale != locale:
-            continue
         if envelope["mode"] == mode:
-            article_ids.update(envelope["article_ids"])
+            by_locale.setdefault(state_locale, set()).update(envelope["article_ids"])
     _assert_closed_history_unchanged(history_context)
-    return article_ids
+    return by_locale
+
+
+def _registered_article_ids_by_mode(queue_root: Path, mode: str, *, locale: str | None = None,
+                                    publisher_state_root: Path | None = None) -> set[str]:
+    by_locale = _registered_article_ids_by_locale(queue_root, mode, publisher_state_root=publisher_state_root)
+    return set().union(*by_locale.values()) if locale is None else set(by_locale.get(locale, ()))
 
 
 def _active_count_by_mode(queue_root: Path, mode: str, *, locale: str | None = None, eligible_run_ids: set[str] | None = None) -> int:
@@ -6582,6 +6587,7 @@ def seed_new_matrix_runs(
                 journal._acquire_state(blocking=True)
                 commit = pipeline._locale_matrix_git(view, "rev-parse", "refs/remotes/origin/main^{commit}").strip()
                 usage: dict[str, Any] | None = None
+                registered_by_locale: dict[str, set[str]] | None = None
                 for locale in _new_matrix_locale_order(queue_root, selected_locales):
                     if len(created) >= max_new_runs:
                         items.append({"locale": locale, "status": "cycle_limit", "created": 0})
@@ -6614,8 +6620,14 @@ def seed_new_matrix_runs(
                         if campaign is not None:
                             create_redraft._registry(queue_root)
                         if exact_run_id is None:
-                            excluded = _registered_article_ids_by_mode(queue_root, "create", locale=locale,
-                                publisher_state_root=state_root)
+                            if policy is None:
+                                excluded = _registered_article_ids_by_mode(queue_root, "create", locale=locale,
+                                    publisher_state_root=state_root)
+                            else:
+                                if registered_by_locale is None:
+                                    registered_by_locale = _registered_article_ids_by_locale(queue_root, "create",
+                                        publisher_state_root=state_root)
+                                excluded = set(registered_by_locale.get(locale, ()))
                             if campaign is not None:
                                 excluded.update(item["article_id"] for key in ("ready", "held") for item in campaign[key])
                             excluded.update(pipeline.locale_topic_exclusions(locale, inventory, rows=pipeline.load_pinned_locale_matrix_rows(view, source)))
@@ -6631,14 +6643,17 @@ def seed_new_matrix_runs(
                                 items.append({"locale": locale, "status": "backlog_empty", "created": 0})
                                 continue
                         run_id = exact_run_id or (_next_new_matrix_run_prefix(run_root, queue_root) + "-01")
+                        registered_by_locale = None  # 登記／修復前失效，下一語系重驗。
                         result = _seed_exact_new_matrix_run(view, queue_root, run_root, run_id, max_articles_per_run,
                             matrix_source=source, inventory_snapshot=inventory,
                             publisher_state_root=state_root, publisher_journal=journal, **(policy or {}))
                         created.extend(result["created_run_ids"])
                         items.append({"locale": locale, **result})
                     except publisher.LocaleQuotaFull as error:
+                        registered_by_locale = None
                         items.append({"locale": locale, "status": "daily_limit", "created": 0, "reason": str(error)})
                     except ValueError as error:
+                        registered_by_locale = None
                         if exact_run_id is not None:
                             raise
                         items.append({"locale": locale, "status": "unavailable", "created": 0, "error": str(error)})
