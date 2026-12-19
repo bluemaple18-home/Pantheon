@@ -2,6 +2,16 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1849] - 2026-12-19
+
+- Release tag：`v0.3.1849`
+- 公開文章總數：1356
+- 發布範圍：補齊配額／持鎖最小修復；本版不新增文章。
+- 無尚待發布完成稿時先放開選取鎖，再沿原 idle 出口完整驗證配額與歷史證明；有候選仍走全准入。
+- Coordinator 空 backlog、未登記或修復 run 的路徑沿用原持鎖快照；mutation、錯誤與跨日仍重讀。
+- 驗證：46 項回歸通過；涵蓋鎖外驗證、壞歷史拒絕、quarantine 重開與無 mutation 不重掃。
+- 證據：`/Volumes/VibeCode/Development/Codex-Worktrees/coordinator-active-floor-20261218/.work/capacity-operator-20261218/quota-idle-20261219`
+
 ## [0.3.1848] - 2026-12-19
 
 - Release tag：`v0.3.1848`

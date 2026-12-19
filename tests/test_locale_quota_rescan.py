@@ -114,8 +114,8 @@ def test_cycle_admission_scans_each_locale_once_per_locked_phase(snapshot_repo,t
     assert scans==Counter({locale:2 for locale in LOCALES})
 
 
-def test_idle_publisher_scans_each_locale_once_per_locked_phase(snapshot_repo,tmp_path,monkeypatch):
-    """真idle tick：四線各重判可變quota，但固定registry在同一選取鎖內只載一次。"""
+def test_idle_publisher_scans_only_outside_selection_lock(snapshot_repo,tmp_path,monkeypatch):
+    """真 idle tick：無完成稿先放鎖，鎖外仍重新驗完整配額與 registry。"""
     root,queue,state=_full_queue(snapshot_repo,tmp_path,monkeypatch)
     frozen={p:p.read_bytes() for p in (queue/'runs').glob('*.json')}
     scans=Counter();inventory=pipeline._registry_inventory
@@ -126,8 +126,8 @@ def test_idle_publisher_scans_each_locale_once_per_locked_phase(snapshot_repo,tm
     result=publisher.publish_continuous_tick(root,queue,state,push=True,run_tests=False,release_gate=False,alert_sender=no_alert)
     print(json.dumps({'idle_tick_scans':dict(scans),'status':result['status']}))
     assert result['status']=='idle' and {p:p.read_bytes() for p in frozen}==frozen
-    # 選取與鎖外報表是兩個獨立phase；不可跨其生命週期共用權威snapshot。
-    assert scans==Counter({locale:2 for locale in LOCALES})
+    # 沒有可選完成稿，不在選取鎖內做配額投影；報表保留完整新鮮度驗證。
+    assert scans==Counter({locale:1 for locale in LOCALES})
 
 
 def test_shared_inventory_cannot_escape_original_lock(snapshot_repo,tmp_path,monkeypatch):
@@ -163,3 +163,68 @@ def test_dispatch_batch_keeps_fresh_policy_between_calls(snapshot_repo,tmp_path,
     policy=root/'config/agy_content_locale_policy.json';d=json.loads(policy.read_text());d['daily_total']=0;pipeline.write_json(policy,d)
     holds=publisher.locale_dispatch_holds(root,queue,state,states)
     assert set(holds)=={s['run_id'] for s in states} and all('daily_limit' in x for x in holds.values())
+
+
+def test_idle_quota_is_validated_without_holding_publisher_lock(snapshot_repo,tmp_path,monkeypatch):
+    """無完成稿時仍驗完整 quota，但不能用該報表長占發文鎖。"""
+    import fcntl
+    root,queue,state=_full_queue(snapshot_repo,tmp_path,monkeypatch)
+    seen=[]; original=publisher.locale_daily_quota_usage
+    def observed(*args,**kwargs):
+        with (state/'publisher.lock').open('a+') as stream:
+            try:
+                fcntl.flock(stream.fileno(),fcntl.LOCK_EX|fcntl.LOCK_NB)
+            except BlockingIOError:seen.append(True)
+            else:
+                seen.append(False);fcntl.flock(stream.fileno(),fcntl.LOCK_UN)
+        return original(*args,**kwargs)
+    monkeypatch.setattr(publisher,'locale_daily_quota_usage',observed)
+    result=publisher.publish_continuous_tick(root,queue,state,push=True,run_tests=False,release_gate=False)
+    assert result['status']=='idle'
+    assert seen==[False]
+
+
+def test_idle_still_rejects_invalid_closed_history(snapshot_repo,tmp_path,monkeypatch):
+    import pytest
+    root,queue,state=_full_queue(snapshot_repo,tmp_path,monkeypatch)
+    file=next((queue/'runs').glob('*.json')); row=json.loads(file.read_text())
+    row.update(status='failed',error_type='RuntimeCutoverPreserved')
+    pipeline.write_json(file,row)
+    with pytest.raises(publisher.PublishBlocked,match='closed history'):
+        publisher.publish_continuous_tick(root,queue,state,push=True,run_tests=False,release_gate=False)
+
+
+def test_completed_quarantine_reopen_still_reaches_full_admission(snapshot_repo,tmp_path,monkeypatch):
+    import pytest
+    root,queue,state=_full_queue(snapshot_repo,tmp_path,monkeypatch)
+    file=next((queue/'runs').glob('*.json')); row=json.loads(file.read_text());row['status']='complete';pipeline.write_json(file,row)
+    ledger=publisher._load_ledger(state)
+    ledger['quarantined_runs'].append({'run_id':row['run_id'],'reason':'review rejected'})
+    pipeline.write_json(state/'ledger.json',ledger)
+    def quota(*args,**kwargs):raise RuntimeError('full quota reached')
+    monkeypatch.setattr(publisher,'locale_daily_quota_usage',quota)
+    assert publisher._select_continuous_run(root,queue,state,0,publisher.run_git) is None
+    ledger['quarantined_runs']=[];pipeline.write_json(state/'ledger.json',ledger)
+    with pytest.raises(RuntimeError,match='full quota reached'):
+        publisher._select_continuous_run(root,queue,state,0,publisher.run_git)
+
+
+def test_empty_backlogs_share_quota_until_a_real_mutation(snapshot_repo,tmp_path,monkeypatch):
+    root,queue,state=_full_queue(snapshot_repo,tmp_path,monkeypatch)
+    frozen={p:p.read_bytes() for p in (queue/'runs').glob('*.json')}
+    inventory=pipeline._registry_inventory
+    def occupied(repo,*,locale='zh-TW'):
+        records=inventory(repo,locale=locale)
+        return records+[{'id':f'{locale}-{suffix}','locale':locale,
+            'topicRef':{'locale':locale,'rowId':f'TOPIC-{suffix}'}}
+            for suffix in ('FIRST','SECOND')]
+    monkeypatch.setattr(pipeline,'_registry_inventory',occupied)
+    calls=[];original=publisher.locale_daily_quota_usage
+    def quota(*args,**kwargs):calls.append(args[3]);return original(*args,**kwargs)
+    monkeypatch.setattr(publisher,'locale_daily_quota_usage',quota)
+    publisher_state=publisher.MutationJournal(root,publisher.run_git)
+    result=coordinator.seed_new_matrix_runs(root,queue,tmp_path/'new-runs',locales=LOCALES,
+        min_active_runs=3,publisher_state_root=state,publisher_journal=publisher_state)
+    assert result['created']==0 and {i['status'] for i in result['locales']}=={'backlog_empty'}
+    assert {p:p.read_bytes() for p in frozen}==frozen
+    assert len(calls)==1

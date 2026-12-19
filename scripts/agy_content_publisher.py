@@ -7392,6 +7392,20 @@ def _select_continuous_run(
             _seed_pending_translations(repo_root, queue_root, state_root, atomic_ledger=True, publisher_journal=journal)
         if configured_policy is not None and record_attempt:
             _seed_pending_translations(repo_root, queue_root, state_root, atomic_ledger=True, publisher_journal=journal)
+        if configured_policy is not None:
+            ledger = _load_ledger(state_root)
+            finished = {entry.get("run_id") for bucket in (
+                "published_runs", "rewrite_released_runs", "translation_published_runs",
+            ) for entry in ledger[bucket] if isinstance(entry, dict)}
+            quarantined = {entry.get("run_id") for entry in ledger["quarantined_runs"]
+                           if isinstance(entry, dict)}
+            states = [_read_json(path) for path in _run_files(queue_root)]
+            if not any(not isinstance(state, dict) or (
+                state.get("status") == "complete" and state.get("run_id") not in finished
+                and not (state.get("mode") == "create" and state.get("run_id") in quarantined)
+            ) for state in states):
+                # 僅排除本輪不可能發布的情況；idle 出口仍在鎖外完整驗 quota／歷史。
+                return None
         for offset in range(len(CONTINUOUS_LANES)):
             lane = CONTINUOUS_LANES[(start + offset) % len(CONTINUOUS_LANES)]
             if daily_total is not None and configured_policy is None and lane != "new":

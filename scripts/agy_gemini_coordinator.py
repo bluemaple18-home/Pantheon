@@ -6603,7 +6603,8 @@ def seed_new_matrix_runs(
                         if exact_run_id is None and active >= min_active_runs:
                             items.append({"locale": locale, "status": "active_floor_met", "created": 0})
                             continue
-                        # 以下可能登記／修復 run；下一語系須重讀 quota，失敗亦不得沿用。
+                        # 以下可能登記／修復 run；只有證實未改配額的空 backlog 可沿用。
+                        before_prepare_usage = usage
                         usage = None
                         source = pipeline.build_locale_matrix_source(view, locale, commit)
                         inventory = pipeline._registry_inventory(view, locale=locale)
@@ -6626,6 +6627,7 @@ def seed_new_matrix_runs(
                                     items.append({"locale": locale, "status": "seeded", "created": 1,
                                                   "created_run_ids": [str(state["run_id"])]})
                                     continue
+                                usage = before_prepare_usage
                                 items.append({"locale": locale, "status": "backlog_empty", "created": 0})
                                 continue
                         run_id = exact_run_id or (_next_new_matrix_run_prefix(run_root, queue_root) + "-01")
