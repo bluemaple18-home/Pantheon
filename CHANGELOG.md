@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1869] - 2026-12-20
+
+- Release tag：`v0.3.1869`
+- 公開文章總數：1357
+- 發布範圍：排程 Writer 改用 `gemini-3.5-flash-lite`，Reviewer 保持 `gemini-3.1-flash-lite`。
+- 驗證：原模型交接的 8 項回歸及原容量演練通過。
+- 證據：`/Volumes/VibeCode/Development/Codex-Worktrees/coordinator-active-floor-20261218/.work/capacity-operator-20261218/lite-writer-20261220`；中文正式驗收以原排程寫審發與公開正文為準。
+
 ## [0.3.1868] - 2026-12-20
 
 - Release tag：`v0.3.1868`
