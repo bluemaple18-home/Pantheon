@@ -51,7 +51,7 @@ def test_full_plan_rebinds_only_verified_api_model_pins(fault):
         elif fault == "writer_override": env["AGY_WRITER_MODEL"] = before_writer
         elif fault == "transport": env["AGY_GEMINI_V4_BROKER"] = "1"
         case.write_private(path, plistlib.dumps(payload))
-        if fault not in {None, "same"}:
+        if fault not in {None, "same", "reverse"}:
             with pytest.raises((promotion.PromotionError, promotion.runtime_manifest.RuntimeManifestError, ValueError)):
                 promotion.plan_publisher_guard(case.request, runner=case.runner)
             assert not case.runner.mutations()
@@ -59,7 +59,7 @@ def test_full_plan_rebinds_only_verified_api_model_pins(fault):
             return
         result = promotion.plan_publisher_guard(case.request, runner=case.runner)
         assert result["status"] == "PLANNED" and not case.runner.mutations()
-        if fault is None:
+        if fault in {None, "reverse"}:
             case.prepare()
             assert case.apply()["status"] == "HEALTHY"
             changes = list(case.runner.mutations())

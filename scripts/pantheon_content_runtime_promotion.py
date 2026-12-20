@@ -3651,9 +3651,9 @@ def _pg_rebound_producer_environment(current, target, previous, following):
                         "producer model override differs from fixed route")
         configs.append(source)
     before, after = configs
+    approved_writer_swap = {("gemini-3.5-flash-lite",), ("gemini-3.5-flash",)}
     _pg_require(before.routes == after.routes or (
-        before.routes["writer"] == ("gemini-3.5-flash-lite",)
-        and after.routes["writer"] == ("gemini-3.5-flash",)
+        {before.routes["writer"], after.routes["writer"]} == approved_writer_swap
         and before.routes["reviewer"] == after.routes["reviewer"]),
         "producer model route transition is unsupported")
     for key in keys:
