@@ -9,6 +9,7 @@
 - 發布範圍：既有 publisher 鎖內重用已驗歷史保全原件；收據與配額仍逐次查驗，解鎖前完整複驗。
 - 模型與寫作規則：維持 Writer 3.5 Flash-Lite、Reviewer 3.1 Flash-Lite 及原排程。
 - 驗證：76 項回歸、原正式門檻 908 項通過（維持一項既有排除），以及原 Astra High／CC 同版覆核；中文正式寫審發另以公開正文驗收。
+- 證據：`/Volumes/VibeCode/Development/Codex-Worktrees/pantheon-lock-minimal-20261221/.work/coordinator-lock-minimal-20261221/review/acceptance-final-365.json`；原始審查與正式門檻收據均保留。
 
 ## [0.3.1869] - 2026-12-20
 
