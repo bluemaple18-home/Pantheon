@@ -2,6 +2,16 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1871] - 2026-12-21
+
+- Release tag：`v0.3.1871`
+- 公開文章總數：1357
+- 發布範圍：縮短原歷史保全目錄走訪；保留每檔完整雜湊、原件身分與解鎖前複驗，不改配額及寫作規則。
+- 模型與排程：Writer 3.5 Flash-Lite、Reviewer 3.1 Flash-Lite 與原七服務排程維持原設定。
+- 驗證：31項直接回歸、原正式908項通過（沿用一項既有排除）；100真實歷史稿三輪共300棵封印相同，目錄走訪中位時間約減半，整輪持鎖及中文公開正文另驗。
+- 覆核：Astra High同版GO；CC實際429未完成第二審，Owner明示本次由Mainline自審先上，原結果完整保留。
+- 證據：`/Volumes/VibeCode/Development/Codex-Worktrees/pantheon-lock-minimal-20261221/.work/coordinator-lock-minimal-20261221/review/acceptance-stamp-288.json`。
+
 ## [0.3.1870] - 2026-12-21
 
 - Release tag：`v0.3.1870`
