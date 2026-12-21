@@ -1399,7 +1399,7 @@ def test_articles_latest_hub_serves_collection_page() -> None:
     assert "/static/pantheon-orb-alpha-poster.webp" in response.text
     assert "/static/pantheon-orb-alpha-v2.webm" in response.text
     assert "data-pantheon-motion-visual" in response.text
-    assert "/static/styles.css?v=four-locale-navigation-20261218-1" in response.text
+    assert "/static/styles.css?v=mobile-header-20261222-1" in response.text
     assert f"/static/articles.js?v={ARTICLE_CACHE_TOKEN}" in response.text
     assert "id=\"birth-form\"" not in response.text
 
