@@ -830,6 +830,7 @@ def production_slot_admission(
     manifest_sha256: str,
     model: str | None = None,
     provider_admission: bool = False,
+    excluded_slot_ids: frozenset[str] = frozenset(),
     clock: Callable[[], float] | None = None,
 ) -> Iterator[ProductionSlotAdmission]:
     """鎖住 durable state，先判 eligibility，再由 caller 決定是否 commit ordinal。"""
@@ -837,6 +838,10 @@ def production_slot_admission(
         raise ValueError("production allocator state path must be absolute")
     if model is not None and SAFE_MODEL_ID.fullmatch(model) is None:
         raise ValueError("production allocator model is invalid")
+    if (not isinstance(excluded_slot_ids, frozenset)
+            or not excluded_slot_ids < frozenset(PRODUCTION_SLOT_IDS)):
+        raise ValueError("production allocator excluded slots are invalid")
+    candidate_slots = set(PRODUCTION_SLOT_IDS) - excluded_slot_ids
     now_ms = _clock_milliseconds(clock)
     cost_date = datetime.fromtimestamp(now_ms / 1000, TAIPEI_ZONE).date().isoformat()
     lock_path = state_path.with_name(f"{state_path.name}.lock")
@@ -904,7 +909,7 @@ def production_slot_admission(
                     PRODUCTION_SLOT_IDS[(start + offset) % len(PRODUCTION_SLOT_IDS)]
                     for offset in range(len(PRODUCTION_SLOT_IDS))
                     if PRODUCTION_SLOT_IDS[(start + offset) % len(PRODUCTION_SLOT_IDS)]
-                    not in cooling_slots | quota_slots
+                    not in cooling_slots | quota_slots | excluded_slot_ids
                 ),
                 None,
             )
@@ -924,8 +929,8 @@ def production_slot_admission(
                     if provider_cap_exhausted
                     else QUOTA_REASON
                     if model is not None
-                    and quota_slots == set(PRODUCTION_SLOT_IDS)
-                    and not cooling_slots
+                    and candidate_slots <= quota_slots
+                    and not candidate_slots & cooling_slots
                     else RATE_LIMIT_REASON
                 ),
                 provider_admission=provider_admission,

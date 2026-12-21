@@ -25,6 +25,9 @@ from typing import Any, Callable, Final
 
 from scripts.agy_gemini_outbox import (
     SCHEMA_VERSION,
+    MAX_EXTERNAL_REQUEST_ARTIFACT_BYTES,
+    MAX_FAILURE_RECEIPT_BYTES,
+    build_external_request,
     JsonByteLimitExceeded,
     atomic_write_json,
     classify_external_failure,
@@ -371,6 +374,53 @@ def _allocate_production_credential_source(
         manifest_sha256=manifest_sha256,
         ordinal=ordinal,
     )
+
+
+def _transport_retry_503_slots(
+    queue_root: Path,
+    request: dict[str, Any],
+    *,
+    pool_id: str,
+    manifest_sha256: str,
+) -> frozenset[str]:
+    """只讀本請求至多兩次原嘗試；避免跨語交錯使 503 重試固定同一 slot。"""
+    if "replacement" in request:
+        # 明示 replacement 沿原授權生命週期，不變更其選槽契約。
+        return frozenset()
+    excluded: set[str] = set()
+    for attempt in range(request.get("transport_attempt", 0)):
+        previous = build_external_request(
+            namespace=request["namespace"], role=request["role"],
+            model=request["model"], prompt=request["prompt"],
+            response_schema=request["response_schema"], transport_attempt=attempt,
+        )
+        job_id = previous["job_id"]
+        archived = read_closed_json_artifact(
+            queue_root / "archive" / f"{job_id}.json",
+            max_bytes=MAX_EXTERNAL_REQUEST_ARTIFACT_BYTES, label="transport retry request",
+        )
+        if archived != previous:
+            raise ValueError("transport retry request provenance mismatch")
+        failed = read_closed_json_artifact(
+            queue_root / "failed" / f"{job_id}.json",
+            max_bytes=MAX_FAILURE_RECEIPT_BYTES, label="transport retry failure",
+        )
+        if (failed.get("schema_version") != SCHEMA_VERSION
+                or failed.get("job_id") != job_id
+                or failed.get("request_sha256") != previous["request_sha256"]):
+            raise ValueError("transport retry failure provenance mismatch")
+        if (failed.get("error_code") == "API_HTTP_ERROR"
+                and failed.get("http_status") == 503):
+            credential = failed.get("credential_pool")
+            if (not isinstance(credential, dict)
+                    or credential.get("pool_id") != pool_id
+                    or credential.get("manifest_sha256") != manifest_sha256
+                    or credential.get("slot_id") not in PRODUCTION_SLOT_IDS
+                    or failed.get("error_type") != "GeminiApiFailure"
+                    or failed.get("http_status_class") != "5xx"):
+                raise ValueError("transport retry credential provenance mismatch")
+            excluded.add(credential["slot_id"])
+    return frozenset(excluded)
 
 
 def _credential_from_admission(
@@ -1977,12 +2027,19 @@ def process_once(
                 processing_path = None
                 return {"status": "selection_changed"}
             translation_content_sha = _validate_translation_dispatch(queue_root, request, lane, translation_content_sha)
+            excluded_slot_ids = (
+                _transport_retry_503_slots(
+                    queue_root, request, pool_id=str(pool_payload["pool_id"]),
+                    manifest_sha256=production_manifest_sha256,
+                ) if credential_pool_transport else frozenset()
+            )
             with production_slot_admission(
                 production_state_path,
                 pool_id=str(pool_payload["pool_id"]),
                 manifest_sha256=production_manifest_sha256,
                 model=selected_model,
                 provider_admission=True,
+                excluded_slot_ids=excluded_slot_ids,
                 clock=clock_function,
             ) as admission:
                 if not admission.allowed:
