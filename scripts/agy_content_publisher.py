@@ -1132,8 +1132,10 @@ class MutationJournal:
             )
             yield True
         finally:
-            self._release_locks()
-            self._scope_active = False
+            try:
+                self._release_locks()
+            finally:
+                self._scope_active = False
 
     def _acquire_state(self, *, blocking: bool) -> None:
         if self._locks is not None:
@@ -1150,13 +1152,19 @@ class MutationJournal:
         except BaseException:
             locks.close()
             raise
+        # ExitStack 先複驗歷史原件，再關閉兩把既有鎖。
+        from scripts import pantheon_content_release_preservation as preservation
+        if self._state_root is not None:
+            locks.enter_context(preservation.historical_proof_scope())
         self._locks = locks
 
     def _release_locks(self) -> None:
-        if self._locks is not None:
-            self._locks.close()
-        self._locks = None
-        self._writer_held = False
+        try:
+            if self._locks is not None:
+                self._locks.close()
+        finally:
+            self._locks = None
+            self._writer_held = False
 
     def prepare(self) -> None:
         if self.isolated:

@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import ctypes
+from contextlib import contextmanager
+from contextvars import ContextVar
+import copy
 import hashlib
 import os
 import operator
@@ -66,9 +69,42 @@ def _historical_stamp_matches(observed, recorded):
     return observed == expected
 
 
+_HISTORICAL_PROOFS: ContextVar[dict | None] = ContextVar("historical_preservation_proofs", default=None)
+
+
+@contextmanager
+def historical_proof_scope():
+    """只借現有 publisher 鎖生命週期；放鎖前完整複驗原件，例外亦同。"""
+    proofs = {}
+    token = _HISTORICAL_PROOFS.set(proofs)
+    try:
+        yield
+    finally:
+        _HISTORICAL_PROOFS.set(None)
+        try:
+            views = {}
+            receipts = {proof['receipt']['path']: proof['receipt'] for proof in proofs.values()}
+            require(all(_controller()._pg_activation().file_identity_matches(identity)
+                        for identity in receipts.values()), 'preserved receipt changed during lock scope')
+            for path, proof in proofs.items():
+                require(_controller()._pg_activation().file_identity_matches(proof['registry']),
+                        'preserved registry changed during lock scope')
+                _reserved_registry(path, proof['row'], views, historical=True)
+            require(all(_controller()._pg_activation().file_identity_matches(view['identity'])
+                        for view in views.values()), 'preserved receipt changed during scope recheck')
+        finally:
+            _HISTORICAL_PROOFS.reset(token)
+
+
 def _reserved_registry(path, row, receipt_views=None, *, historical=False):
     """只承認原 receipt 已讀回的 failed 身分，不建立另一份身分表。"""
     c = _controller()
+    proofs = _HISTORICAL_PROOFS.get() if historical else None
+    if proofs is not None and path in proofs:
+        proof = proofs[path]
+        require(row == proof['row'] and c._pg_activation().file_identity_matches(proof['registry']),
+                'preserved registry changed during lock scope')
+        return row['identity_envelope']
     stamp_matches = _historical_stamp_matches if historical else operator.eq
     marker = row.get('runtime_preservation')
     require(isinstance(marker, dict) and set(marker) == {'receipt', 'original_registry', 'original_registry_sha256'},
@@ -114,6 +150,10 @@ def _reserved_registry(path, row, receipt_views=None, *, historical=False):
             'preserved run artifact drift')
     if receipt_views is None:
         require(c._pg_activation().file_identity_matches(view['identity']), 'preserved registry receipt drift')
+    if proofs is not None:
+        proofs[path] = {'row': copy.deepcopy(row),
+                        'registry': c._pg_activation().capture_file_identity(path),
+                        'receipt': view['identity']}
     return row['identity_envelope']
 
 def inventory(request, manifest):
