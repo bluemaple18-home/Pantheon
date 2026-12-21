@@ -6092,7 +6092,8 @@ select:focus {
 }
 .articles-hub-screen .app-topbar > .topbar-actions {
   justify-self: end;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
+  max-width: 100%;
 }
 .articles-hub-screen .article-language-switcher a,
 .articles-hub-screen .article-language-switcher span { color:#f4ead3; }
