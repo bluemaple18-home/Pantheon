@@ -423,6 +423,17 @@ def _transport_retry_503_slots(
     return frozenset(excluded)
 
 
+def _admission_blocked_result(admission: ProductionSlotAdmission) -> dict[str, Any]:
+    """沿原拒絕欄位回報；單一請求 hold 不得擋住其他可派工作。"""
+    reason = admission.receipt.get("reason")
+    return {
+        "status": ("quota_blocked" if reason == QUOTA_REASON
+                   else "provider_admission_cap" if reason == DAILY_PROVIDER_ADMISSION_CAP_REASON
+                   else "cooldown"),
+        "admission": admission.receipt,
+    }
+
+
 def _credential_from_admission(
     payload: dict[str, Any],
     manifest_sha256: str,
@@ -1920,69 +1931,117 @@ def process_once(
         transport_block = _formal_production_transport_block(service_label)
         if transport_block is not None:
             return transport_block
-        selected = _peek_next_model(queue_root, selected_run_ids)
-        while selected is not None and (selected[0] != "" or _translation_dispatch_lane(queue_root, lane) is not None):
-            _model, job_id = selected
-            try:
-                request = read_closed_json_artifact(
-                    queue_root / "outbox" / f"{job_id}.json",
-                    max_bytes=4 * 1024 * 1024,
-                    label="translation dispatch request",
-                )
-                validate_external_request(request)
-                _validate_create_dispatch(queue_root, request)
-                if request["job_id"] != job_id:
-                    raise ValueError("request job id differs from queue filename")
-                if _translation_dispatch_lane(queue_root, lane, request) is not None:
-                    try:
-                        translation_lock_fd = _translation_coordinator_lock(
-                            _translation_queue_root(queue_root), _coordinator_lock_fd,
-                        )
-                    except BlockingIOError:
-                        return {"status": "busy", "reason": "coordinator_handoff"}
-                translation_content_sha = _validate_translation_dispatch(queue_root, request, lane, translation_content_sha)
-            except publisher.LocaleQuotaFull as error:
-                held_job_ids.add(job_id)
-                selected = _peek_next_model(queue_root, selected_run_ids, exclude_job_ids=frozenset(held_job_ids))
-                if selected is None:
-                    return {"status": "daily_limit", "reason": str(error), "job_id": job_id}
-                continue
-            except Exception:
-                # 沿用既有失敗終態，避免舊請求永久卡住同 lane；不建立 provider attempt。
-                processing_path = _claim_next(queue_root, selected_run_ids, **({"exclude_job_ids": frozenset(held_job_ids)} if held_job_ids else {}))
-                if processing_path is None:
-                    return {"status": "idle"}
-                if processing_path.stem != job_id:
-                    _restore_unattempted_claim(queue_root, processing_path)
-                    processing_path = None
-                    return {"status": "selection_changed"}
-                archive_path = queue_root / "archive" / f"{job_id}.json"
-                raise
-            break
-        pool_file = os.environ.get("AGY_GEMINI_CREDENTIAL_POOL_FILE", "").strip()
-        provider_admission_enabled = bool(pool_file)
-        credential_pool_transport = (
-            provider_admission_enabled
-            and os.environ.get("AGY_GEMINI_V4_BROKER") != "1"
-        )
-        if provider_admission_enabled:
-            state_file = os.environ.get(
-                "AGY_GEMINI_CREDENTIAL_POOL_STATE_FILE",
-                "",
-            ).strip()
-            if not state_file:
-                raise ValueError("production allocator state path is required")
-            production_state_path = Path(state_file)
-            pool_payload, production_manifest_sha256 = _read_production_pool(
-                Path(pool_file)
-            )
-            cooldown_seconds = _production_cooldown_seconds()
-            _production_daily_provider_admission_cap()
-            selected = _peek_next_model(queue_root, selected_run_ids)
+        last_admission_hold: dict[str, Any] | None = None
+        while True:
+            selected = _peek_next_model(queue_root, selected_run_ids, exclude_job_ids=frozenset(held_job_ids))
             if selected is None:
-                return {"status": "idle"}
-            selected_model, selected_job_id = selected
-            if selected_model == "":
+                return last_admission_hold or {"status": "idle"}
+            while selected is not None and (selected[0] != "" or _translation_dispatch_lane(queue_root, lane) is not None):
+                _model, job_id = selected
+                try:
+                    request = read_closed_json_artifact(
+                        queue_root / "outbox" / f"{job_id}.json",
+                        max_bytes=4 * 1024 * 1024,
+                        label="translation dispatch request",
+                    )
+                    validate_external_request(request)
+                    _validate_create_dispatch(queue_root, request)
+                    if request["job_id"] != job_id:
+                        raise ValueError("request job id differs from queue filename")
+                    if _translation_dispatch_lane(queue_root, lane, request) is not None:
+                        try:
+                            translation_lock_fd = _translation_coordinator_lock(
+                                _translation_queue_root(queue_root), _coordinator_lock_fd,
+                            )
+                        except BlockingIOError:
+                            return {"status": "busy", "reason": "coordinator_handoff"}
+                    translation_content_sha = _validate_translation_dispatch(queue_root, request, lane, translation_content_sha)
+                except publisher.LocaleQuotaFull as error:
+                    held_job_ids.add(job_id)
+                    selected = _peek_next_model(queue_root, selected_run_ids, exclude_job_ids=frozenset(held_job_ids))
+                    if selected is None:
+                        return {"status": "daily_limit", "reason": str(error), "job_id": job_id}
+                    continue
+                except Exception:
+                    # 沿用既有失敗終態，避免舊請求永久卡住同 lane；不建立 provider attempt。
+                    processing_path = _claim_next(queue_root, selected_run_ids, **({"exclude_job_ids": frozenset(held_job_ids)} if held_job_ids else {}))
+                    if processing_path is None:
+                        return {"status": "idle"}
+                    if processing_path.stem != job_id:
+                        _restore_unattempted_claim(queue_root, processing_path)
+                        processing_path = None
+                        return {"status": "selection_changed"}
+                    archive_path = queue_root / "archive" / f"{job_id}.json"
+                    raise
+                break
+            pool_file = os.environ.get("AGY_GEMINI_CREDENTIAL_POOL_FILE", "").strip()
+            provider_admission_enabled = bool(pool_file)
+            credential_pool_transport = (
+                provider_admission_enabled
+                and os.environ.get("AGY_GEMINI_V4_BROKER") != "1"
+            )
+            if provider_admission_enabled:
+                state_file = os.environ.get(
+                    "AGY_GEMINI_CREDENTIAL_POOL_STATE_FILE",
+                    "",
+                ).strip()
+                if not state_file:
+                    raise ValueError("production allocator state path is required")
+                production_state_path = Path(state_file)
+                pool_payload, production_manifest_sha256 = _read_production_pool(
+                    Path(pool_file)
+                )
+                cooldown_seconds = _production_cooldown_seconds()
+                _production_daily_provider_admission_cap()
+                selected_model, selected_job_id = selected
+                if selected_model == "":
+                    processing_path = _claim_next(queue_root, selected_run_ids, **({"exclude_job_ids": frozenset(held_job_ids)} if held_job_ids else {}))
+                    if processing_path is None:
+                        return {"status": "idle"}
+                    job_id = processing_path.stem
+                    archive_path = queue_root / "archive" / f"{job_id}.json"
+                    request = json.loads(processing_path.read_text(encoding="utf-8"))
+                    validate_external_request(request)
+                    _validate_create_dispatch(queue_root, request)
+                    raise ValueError("production request selection remained invalid")
+                try:
+                    excluded_slot_ids = (
+                        _transport_retry_503_slots(
+                            queue_root, request, pool_id=str(pool_payload["pool_id"]),
+                            manifest_sha256=production_manifest_sha256,
+                        ) if credential_pool_transport else frozenset()
+                    )
+                except Exception:
+                    # 異常歷史沿原失敗終態，不留在 outbox 每輪重讀。
+                    processing_path = _claim_next(queue_root, selected_run_ids, exclude_job_ids=frozenset(held_job_ids))
+                    if processing_path is None:
+                        return {"status": "idle"}
+                    if processing_path.stem != selected_job_id:
+                        _restore_unattempted_claim(queue_root, processing_path)
+                        processing_path = None
+                        return {"status": "selection_changed"}
+                    archive_path = queue_root / "archive" / f"{selected_job_id}.json"
+                    raise
+                with production_slot_admission(
+                    production_state_path,
+                    pool_id=str(pool_payload["pool_id"]),
+                    manifest_sha256=production_manifest_sha256,
+                    model=selected_model,
+                    provider_admission=True,
+                    excluded_slot_ids=excluded_slot_ids,
+                    clock=clock_function,
+                ) as admission:
+                    if not admission.allowed:
+                        blocked = _admission_blocked_result(admission)
+                        if excluded_slot_ids and admission.receipt.get("reason") != DAILY_PROVIDER_ADMISSION_CAP_REASON:
+                            held_job_ids.add(selected_job_id)
+                            last_admission_hold = blocked
+                            if translation_lock_fd is not None:
+                                os.close(translation_lock_fd)
+                                translation_lock_fd = None
+                            translation_content_sha = None
+                            continue
+                        return blocked
                 processing_path = _claim_next(queue_root, selected_run_ids, **({"exclude_job_ids": frozenset(held_job_ids)} if held_job_ids else {}))
                 if processing_path is None:
                     return {"status": "idle"}
@@ -1991,100 +2050,72 @@ def process_once(
                 request = json.loads(processing_path.read_text(encoding="utf-8"))
                 validate_external_request(request)
                 _validate_create_dispatch(queue_root, request)
-                raise ValueError("production request selection remained invalid")
-            with production_slot_admission(
-                production_state_path,
-                pool_id=str(pool_payload["pool_id"]),
-                manifest_sha256=production_manifest_sha256,
-                model=selected_model,
-                provider_admission=True,
-                clock=clock_function,
-            ) as admission:
-                if not admission.allowed:
-                    return {
-                        "status": (
-                            "quota_blocked"
-                            if admission.receipt.get("reason") == QUOTA_REASON
-                            else "provider_admission_cap"
-                            if admission.receipt.get("reason")
-                            == DAILY_PROVIDER_ADMISSION_CAP_REASON
-                            else "cooldown"
-                        ),
-                        "admission": admission.receipt,
-                    }
-            processing_path = _claim_next(queue_root, selected_run_ids, **({"exclude_job_ids": frozenset(held_job_ids)} if held_job_ids else {}))
-            if processing_path is None:
-                return {"status": "idle"}
-            job_id = processing_path.stem
-            archive_path = queue_root / "archive" / f"{job_id}.json"
-            request = json.loads(processing_path.read_text(encoding="utf-8"))
-            validate_external_request(request)
-            _validate_create_dispatch(queue_root, request)
-            if request["job_id"] != job_id:
-                raise ValueError("request job id differs from queue filename")
-            if job_id != selected_job_id or request["model"] != selected_model:
-                _restore_unattempted_claim(queue_root, processing_path)
-                processing_path = None
-                return {"status": "selection_changed"}
-            translation_content_sha = _validate_translation_dispatch(queue_root, request, lane, translation_content_sha)
-            excluded_slot_ids = (
-                _transport_retry_503_slots(
-                    queue_root, request, pool_id=str(pool_payload["pool_id"]),
-                    manifest_sha256=production_manifest_sha256,
-                ) if credential_pool_transport else frozenset()
-            )
-            with production_slot_admission(
-                production_state_path,
-                pool_id=str(pool_payload["pool_id"]),
-                manifest_sha256=production_manifest_sha256,
-                model=selected_model,
-                provider_admission=True,
-                excluded_slot_ids=excluded_slot_ids,
-                clock=clock_function,
-            ) as admission:
-                if not admission.allowed:
+                if request["job_id"] != job_id:
+                    raise ValueError("request job id differs from queue filename")
+                if job_id != selected_job_id or request["model"] != selected_model:
                     _restore_unattempted_claim(queue_root, processing_path)
                     processing_path = None
-                    return {
-                        "status": (
-                            "quota_blocked"
-                            if admission.receipt.get("reason") == QUOTA_REASON
-                            else "provider_admission_cap"
-                            if admission.receipt.get("reason")
-                            == DAILY_PROVIDER_ADMISSION_CAP_REASON
-                            else "cooldown"
-                        ),
-                        "admission": admission.receipt,
-                    }
-                production_attempt_evidence = _begin_production_attempt(
-                    queue_root,
-                    request,
+                    return {"status": "selection_changed"}
+                translation_content_sha = _validate_translation_dispatch(queue_root, request, lane, translation_content_sha)
+                excluded_slot_ids = (
+                    _transport_retry_503_slots(
+                        queue_root, request, pool_id=str(pool_payload["pool_id"]),
+                        manifest_sha256=production_manifest_sha256,
+                    ) if credential_pool_transport else frozenset()
                 )
-                if not production_attempt_evidence.is_new:
-                    raise ProductionAttemptReplay(
-                        "production job already has attempt evidence"
+                with production_slot_admission(
+                    production_state_path,
+                    pool_id=str(pool_payload["pool_id"]),
+                    manifest_sha256=production_manifest_sha256,
+                    model=selected_model,
+                    provider_admission=True,
+                    excluded_slot_ids=excluded_slot_ids,
+                    clock=clock_function,
+                ) as admission:
+                    if not admission.allowed:
+                        _restore_unattempted_claim(queue_root, processing_path)
+                        processing_path = None
+                        blocked = _admission_blocked_result(admission)
+                        if excluded_slot_ids and admission.receipt.get("reason") != DAILY_PROVIDER_ADMISSION_CAP_REASON:
+                            held_job_ids.add(selected_job_id)
+                            last_admission_hold = blocked
+                            if translation_lock_fd is not None:
+                                os.close(translation_lock_fd)
+                                translation_lock_fd = None
+                            translation_content_sha = None
+                            continue
+                        return blocked
+                    production_attempt_evidence = _begin_production_attempt(
+                        queue_root,
+                        request,
                     )
-                if credential_pool_transport:
-                    production_api_key, credential_pool = _credential_from_admission(
-                        pool_payload,
-                        production_manifest_sha256,
-                        admission,
-                    )
-                else:
-                    admission.commit()
-        else:
-            processing_path = _claim_next(queue_root, selected_run_ids, **({"exclude_job_ids": frozenset(held_job_ids)} if held_job_ids else {}))
-            if processing_path is None:
-                return {"status": "idle"}
-            job_id = processing_path.stem
-            archive_path = queue_root / "archive" / f"{job_id}.json"
-            request = json.loads(processing_path.read_text(encoding="utf-8"))
-            validate_external_request(request)
-            _validate_create_dispatch(queue_root, request)
-            if request["job_id"] != job_id:
-                raise ValueError("request job id differs from queue filename")
+                    if not production_attempt_evidence.is_new:
+                        raise ProductionAttemptReplay(
+                            "production job already has attempt evidence"
+                        )
+                    if credential_pool_transport:
+                        production_api_key, credential_pool = _credential_from_admission(
+                            pool_payload,
+                            production_manifest_sha256,
+                            admission,
+                        )
+                    else:
+                        admission.commit()
+            else:
+                processing_path = _claim_next(queue_root, selected_run_ids, **({"exclude_job_ids": frozenset(held_job_ids)} if held_job_ids else {}))
+                if processing_path is None:
+                    return {"status": "idle"}
+                job_id = processing_path.stem
+                archive_path = queue_root / "archive" / f"{job_id}.json"
+                request = json.loads(processing_path.read_text(encoding="utf-8"))
+                validate_external_request(request)
+                _validate_create_dispatch(queue_root, request)
+                if request["job_id"] != job_id:
+                    raise ValueError("request job id differs from queue filename")
 
-            translation_content_sha = _validate_translation_dispatch(queue_root, request, lane, translation_content_sha)
+                translation_content_sha = _validate_translation_dispatch(queue_root, request, lane, translation_content_sha)
+
+            break
 
         provider_stage_started = True
         if os.environ.get("AGY_GEMINI_V4_BROKER") == "1":

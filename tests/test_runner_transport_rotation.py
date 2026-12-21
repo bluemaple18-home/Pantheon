@@ -117,3 +117,136 @@ def test_retry_exclusion_respects_existing_admission_blocks(production, block):
     assert result["status"] == {"quota": "quota_blocked", "cooldown": "cooldown", "cap": "provider_admission_cap"}[block]
     assert len(calls) == 1 and state.read_bytes() == before
     assert (queue / "outbox" / f"{retry['job_id']}.json").is_file()
+
+
+@pytest.mark.parametrize("block", ["quota", "cooldown"])
+def test_local_retry_hold_does_not_starve_english_or_korean(production, block):
+    queue, state, calls, pool, _ = production
+    enqueue(queue, "ja-target")
+    assert runner.process_once(queue)["http_status"] == 503
+    payload, digest = runner._read_production_pool(pool)
+    for slot in ("account-2", "account-3"):
+        if block == "quota":
+            allocator.record_production_quota_exhausted(state, pool_id=payload["pool_id"], manifest_sha256=digest,
+                slot_id=slot, model="gemini-test-writer")
+        else:
+            allocator.record_production_rate_limit(state, pool_id=payload["pool_id"], manifest_sha256=digest,
+                slot_id=slot, cooldown_seconds=300)
+    retry = enqueue(queue, "ja-target", 1)
+    for label in ("en-fresh", "ko-fresh"):
+        enqueue(queue, label)
+    for _ in range(2):
+        result = runner.process_once(queue)
+        assert result["status"] == "processed", result
+        assert result["credential_pool"]["slot_id"] == "account-1"
+        assert (queue / "outbox" / f"{retry['job_id']}.json").is_file()
+    assert len(calls) == 3
+    assert json.loads(state.read_bytes())["daily_provider_admission_count"] == 3
+    result = runner.process_once(queue)
+    assert result["status"] == {"quota": "quota_blocked", "cooldown": "cooldown"}[block]
+    assert len(calls) == 3
+
+
+def test_retry_mixed_block_reports_candidates_quota_not_excluded_cooldown(production):
+    queue, state, calls, pool, _ = production
+    enqueue(queue, "ja-target")
+    assert runner.process_once(queue)["http_status"] == 503
+    payload, digest = runner._read_production_pool(pool)
+    allocator.record_production_rate_limit(state, pool_id=payload["pool_id"], manifest_sha256=digest,
+        slot_id="account-1", cooldown_seconds=300)
+    for slot in ("account-2", "account-3"):
+        allocator.record_production_quota_exhausted(state, pool_id=payload["pool_id"], manifest_sha256=digest,
+            slot_id=slot, model="gemini-test-writer")
+    enqueue(queue, "ja-target", 1)
+    before = state.read_bytes()
+    assert runner.process_once(queue)["status"] == "quota_blocked"
+    assert len(calls) == 1 and state.read_bytes() == before
+
+
+@pytest.mark.parametrize("kind", ["archive", "failed"])
+def test_retry_fifo_history_returns_without_provider_or_charge(production, kind):
+    import os
+    import subprocess
+    import sys
+
+    queue, state, calls, *_ = production
+    first = enqueue(queue, "ja-target")
+    assert runner.process_once(queue)["http_status"] == 503
+    path = queue / kind / f"{first['job_id']}.json"
+    path.unlink()
+    os.mkfifo(path)
+    retry = enqueue(queue, "ja-target", 1)
+    before = state.read_bytes()
+    code = '''import json,sys
+from pathlib import Path
+from scripts import agy_gemini_runner as r
+from scripts import agy_seo_copy_pipeline as p
+def forbidden(*a,**kw):raise AssertionError("provider must not run")
+p._single_request_urlopen=forbidden
+print(json.dumps(r.process_once(Path(sys.argv[1]))))
+'''
+    result = subprocess.run([sys.executable, "-c", code, str(queue)], capture_output=True, text=True, timeout=5, check=True)
+    assert json.loads(result.stdout)["status"] == "failed"
+    assert path.is_fifo() and state.read_bytes() == before
+    assert not (queue / "production-attempts" / f"{retry['job_id']}.json").exists()
+    assert len(calls) == 1
+
+
+def test_postclaim_retry_hold_uses_same_skip_set_for_next_job(production, monkeypatch):
+    from contextlib import contextmanager
+    queue, state, calls, pool, _ = production
+    enqueue(queue, "ja-target")
+    assert runner.process_once(queue)["http_status"] == 503
+    retry = enqueue(queue, "ja-target", 1)
+    fresh = enqueue(queue, "en-fresh")
+    payload, digest = runner._read_production_pool(pool)
+    original = runner.production_slot_admission
+    count = 0
+
+    @contextmanager
+    def admission(*args, **kwargs):
+        nonlocal count
+        count += 1
+        if count == 2:
+            for slot in ("account-2", "account-3"):
+                allocator.record_production_quota_exhausted(state, pool_id=payload["pool_id"], manifest_sha256=digest,
+                    slot_id=slot, model="gemini-test-writer")
+        with original(*args, **kwargs) as result:
+            yield result
+
+    monkeypatch.setattr(runner, "production_slot_admission", admission)
+    result = runner.process_once(queue)
+    assert result["status"] == "processed" and result["job_id"] == fresh["job_id"]
+    assert len(calls) == 2
+    assert (queue / "outbox" / f"{retry['job_id']}.json").is_file()
+    assert json.loads(state.read_bytes())["daily_provider_admission_count"] == 2
+
+
+def test_local_retry_hold_releases_translation_handoff_before_next_job(production, monkeypatch):
+    import os
+    queue, state, calls, pool, _ = production
+    enqueue(queue, "ja-target")
+    assert runner.process_once(queue)["http_status"] == 503
+    payload, digest = runner._read_production_pool(pool)
+    for slot in ("account-2", "account-3"):
+        allocator.record_production_quota_exhausted(state, pool_id=payload["pool_id"], manifest_sha256=digest,
+            slot_id=slot, model="gemini-test-writer")
+    enqueue(queue, "ja-target", 1)
+    enqueue(queue, "en-fresh")
+    descriptors = []
+
+    def handoff(*_args):
+        if descriptors:
+            with pytest.raises(OSError):
+                os.fstat(descriptors[-1])
+        descriptor = os.open(pool, os.O_RDONLY)
+        descriptors.append(descriptor)
+        return descriptor
+
+    monkeypatch.setattr(runner, "_translation_dispatch_lane", lambda *_args: "i18n-new")
+    monkeypatch.setattr(runner, "_translation_coordinator_lock", handoff)
+    monkeypatch.setattr(runner, "_validate_translation_dispatch", lambda *_args: None)
+    assert runner.process_once(queue)["status"] == "processed"
+    assert len(descriptors) == 2 and len(calls) == 2
+    with pytest.raises(OSError):
+        os.fstat(descriptors[-1])

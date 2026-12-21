@@ -258,7 +258,7 @@ def atomic_write_json(path: Path, payload: object, *, max_bytes: int | None = No
 def read_closed_json_artifact(path: Path, *, max_bytes: int, label: str) -> dict[str, Any]:
     if type(max_bytes) is not int or type(max_bytes) is bool or max_bytes <= 0:
         raise ValueError(f"{label} maximum size is invalid")
-    flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
+    flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
         descriptor = os.open(path, flags)
     except OSError as error:
