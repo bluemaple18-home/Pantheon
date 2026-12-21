@@ -19,6 +19,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from typing import Any, Callable
@@ -1155,13 +1156,20 @@ class MutationJournal:
         # ExitStack 先複驗歷史原件，再關閉兩把既有鎖。
         from scripts import pantheon_content_release_preservation as preservation
         if self._state_root is not None:
-            locks.enter_context(preservation.historical_proof_scope())
+            authority = _TRANSACTION_RUNTIME_AUTHORITY.get()
+            repos = (self.repo_root, authority[0]) if authority and authority[1] == self.repo_root else (self.repo_root,)
+            locks.enter_context(preservation.historical_proof_scope(self, locks, repos))
         self._locks = locks
 
     def _release_locks(self) -> None:
+        original_error = sys.exception()
         try:
             if self._locks is not None:
                 self._locks.close()
+        except BaseException as error:
+            if original_error is not None:
+                raise error from original_error
+            raise
         finally:
             self._locks = None
             self._writer_held = False
@@ -4050,7 +4058,7 @@ def locale_daily_quota_usage(
             or publisher_journal._state_root is None
             or publisher_journal._state_root.resolve() != state_root.resolve()):
         raise PublishBlocked("quota inventory reuse requires original publisher lock scope")
-    from scripts import agy_gemini_coordinator as coordinator
+    from scripts import agy_gemini_coordinator as coordinator, pantheon_content_release_preservation as preservation
 
     known = ("zh-TW", "en", "ja", "ko")
     locales = tuple(enabled_locales)
@@ -4111,6 +4119,7 @@ def locale_daily_quota_usage(
     owner_facts, _ = _locale_named_owner_facts(queue_root, state_root, ledger=ledger)
     history_context: dict[str, Any] = {"known_namespaces": {f["namespace"] for f in owner_facts
         if f["valid"] and f["kind"] != "pending_seed"}}
+    history_context["proof_context"] = preservation.history_proof_context(repo_root, queue_root, state_root)
     # 僅本次 quota 投影共用 metadata；每筆 run 的原件與 eligibility 仍逐一驗證。
     inventory_by_locale = _inventory_by_locale if _inventory_by_locale is not None else {}
     for run_id, state in states.items():
@@ -4455,9 +4464,9 @@ def locale_slot_owners(
     if not article_id or locale not in ("zh-TW", "en", "ja", "ko"):
         raise PublishBlocked("locale slot identity is unknown")
     target_url = (("" if locale == "zh-TW" else f"/{locale}") + _article_path(target)) if target else None
-    from scripts import agy_gemini_coordinator as coordinator
+    from scripts import agy_gemini_coordinator as coordinator, pantheon_content_release_preservation as preservation
 
-    history_context: dict[str, Any] = {}
+    history_context: dict[str, Any] = {"proof_context": preservation.history_proof_context(repo_root, queue_root, state_root)}
     owners: list[dict[str, Any]] = []
     named: list[dict[str, Any]] = []
 

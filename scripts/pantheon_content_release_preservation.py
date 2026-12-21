@@ -10,6 +10,7 @@ import os
 import operator
 from pathlib import Path
 import stat
+import threading
 
 
 def _controller():
@@ -72,20 +73,46 @@ def _historical_stamp_matches(observed, recorded):
 _HISTORICAL_PROOFS: ContextVar[dict | None] = ContextVar("historical_preservation_proofs", default=None)
 
 
+def _proof_scope_live(scope):
+    return (scope is not None and scope["active"] and scope["pid"] == os.getpid()
+            and scope["thread"] == threading.get_ident()
+            and scope["journal"]._locks is scope["locks"]
+            and scope["journal"]._scope_active
+            and scope["journal"].repo_root == scope["repo"]
+            and scope["journal"]._state_root == scope["state"])
+
+
+def history_proof_context(repo, queue, state):
+    """每次原查詢核 roots 與現有 SH；缺證即維持完整驗證。"""
+    scope = _HISTORICAL_PROOFS.get()
+    if (not _proof_scope_live(scope) or state != scope["state"]
+            or (repo is not None and repo not in scope["repos"])):
+        return None
+    runtime = _controller().runtime_manifest
+    fds = runtime.runtime_work_pass_fds()
+    if not fds:
+        return None
+    runtime._verify_work_lease(fds[0], state / "runtime-work.lock")
+    return {"scope": scope, "queue": queue}
+
+
 @contextmanager
-def historical_proof_scope():
+def historical_proof_scope(journal, locks, repos):
     """只借現有 publisher 鎖生命週期；放鎖前完整複驗原件，例外亦同。"""
     proofs = {}
-    token = _HISTORICAL_PROOFS.set(proofs)
+    scope = {"proofs": proofs, "receipts": {}, "active": True, "journal": journal, "locks": locks,
+             "repo": journal.repo_root, "repos": repos, "state": journal._state_root,
+             "pid": os.getpid(), "thread": threading.get_ident()}
+    token = _HISTORICAL_PROOFS.set(scope)
     try:
         yield
     finally:
+        scope["active"] = False  # 複製出去的 context 也立即失效。
         _HISTORICAL_PROOFS.set(None)
         try:
             views = {}
-            receipts = {proof['receipt']['path']: proof['receipt'] for proof in proofs.values()}
-            require(all(_controller()._pg_activation().file_identity_matches(identity)
-                        for identity in receipts.values()), 'preserved receipt changed during lock scope')
+            require(all(_controller()._pg_activation().file_identity_matches(view['identity'])
+                        for view in scope['receipts'].values()), 'preserved receipt changed during lock scope')
             for path, proof in proofs.items():
                 require(_controller()._pg_activation().file_identity_matches(proof['registry']),
                         'preserved registry changed during lock scope')
@@ -96,14 +123,22 @@ def historical_proof_scope():
             _HISTORICAL_PROOFS.reset(token)
 
 
-def _reserved_registry(path, row, receipt_views=None, *, historical=False):
+def _reserved_registry(path, row, receipt_views=None, *, historical=False, proof_context=None):
     """只承認原 receipt 已讀回的 failed 身分，不建立另一份身分表。"""
     c = _controller()
-    proofs = _HISTORICAL_PROOFS.get() if historical else None
+    scope = proof_context["scope"] if historical and proof_context is not None else None
+    proofs = scope["proofs"] if (_proof_scope_live(scope)
+             and path.parent == proof_context["queue"] / "runs") else None
     if proofs is not None and path in proofs:
         proof = proofs[path]
         require(row == proof['row'] and c._pg_activation().file_identity_matches(proof['registry']),
                 'preserved registry changed during lock scope')
+        receipt = proof['view']['identity']
+        if receipt_views is None:
+            require(c._pg_activation().file_identity_matches(receipt), 'preserved registry receipt drift')
+        else:
+            prior_view = receipt_views.setdefault(Path(receipt['path']), proof['view'])
+            require(prior_view['identity'] == receipt, 'preserved receipt changed during lock scope')
         return row['identity_envelope']
     stamp_matches = _historical_stamp_matches if historical else operator.eq
     marker = row.get('runtime_preservation')
@@ -127,7 +162,8 @@ def _reserved_registry(path, row, receipt_views=None, *, historical=False):
         for event in prior['events']:
             if event['action'] == 'preserve-inflight':
                 events.setdefault(event.get('source'), []).append(event)
-        views[receipt_path] = {'identity': identity, 'sources': sources,
+        views[receipt_path] = {'identity': identity, 'state_root': prior['plan'].get('state_root'),
+                               'queue_root': prior['plan']['inflight_preservation'].get('queue_root'), 'sources': sources,
                                'destinations': destinations, 'events': events}
     view = views[receipt_path]
     matches = view['sources'].get(str(path), [])
@@ -150,10 +186,13 @@ def _reserved_registry(path, row, receipt_views=None, *, historical=False):
             'preserved run artifact drift')
     if receipt_views is None:
         require(c._pg_activation().file_identity_matches(view['identity']), 'preserved registry receipt drift')
-    if proofs is not None:
+    if (proofs is not None and view['state_root'] == str(scope['state'])
+            and proof_context['queue'] == Path(str(view['queue_root']))):
+        first_view = scope['receipts'].setdefault(receipt_path, view)
+        require(first_view['identity'] == view['identity'], 'preserved receipt changed during lock scope')
         proofs[path] = {'row': copy.deepcopy(row),
                         'registry': c._pg_activation().capture_file_identity(path),
-                        'receipt': view['identity']}
+                        'view': first_view}
     return row['identity_envelope']
 
 def inventory(request, manifest):

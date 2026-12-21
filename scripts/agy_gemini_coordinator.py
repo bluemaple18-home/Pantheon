@@ -4277,7 +4277,8 @@ def _verified_closed_run_history(
         if preserved is not None:
             from scripts import pantheon_content_release_preservation as preservation
             # 一般業務讀者只認已讀回的歷史；原promotion同交易strict驗證不變。
-            preservation._reserved_registry(path, state, context.setdefault("receipts", {}), historical=True)
+            preservation._reserved_registry(path, state, context.setdefault("receipts", {}), historical=True,
+                                            proof_context=context.get("proof_context"))
         else:
             if (not isinstance(terminal, dict)
                     or state.get("error_type") != "DanglingActiveRunTerminalized"):
@@ -4363,10 +4364,12 @@ def _assert_closed_history_unchanged(context: dict[str, Any]) -> None:
 def _registered_article_ids_by_locale(queue_root: Path, mode: str, *,
                                       publisher_state_root: Path | None = None) -> dict[str, set[str]]:
     """一次完整驗原 registry／歷史，結果僅供目前呼叫按語系取用。"""
+    from scripts import pantheon_content_release_preservation as preservation
     by_locale: dict[str, set[str]] = {}
     owner_facts, _ = publisher._locale_named_owner_facts(queue_root, publisher_state_root)
     history_context: dict[str, Any] = {"known_namespaces": {f["namespace"] for f in owner_facts
         if f["valid"] and f["kind"] != "pending_seed"}}
+    history_context["proof_context"] = preservation.history_proof_context(None, queue_root, publisher_state_root)
     for path in sorted((queue_root / "runs").glob("*.json")) if (queue_root / "runs").exists() else []:
         try:
             state = json.loads(path.read_text(encoding="utf-8"))
