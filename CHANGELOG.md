@@ -2,6 +2,15 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1878] - 2026-12-21
+
+- Release tag：`v0.3.1878`
+- 公開文章總數：1357
+- 發布範圍：Guard 復機保留已完成成功輪次，同次程序身分核對合法後代；僅綁定 capacity-2e2ad5a55b8d8aa215de 原生單次交接。
+- 保留：原事故、1/1、55 筆舊稿、日文待處理工作；Writer 3.5 Flash-Lite、Reviewer 3.1 Flash-Lite、寫作與檢查規則、原容量上限均不變。
+- 驗證：離線反例與直接上下游回歸、固定候選官方 CC／Gemini 同版覆核及原 Guard 交易收據另存；日文公開正文尚待原排程驗收，不以換版宣稱已發文。
+- 證據：`/Volumes/VibeCode/Development/Codex-Worktrees/pantheon-lock-minimal-20261221/.work/coordinator-lock-minimal-20261221/ja503-key-rotation/cc-gemini-regression/repair1-final/`
+
 ## [0.3.1877] - 2026-12-21
 
 - Release tag：`v0.3.1877`
