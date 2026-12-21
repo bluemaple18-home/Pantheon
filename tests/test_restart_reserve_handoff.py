@@ -351,3 +351,69 @@ def test_completed_rollback_finalizer_and_real_runtime_reader_share_one_proof(co
     write(c.state, result)
     with pytest.raises(cap.runtime.RuntimeWorkBusy):
         cap.runtime._assert_capacity_stop_not_pending()
+
+
+@pytest.fixture
+def rollback_unknown_handoff(completed_rollback, monkeypatch):
+    """只在合成目錄綁定新事故；不改原事故的自動授權或計次。"""
+    c = completed_rollback
+    incident = deepcopy(c.incident)
+    incident.update(incident_id="capacity-2e2ad5a55b8d8aa215de",
+        authorization_blocker="partial_recovery_rollback_unknown",
+        recovery_failure="restart_measurement_outside_reserve", rollback_action_receipt=None,
+        rollback={"reason": "runtime_shutdown_lease_unavailable", "services": {}, "status": "ROLLBACK_UNKNOWN"})
+    journals = {}
+    for action, suffix in (("stop", "processes"), ("resume", "verification-processes")):
+        source = Path(incident[action + "_action_receipt"]["path"])
+        document = json.loads(source.read_text())
+        target = cap.guard._recovery_action_receipt_path(c.state, incident, action)
+        journal = target.with_name("." + target.name + "." + suffix + ".json")
+        write(journal, json.loads(Path(document["process_journal_path"]).read_text()))
+        document.update(incident_id=incident["incident_id"], receipt_path=str(target), process_journal_path=str(journal))
+        if action == "stop":
+            document["process_drain"]["after_bootout"]["journal"] = str(journal)
+            incident["canonical_process_drain"] = document["process_drain"]
+        incident[action + "_action_receipt"] = write(target, document)
+        journals[action] = cap.guard._file_sha256(journal)
+    snapshot = json.loads(c.state.read_text()); snapshot["recovery_incident"] = incident
+    write(c.state, snapshot)
+    proof = cap._IncidentProof(incident["incident_id"], cap.original_digest(incident),
+        journals["stop"], journals["resume"], "NATIVE_PROMOTION_JA503_ROLLBACK_UNKNOWN", "ATTENDED_JA503_HANDOFF",
+        boot_epoch=90)
+    monkeypatch.setattr(cap, "JA503_PROOF", proof, raising=False)
+    return SimpleNamespace(queue=c.queue, state=c.state, manifest=c.manifest, incident=incident, proof=proof)
+
+
+def test_single_incident_unknown_rollback_handoff_preserves_original(rollback_unknown_handoff):
+    c = rollback_unknown_handoff
+    before = c.state.read_bytes()
+    result = cap.inspect(c.manifest, require_capacity=False)
+    assert result["closed"] is False
+    assert c.state.read_bytes() == before
+    assert c.incident["attempts_started"] == c.incident["max_attempts"] == 1
+    assert c.incident["automatic_recovery_authorized"] is False
+    assert c.incident["rollback"]["status"] == "ROLLBACK_UNKNOWN"
+
+
+@pytest.mark.parametrize("change", [{"automatic_recovery_authorized": True}, {"attempts_started": 0}, {"incident_id": "capacity-unrelated"}])
+def test_single_incident_binding_rejects_changed_original(rollback_unknown_handoff, change):
+    c = rollback_unknown_handoff
+    snapshot = json.loads(c.state.read_text()); snapshot["recovery_incident"].update(change);write(c.state, snapshot)
+    before = c.state.read_bytes()
+    with pytest.raises(cap.Preserve):
+        cap.inspect(c.manifest, require_capacity=False)
+    assert c.state.read_bytes() == before
+
+
+def test_single_incident_restart_measurement_uses_original_reserve(rollback_unknown_handoff, tmp_path, monkeypatch):
+    c = rollback_unknown_handoff
+    request, receipt = transaction(c, tmp_path)
+    current = sample()
+    monkeypatch.setattr(cap.guard, "_snapshot", lambda *a, **k: current)
+    before = c.state.read_bytes()
+    observed = cap.record_restart_sample(request, receipt, c.manifest, "before-bootstrap")
+    assert observed is not None
+    current = sample(admission_available_bytes=80 * cap.guard.GIB - cap.guard.RECOVERY_PROJECTED_RESTART_BYTES - 1)
+    with pytest.raises(cap.Preserve, match="超出原預留"):
+        cap.record_restart_sample(request, receipt, c.manifest, "after-bootstrap:" + cap.runtime.SERVICE_LABELS[0])
+    assert c.state.read_bytes() == before

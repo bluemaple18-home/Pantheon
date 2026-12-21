@@ -1905,6 +1905,7 @@ def run_process_boundary(
 
     provisional: dict[str, dict[str, Any]] = {}
     provisional_groups: set[int] = set()
+    live_seeds: list[int] = []
     fenced = False
 
     def save(*, failed: bool = False) -> None:
@@ -1977,6 +1978,7 @@ def run_process_boundary(
     def pending_observation() -> list[int]:
         """未穩定的取樣只保留舊 lineage；不得提升新 birth／group 或宣稱無殘留。"""
         remaining()
+        live_seeds.clear()
         record.update(status="OBSERVED", resample_required=True, sampled_at=time.time())
         save()
         return list(record.get("active", []))
@@ -2144,6 +2146,7 @@ def run_process_boundary(
                 and label not in record["seen_labels"]
             ):
                 record["seen_labels"].append(label)
+        live_seeds[:] = sorted(pid for pid in seeds if pid in alive)
         record.update(
             groups=sorted(groups),
             active=sorted(alive),
@@ -2202,6 +2205,9 @@ def run_process_boundary(
             return {
                 "status": "OBSERVED",
                 "active": active,
+                "service_seeds": list(live_seeds),
+                "lineage": {str(pid): {key: record["processes"][str(pid)].get(key)
+                           for key in ("ppid", "pgid", "birth", "command")} for pid in active},
                 "resample_required": bool(record["resample_required"]),
                 "seen_labels": list(record["seen_labels"]),
                 "journal": str(journal_path),
@@ -3004,23 +3010,47 @@ def verify_capacity_resume_execution(
             if (not isinstance(active, list)
                     or any(type(pid) is not int or pid <= 1 for pid in active)):
                 overall = "UNKNOWN"
-            elif overall == "PASS" and active and set(active) <= running_pass_pids:
-                try:
-                    journal = load_action_receipt(Path(str(resume_receipt["process_journal_path"])))
-                except (OSError, RuntimeActivationError):
-                    journal = None
-                processes = journal.get("processes") if isinstance(journal, dict) else None
-                # 保留原 broker 的出生身分與程序群證據；孤兒、子程序與漂移仍須等待。
-                if (isinstance(journal, dict) and journal.get("active") == active
-                        and isinstance(processes, dict)
-                        and all(isinstance(processes.get(str(pid)), dict)
-                                and processes[str(pid)].get("pgid") == pid
-                                and isinstance(processes[str(pid)].get("birth"), list)
-                                and len(processes[str(pid)]["birth"]) == 2
-                                and all(type(value) is int for value in processes[str(pid)]["birth"])
-                                and isinstance(processes[str(pid)].get("command"), str)
-                                and processes[str(pid)]["command"] for pid in active)):
-                    unowned = False
+            elif overall == "PASS" and active:
+                seeds = process_observation.get("service_seeds")
+                lineage = process_observation.get("lineage")
+                if (not isinstance(seeds, list) or not isinstance(lineage, dict)
+                        or any(type(pid) is not int or pid <= 1 for pid in seeds)):
+                    overall = "UNKNOWN"
+                else:
+                    live = set(active)
+
+                    def row(pid):
+                        entry = lineage.get(str(pid))
+                        if not (isinstance(entry, dict) and type(entry.get("ppid")) is int
+                                and type(entry.get("pgid")) is int and entry["pgid"] > 1
+                                and isinstance(entry.get("birth"), list) and len(entry["birth"]) == 2
+                                and all(type(value) is int for value in entry["birth"])
+                                and entry["birth"][0] > 0 and 0 <= entry["birth"][1] < 1_000_000
+                                and isinstance(entry.get("command"), str) and entry["command"]):
+                            return None
+                        return entry
+
+                    roots = {pid for pid in active if pid in running_pass_pids
+                             and pid in seeds and row(pid) and row(pid)["pgid"] == pid}
+
+                    def owned(pid):
+                        entry, seen = row(pid), {pid}
+                        if entry is None:
+                            return False
+                        while pid not in roots:
+                            parent = row(entry["ppid"]) if entry["ppid"] in live else None
+                            if (parent is None or entry["ppid"] in seen
+                                    or parent["birth"] > entry["birth"]):
+                                return False
+                            seen.add(entry["ppid"])
+                            pid, entry = entry["ppid"], parent
+                        return True
+
+                    # 同次穩定快照的合法後代可自成 session；已失去根的孤兒仍須等待。
+                    if (roots and process_observation.get("status") == "OBSERVED"
+                            and process_observation.get("resample_required") is False
+                            and all(owned(pid) for pid in active)):
+                        unowned = False
             if overall != "UNKNOWN" and (
                 unowned or process_observation.get("resample_required") or lineage_missing_labels
             ):

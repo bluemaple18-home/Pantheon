@@ -6167,3 +6167,48 @@ def test_capacity_installer_target_only_rejects_unsafe_output(tmp_path, variant)
     assert result.returncode != 0
     assert {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()} == before
     assert not mutation_log.exists()
+
+
+def test_capacity_recovery_cross_group_child_never_enters_lineage_timeout(tmp_path, monkeypatch):
+    """已完成首輪後的合法獨立 session 子程序，不可落入 900 秒孤兒逾時。"""
+    label = guard.SERVICE_LABELS[0]
+    roots, state, plists, context = _seed_pending_capacity_recovery(tmp_path, owned_labels=(label,))
+    monkeypatch.setattr(guard, "_snapshot", lambda *_a, **_kw: _available_snapshot())
+    monkeypatch.setattr(guard, "_recovery_context", lambda _r: dict(context))
+    a = guard.runtime_activation
+    monkeypatch.setattr(a, "run_process_boundary", _CANONICAL_PROCESS_BOUNDARY)
+    monkeypatch.setattr(a, "_process_birth_identity", lambda pid, *_a: [1, pid])
+    monkeypatch.setattr(a.os, "getpid", lambda: 50000)
+    monkeypatch.setattr(a.os, "getpgrp", lambda: 50000)
+    loaded, runs = False, 1
+    bootouts = []
+    def runner(command):
+        nonlocal loaded
+        if command[:2] == ["/bin/ps", "-axo"]:
+            return _completed(0, "4321 1 4321 S python writer.py\n4322 4321 4322 S node registry.mjs\n" if loaded else "")
+        if command[:2] == ["/usr/sbin/lsof", "-a"]:
+            return _completed(0, "p4321\nfcwd\nn" + str(tmp_path) + "\np4322\nfcwd\nn" + str(tmp_path) + "\n" if loaded else "")
+        action = command[1]
+        if action == "print-disabled":
+            return _completed(0, "disabled services = {\n}\n")
+        if action == "bootstrap":
+            loaded = True
+            return _completed()
+        if action == "bootout":
+            bootouts.append(command); loaded = False
+            return _completed()
+        assert action == "print", command
+        if not loaded:
+            return _completed(113)
+        return _completed(0, _launchctl_loaded_identity(command[-1], plists[label],
+            state="running", runs=runs, exit_code=0, pid=4321))
+    first = guard.check_once(*roots, state, now=2200, stop_runner=runner)
+    assert first["status"] == "RECOVERY_VERIFYING"
+    runs = 3
+    result = guard.check_once(*roots, state, now=2500, stop_runner=runner)
+    if result["status"] == "RECOVERY_VERIFYING":
+        # 在壞版本繼續前進至原 900 秒界線，使 RED 指向真正的錯誤回退。
+        result = guard.check_once(*roots, state, now=3401, stop_runner=runner)
+    assert result["status"] == "PASS", result["recovery_incident"]
+    assert result["recovery_incident"]["status"] == "RECOVERED"
+    assert bootouts == []

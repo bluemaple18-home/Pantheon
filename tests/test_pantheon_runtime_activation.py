@@ -1955,9 +1955,9 @@ def test_boundary_unreaped_identity_deadline_stays_unknown(boundary_replay, monk
 
 
 @pytest.mark.parametrize("fault", [
-    None, "first_run", "failed_previous", "orphan", "missing_birth",
+    None, "unordered_owned", "first_run", "failed_previous", "orphan", "missing_birth",
     "wrong_pgid", "resample", "missing_label", "bad_pid", "bad_shape",
-    "empty_bad_shape", "journal_changed", "missing_journal",
+    "empty_bad_shape", "missing_lineage", "missing_seeds",
 ])
 def test_capacity_resume_completed_tick_survives_next_scheduled_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str | None,
@@ -1967,7 +1967,7 @@ def test_capacity_resume_completed_tick_survives_next_scheduled_run(
               if label != "com.pantheon.content-capacity-guard"]
     running = labels[-1]
     journal = tmp_path / "processes.json"
-    active: Any = [58006]
+    active: Any = [58010, 58006] if fault == "unordered_owned" else [58006]
     if fault == "orphan":
         active = [58006, 99999]
     elif fault == "bad_pid":
@@ -1976,16 +1976,14 @@ def test_capacity_resume_completed_tick_survives_next_scheduled_run(
         active = [{"pid": 58006}]
     elif fault == "empty_bad_shape":
         active = {}
-    member: dict[str, Any] = {"pgid": 58006, "birth": [1, 2], "command": "python"}
+    member: dict[str, Any] = {"ppid": 1, "pgid": 58006, "birth": [1, 2], "command": "python"}
     if fault == "missing_birth":
         member.pop("birth")
     if fault == "wrong_pgid":
         member["pgid"] = 99999
-    journal.write_text(json.dumps({"active": [] if fault == "journal_changed" else active,
-                                  "processes": {"58006": member}}))
-    journal.chmod(0o600)
-    if fault == "missing_journal":
-        journal.unlink()
+    members = {"58006": member}
+    if fault == "unordered_owned":
+        members["58010"] = {"ppid": 1, "pgid": 58010, "birth": [2, 3], "command": "python"}
     plists = {label: tmp_path / f"{label}.plist" for label in labels}
     receipt = {
         "schema_version": activation.ACTION_RECEIPT_SCHEMA_VERSION,
@@ -2001,24 +1999,91 @@ def test_capacity_resume_completed_tick_survives_next_scheduled_run(
         assert command[:2] == ["launchctl", "print"]
         label = command[-1].rsplit("/", 1)[-1]
         assert label in labels
-        current = label == running
+        current = label == running or (fault == "unordered_owned" and label == labels[-2])
+        pid = 58006 if label == running else 58010
         runs = 2 if current and fault == "first_run" else 7
         exit_code = 1 if current and fault == "failed_previous" else 0
         state = "running" if current else "not running"
-        pid_line = "pid = 58006\n" if current else ""
+        pid_line = f"pid = {pid}\n" if current else ""
         stdout = (f"{command[-1]} = {{\npath = {plists[label]}\nstate = {state}\n"
                   f"runs = {runs}\nlast exit code = {exit_code}\n{pid_line}}}\n")
         return subprocess.CompletedProcess(command, 0, stdout, "")
 
     monkeypatch.setattr(activation, "run_process_boundary", lambda **_kw: {
         "status": "OBSERVED", "active": active,
+        "service_seeds": None if fault == "missing_seeds" else ([58006, 58010] if fault == "unordered_owned" else [58006]),
+        "lineage": None if fault == "missing_lineage" else members,
         "resample_required": fault == "resample",
         "seen_labels": labels[:-1] if fault == "missing_label" else labels,
     })
     observed = activation.verify_capacity_resume_execution(
         receipt, runner=runner, timeout_seconds=5,
     )
-    if fault is None:
+    if fault in {None, "unordered_owned"}:
         assert observed["status"] == "PASS"
+    elif fault in {"bad_pid", "bad_shape", "empty_bad_shape", "missing_seeds", "missing_lineage"}:
+        assert observed["status"] == "UNKNOWN"
     else:
-        assert observed["status"] in {"PENDING", "FAILED", "UNKNOWN"}
+        assert observed["status"] == "PENDING"
+
+
+@pytest.mark.parametrize("case", ["two_roots", "cross_group_child", "reused_not_seed", "reparented_orphan"])
+def test_capacity_resume_uses_stable_live_lineage(tmp_path, monkeypatch, case):
+    """使用真實 broker 重現重疊排程、獨立 session 子程序與根 PID 漂移。"""
+    labels = list(runtime.SERVICE_LABELS[:2]) if case == "two_roots" else [runtime.SERVICE_LABELS[0]]
+    roots = {}
+    for name in ("actor_root", "queue_root", "publisher_state_root", "log_root"):
+        folder = tmp_path / name
+        folder.mkdir()
+        roots[name] = str(folder)
+    plists = {label: tmp_path / (label + ".plist") for label in labels}
+    journal = tmp_path / "lineage.json"
+    receipt = {
+        "schema_version": 1, "action": "capacity-resume", "status": "STARTED",
+        "labels": labels, "owned_roots": roots, "domain": "gui/502",
+        "process_journal_path": str(journal),
+        "services": {label: {"baseline_runs": 1, "required_success_runs": 2,
+            "post_bootstrap": {"identity": {"paths": [str(plists[label])]}}} for label in labels},
+    }
+    if case == "reused_not_seed":
+        # 前一成功輪次已留下 seen_labels；新輪根 PID 首見於本次後被重用。
+        activation._write_private_json(journal, {
+            "schema_version": 1, "processes": {}, "groups": [],
+            "seen_labels": labels, "resample_required": False,
+        })
+    prints = {label: 0 for label in labels}
+    calls = []
+    rows = "58006 1 58006 S /bin/python service.py\n"
+    if case == "two_roots":
+        rows += "58009 1 58009 S /bin/python second.py\n"
+    if case == "cross_group_child":
+        rows += "58010 58006 58010 S /bin/node registry.mjs\n"
+    if case == "reparented_orphan":
+        rows += "58010 1 58006 S /bin/node orphan.mjs\n"
+    def forbidden(*_args, **_kwargs):
+        pytest.fail("離線回歸禁止真實主機或 API 呼叫")
+    monkeypatch.setattr(activation.subprocess, "run", forbidden)
+    monkeypatch.setattr(activation.os, "kill", forbidden)
+    monkeypatch.setattr(activation.os, "getpid", lambda: 50000)
+    monkeypatch.setattr(activation.os, "getpgrp", lambda: 50000)
+    monkeypatch.setattr(activation, "_process_birth_identity", lambda pid, *_: [1, pid])
+    def runner(command):
+        calls.append(command)
+        if command[:2] == ["launchctl", "print"]:
+            label = command[-1].rsplit("/", 1)[-1]
+            prints[label] += 1
+            pid = 58006 if label == labels[0] else 58009
+            if case == "reused_not_seed" and prints[label] > 1:
+                pid = None
+            body = _launchctl_identity(command[-1], plists[label],
+                state="running" if pid else "not running", runs=3, exit_code=0, pid=pid)
+            return subprocess.CompletedProcess(command, 0, body, "")
+        if command[:2] == ["/bin/ps", "-axo"]:
+            return subprocess.CompletedProcess(command, 0, rows, "")
+        if command[:2] == ["/usr/sbin/lsof", "-a"]:
+            body = "".join("p" + row.split()[0] + "\nfcwd\nn" + roots["actor_root"] + "\n" for row in rows.splitlines())
+            return subprocess.CompletedProcess(command, 0, body, "")
+        raise AssertionError(command)
+    observed = activation.verify_capacity_resume_execution(receipt, runner=runner, timeout_seconds=5)
+    assert observed["status"] == ("PASS" if case in {"two_roots", "cross_group_child"} else "PENDING")
+    assert all(command[:2] in (["launchctl", "print"], ["/bin/ps", "-axo"], ["/usr/sbin/lsof", "-a"]) for command in calls)
