@@ -4338,6 +4338,10 @@ def _create_repair_directives(
         directives.append(
             "description 必須以繁體中文完整重寫為一個 string，目標為 85 到 90 個 Unicode 字元（含標點）；"
             "摘要本身須具體說明情境與適用限制，遵守本次 writingPolicy 與 response schema；"
+            "內容涵蓋讀者困擾、具體情境、可觀察行動、下一步，再整合為自然完整摘要；"
+            "四個要點只供組織內容，不是四個回傳欄位；"
+            "限制表述可參考「本文只提供通用理解，不能替個人下結論。」；"
+            "限制句由 Writer 寫入完整摘要，不由本機追加；不得使用含禁詞的否定句；"
             "不使用 parts 格式，不由本機附加固定句或標點，不切字或省略句尾湊字數"
         )
         if candidate is not None and repair_contract is not None:

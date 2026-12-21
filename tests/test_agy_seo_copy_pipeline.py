@@ -2147,6 +2147,10 @@ def test_create_repair_directives_cover_description_boundary_without_length_find
 
     assert "摘要本身須具體說明情境與適用限制" in directives
     assert "不由本機附加固定句或標點" in directives
+    assert "讀者困擾、具體情境、可觀察行動、下一步" in directives
+    assert "四個要點只供組織內容，不是四個回傳欄位" in directives
+    assert "本文只提供通用理解，不能替個人下結論。" in directives
+    assert "限制句由 Writer 寫入完整摘要，不由本機追加" in directives
 
 
 def test_rewrite_initial_and_repair_prompts_include_generation_contract() -> None:
