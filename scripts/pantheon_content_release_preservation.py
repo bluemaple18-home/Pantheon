@@ -117,8 +117,11 @@ def historical_proof_scope(journal, locks, repos):
                 require(_controller()._pg_activation().file_identity_matches(proof['registry']),
                         'preserved registry changed during lock scope')
                 _reserved_registry(path, proof['row'], views, historical=True)
-            require(all(_controller()._pg_activation().file_identity_matches(view['identity'])
-                        for view in views.values()), 'preserved receipt changed during scope recheck')
+            require(views.keys() == scope['receipts'].keys()
+                    and all(view['identity'] == views[path]['identity']
+                            and _controller()._pg_activation().file_identity_matches(view['identity'])
+                            for path, view in scope['receipts'].items()),
+                    'preserved receipt changed during scope recheck')
         finally:
             _HISTORICAL_PROOFS.reset(token)
 

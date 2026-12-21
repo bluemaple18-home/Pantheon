@@ -230,10 +230,85 @@ def test_unrelated_query_roots_cannot_borrow_proof(preserved):
 
 def test_missing_shared_lease_disables_reuse(preserved):
     *_, journal, state = preserved
+    token = runtime._WORK_LEASE.set(None)
+    try:
+        with journal.state_scope(state):
+            assert preservation.history_proof_context(journal.repo_root, preserved[0], state) is None
+    finally:
+        runtime._WORK_LEASE.reset(token)
+
+
+def test_late_shared_lease_cannot_enable_existing_scope(preserved):
+    *_, journal, state = preserved
+    token = runtime._WORK_LEASE.set(None)
+    try:
+        with journal.state_scope(state):
+            runtime._WORK_LEASE.reset(token)
+            token = None
+            with runtime.runtime_work_lease(state):
+                assert preservation.history_proof_context(journal.repo_root, preserved[0], state) is None
+    finally:
+        if token is not None:
+            runtime._WORK_LEASE.reset(token)
+
+
+def test_scope_keeps_real_shared_lease_until_unlock(preserved):
+    *_, journal, state = preserved
+    outer = runtime._WORK_LEASE.get()
     with journal.state_scope(state):
         verify(preserved)
-        token = runtime._WORK_LEASE.set(None)
+        assert runtime._WORK_LEASE.get() != outer
+        # 注入外層 SH 中斷；內層獨立 fd 仍不許 EX 修改原件。
+        fcntl.flock(outer, fcntl.LOCK_UN)
         try:
-            assert preservation.history_proof_context(journal.repo_root, preserved[0], state) is None
+            with (state / 'runtime-work.lock').open('r+') as competitor:
+                with pytest.raises(BlockingIOError):
+                    fcntl.flock(competitor.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        finally:
+            fcntl.flock(outer, fcntl.LOCK_SH | fcntl.LOCK_NB)
+
+
+def test_exit_receipt_swap_cannot_replace_first_identity(preserved, monkeypatch):
+    *_, journal, state = preserved
+    original = preservation._reserved_registry
+    calls = []
+    def swapped(*args, **kwargs):
+        calls.append(True)
+        if len(calls) == 2:
+            activation.maintenance_atomic(preserved[4], preserved[4].read_bytes())
+        return original(*args, **kwargs)
+    monkeypatch.setattr(preservation, '_reserved_registry', swapped)
+    with pytest.raises(promotion.PromotionError, match='preserved receipt changed during scope recheck'):
+        with journal.state_scope(state):
+            verify(preserved)
+    assert journal._locks is None
+
+
+def test_scope_entry_failure_releases_both_flocks(preserved, monkeypatch):
+    from contextlib import contextmanager
+    *_, journal, state = preserved
+    @contextmanager
+    def refused(*args):
+        raise RuntimeError('模擬 proof scope 進入失敗')
+        yield
+    monkeypatch.setattr(preservation, 'historical_proof_scope', refused)
+    with pytest.raises(RuntimeError, match='模擬 proof scope'):
+        with journal.state_scope(state):
+            pass
+    assert journal._locks is None
+    for path in (journal.repo_root / 'repo.lock', state / 'publisher.lock'):
+        with path.open('a+') as competitor:
+            fcntl.flock(competitor.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def test_unlocked_inherited_descriptor_never_enables_proof(preserved, monkeypatch):
+    *_, journal, state = preserved
+    with (state / 'runtime-work.lock').open('r+') as inherited:
+        token = runtime._WORK_LEASE.set(None)
+        monkeypatch.setenv('PANTHEON_RUNTIME_WORK_LEASE_FD', str(inherited.fileno()))
+        monkeypatch.setenv('PANTHEON_RUNTIME_PUBLISHER_STATE_ROOT', str(state))
+        try:
+            with journal.state_scope(state):
+                assert preservation.history_proof_context(journal.repo_root, preserved[0], state) is None
         finally:
             runtime._WORK_LEASE.reset(token)

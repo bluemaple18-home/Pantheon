@@ -1141,6 +1141,7 @@ class MutationJournal:
     def _acquire_state(self, *, blocking: bool) -> None:
         if self._locks is not None:
             return
+        from scripts import pantheon_content_release_preservation as preservation
         locks = ExitStack()
         try:
             paths = [_repo_lock_path(self.repo_root, self.git)]
@@ -1150,15 +1151,19 @@ class MutationJournal:
             for path in paths:
                 stream = locks.enter_context(path.open("a+"))
                 fcntl.flock(stream.fileno(), fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
+            native = formal_runtime._WORK_LEASE.get()
+            if (self._state_root is not None and native is not None
+                    and formal_runtime._WORK_LEASE_ROOT.get() == self._state_root):
+                formal_runtime._verify_work_lease(native, self._state_root / "runtime-work.lock")
+                # 原生 SH 的獨立 fd 覆蓋整段 publisher 鎖；不信 inherited-only fd。
+                locks.enter_context(formal_runtime._shared_runtime_lock(self._state_root))
+                authority = _TRANSACTION_RUNTIME_AUTHORITY.get()
+                repos = (self.repo_root, authority[0]) if authority and authority[1] == self.repo_root else (self.repo_root,)
+                # LIFO：先複驗原件，再關閉 SH 與既有兩把鎖。
+                locks.enter_context(preservation.historical_proof_scope(self, locks, repos))
         except BaseException:
             locks.close()
             raise
-        # ExitStack 先複驗歷史原件，再關閉兩把既有鎖。
-        from scripts import pantheon_content_release_preservation as preservation
-        if self._state_root is not None:
-            authority = _TRANSACTION_RUNTIME_AUTHORITY.get()
-            repos = (self.repo_root, authority[0]) if authority and authority[1] == self.repo_root else (self.repo_root,)
-            locks.enter_context(preservation.historical_proof_scope(self, locks, repos))
         self._locks = locks
 
     def _release_locks(self) -> None:
