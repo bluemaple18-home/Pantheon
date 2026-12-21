@@ -2,6 +2,7 @@
 from copy import deepcopy
 from contextvars import copy_context
 import fcntl
+import os
 from pathlib import Path
 
 import pytest
@@ -63,13 +64,21 @@ def verify(case):
 def test_repeated_queries_reuse_only_same_real_lock(preserved, monkeypatch):
     *_, journal, state = preserved
     payload = preserved[3]
-    stamp = preservation.stamp
+    read_bytes, read = Path.read_bytes, os.read
+    payload_stat = payload.stat()
     reads = []
-    def observed(path):
-        if Path(path) == payload:
+    def observed_path(path):
+        if path == payload:
             reads.append(path)
-        return stamp(path)
-    monkeypatch.setattr(preservation, 'stamp', observed)
+        return read_bytes(path)
+    def observed_fd(fd, size):
+        block = read(fd, size)
+        info = os.fstat(fd)
+        if block and (info.st_dev, info.st_ino) == (payload_stat.st_dev, payload_stat.st_ino):
+            reads.append(payload)
+        return block
+    monkeypatch.setattr(Path, 'read_bytes', observed_path)
+    monkeypatch.setattr(os, 'read', observed_fd)
     with journal.state_scope(state):
         verify(preserved)
         with journal.state_scope(state):

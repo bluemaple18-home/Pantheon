@@ -30,7 +30,52 @@ def stamp(path):
     require(before.st_uid == os.getuid() and (stat.S_ISDIR(before.st_mode) or
             stat.S_ISREG(before.st_mode)), 'preservation owner/type UNKNOWN')
     value = {'device': before.st_dev, 'inode': before.st_ino, 'mode': stat.S_IMODE(before.st_mode)}
-    if stat.S_ISDIR(before.st_mode):
+    if stat.S_ISDIR(before.st_mode) and hasattr(os, 'O_NOFOLLOW_ANY'):
+        # 根禁止所有祖先 symlink；子節點只從已核對的父目錄 fd 讀取。
+        fields = ('st_dev', 'st_ino', 'st_mode', 'st_uid', 'st_nlink',
+                  'st_size', 'st_mtime_ns', 'st_ctime_ns')
+        def same(*observations):
+            identities = [tuple(getattr(item, field) for field in fields) for item in observations]
+            require(all(item == identities[0] for item in identities), 'preservation changed during read')
+        def walk(fd, initial):
+            same(initial, os.fstat(fd))
+            result = {'device': initial.st_dev, 'inode': initial.st_ino,
+                      'mode': stat.S_IMODE(initial.st_mode)}
+            if stat.S_ISDIR(initial.st_mode):
+                children = {}
+                for name in sorted(os.listdir(fd)):
+                    entry = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                    require(not stat.S_ISLNK(entry.st_mode), 'preservation noncanonical path')
+                    require(entry.st_uid == os.getuid() and (stat.S_ISDIR(entry.st_mode) or
+                            stat.S_ISREG(entry.st_mode)), 'preservation owner/type UNKNOWN')
+                    if stat.S_ISREG(entry.st_mode):
+                        require(entry.st_nlink == 1, 'preservation hardlink refused')
+                    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+                    if stat.S_ISDIR(entry.st_mode):
+                        flags |= os.O_DIRECTORY
+                    child = os.open(name, flags, dir_fd=fd)
+                    try:
+                        children[name] = walk(child, entry)
+                        same(entry, os.stat(name, dir_fd=fd, follow_symlinks=False))
+                    finally:
+                        os.close(child)
+                result.update(kind='directory', children=children)
+            else:
+                digest = hashlib.sha256()
+                while block := os.read(fd, 1024 * 1024):
+                    digest.update(block)
+                result.update(kind='file', sha256=digest.hexdigest())
+            same(initial, os.fstat(fd))
+            return result
+        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW_ANY | os.O_NONBLOCK)
+        try:
+            value = walk(fd, before)
+            require(path.resolve(strict=True) == path, 'preservation noncanonical path')
+            same(before, os.fstat(fd), path.lstat())
+        finally:
+            os.close(fd)
+    elif stat.S_ISDIR(before.st_mode):
+        # 缺少整條祖先拒絕 symlink 的原生能力時，保留既有嚴格走訪。
         value.update(kind='directory', children={child.name: stamp(child) for child in sorted(path.iterdir())})
     else:
         require(before.st_nlink == 1, 'preservation hardlink refused')
