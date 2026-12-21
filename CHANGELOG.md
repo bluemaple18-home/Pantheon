@@ -2,6 +2,15 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1876] - 2026-12-21
+
+- Release tag：`v0.3.1876`
+- 公開文章總數：1357
+- 發布範圍：同請求原 transport retry 從至多兩筆既有收據排除已回 503 的 slot，避免三語交錯讓日文三次都使用同一把 key；不新增全域封鎖、歷史重掃或狀態格式。
+- 品質與排程：原兩次重試上限、429 冷卻、model quota、每日 1200 次准入、模型、寫作與審文規則均維持；原 Guard 換版後恢復七服務。
+- 驗證：16 項離線 RED/GREEN（含局部 hold 不擋英韓、混合拒絕與 FIFO 有限返回）；受影響回歸與基線同結果、零新增失敗；原正式 release gate、Astra High／官方 CC 同版雙審依固定收據。日文原排程公開正文另驗，不以換版宣稱已發文。
+- 證據：`/Volumes/VibeCode/Development/Codex-Worktrees/pantheon-lock-minimal-20261221/.work/coordinator-lock-minimal-20261221/ja503-key-rotation/acceptance.json`；原事故、1/1、55 筆舊稿及日文三次 503 原件保留。
+
 ## [0.3.1875] - 2026-12-21
 
 - Release tag：`v0.3.1875`
