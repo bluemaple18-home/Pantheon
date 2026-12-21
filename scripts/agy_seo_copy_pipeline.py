@@ -4335,17 +4335,10 @@ def _create_repair_directives(
         "description_length",
         "missing_boundary",
     }:
-        boundary_sentence = "本文只提供通用理解，不能替個人下結論。"
         directives.append(
-            "description 修復目標為 85 到 90 個 Unicode 字元（含標點）；"
-            "repair schema 的 description 是 object，必須依序填滿 "
-            "readerProblem、concreteSituation、observableAction、nextStep 四個欄位；"
-            "四欄分別對應讀者困擾、具體情境、可觀察行動、限制或不適用情況，"
-            "各寫一個短而完整的語意片段，不要把完整 meta description 塞進單一欄位；"
-            "四欄去除尾端標點後合計 62 到 67 個 Unicode 字元，標點與固定句由本機附加；"
-            "本機保留完整片段，不會切字；超長時必須重新措辭，不得省略句尾湊字數；"
-            f"固定 boundary 句由本機附加：「{boundary_sentence}」；"
-            "provider parts 不得自行重複 boundary，也不要只在 prior 內容尾端補短語"
+            "description 必須以繁體中文完整重寫為一個 string，目標為 85 到 90 個 Unicode 字元（含標點）；"
+            "摘要本身須具體說明情境與適用限制，遵守本次 writingPolicy 與 response schema；"
+            "不使用 parts 格式，不由本機附加固定句或標點，不切字或省略句尾湊字數"
         )
         if candidate is not None and repair_contract is not None:
             observations = []
@@ -4544,33 +4537,6 @@ def _create_repair_contract(
     return contract
 
 
-def _external_create_repair_description_schema() -> dict[str, Any]:
-    fields = {
-        "readerProblem": {
-            "type": "string",
-            "description": "讀者目前的具體困擾；短而完整，不要加入固定 disclaimer。",
-        },
-        "concreteSituation": {
-            "type": "string",
-            "description": "一個可辨識的互動情境；短而具體，不要加入固定 disclaimer。",
-        },
-        "observableAction": {
-            "type": "string",
-            "description": "可觀察或可記錄的行動；短而具體，不要加入固定 disclaimer。",
-        },
-        "nextStep": {
-            "type": "string",
-            "description": "讀者接下來可做的 bounded 下一步；短而完整，不要加入固定 disclaimer。",
-        },
-    }
-    return {
-        "type": "object",
-        "additionalProperties": False,
-        "properties": fields,
-        "required": list(fields),
-    }
-
-
 def _hydrate_create_repair_description(value: object) -> str:
     fields = (
         "readerProblem",
@@ -4650,11 +4616,7 @@ def external_create_repair_schema(
         "properties": {
             "slot": {"type": "string"},
             **{
-                field: (
-                    _external_create_repair_description_schema()
-                    if field == "description" and locale == "zh-TW"
-                    else _provider_shape_schema(full["properties"][field])
-                )
+                field: _provider_shape_schema(full["properties"][field])
                 for field in fields
             },
         },
@@ -4705,7 +4667,9 @@ def hydrate_create_repair(
         for field in expected_fields:
             native = article.get("locale") in {"en", "ja", "ko"}
             article[field] = (
-                _ensure_string(generated[field], "description") if field == "description" and native
+                _ensure_string(generated[field], "description")
+                if field == "description" and (native or isinstance(generated[field], str))
+                # 舊中文 parts 僅保留讀取相容；新請求四語均使用完整 string。
                 else _hydrate_create_repair_description(generated[field]) if field == "description"
                 else _hydrate_create_repair_body_sections(generated[field]) if field == "bodySections" and not native
                 else generated[field]
