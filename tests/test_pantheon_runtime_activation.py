@@ -1952,3 +1952,73 @@ def test_boundary_unreaped_identity_deadline_stays_unknown(boundary_replay, monk
     assert saved["status"] == "UNKNOWN_OR_FAILED" and saved["processes"] == {}
     assert saved["groups"] == [] and saved["seen_labels"] == []
     assert not any(command[:2] == ["launchctl", "bootout"] for command in calls)
+
+
+@pytest.mark.parametrize("fault", [
+    None, "first_run", "failed_previous", "orphan", "missing_birth",
+    "wrong_pgid", "resample", "missing_label", "bad_pid", "bad_shape",
+    "empty_bad_shape", "journal_changed", "missing_journal",
+])
+def test_capacity_resume_completed_tick_survives_next_scheduled_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str | None,
+) -> None:
+    """已完成成功輪次的合法新 tick 不應迫使所有服務同時空閒。"""
+    labels = [label for label in runtime.SERVICE_LABELS
+              if label != "com.pantheon.content-capacity-guard"]
+    running = labels[-1]
+    journal = tmp_path / "processes.json"
+    active: Any = [58006]
+    if fault == "orphan":
+        active = [58006, 99999]
+    elif fault == "bad_pid":
+        active = [1]
+    elif fault == "bad_shape":
+        active = [{"pid": 58006}]
+    elif fault == "empty_bad_shape":
+        active = {}
+    member: dict[str, Any] = {"pgid": 58006, "birth": [1, 2], "command": "python"}
+    if fault == "missing_birth":
+        member.pop("birth")
+    if fault == "wrong_pgid":
+        member["pgid"] = 99999
+    journal.write_text(json.dumps({"active": [] if fault == "journal_changed" else active,
+                                  "processes": {"58006": member}}))
+    journal.chmod(0o600)
+    if fault == "missing_journal":
+        journal.unlink()
+    plists = {label: tmp_path / f"{label}.plist" for label in labels}
+    receipt = {
+        "schema_version": activation.ACTION_RECEIPT_SCHEMA_VERSION,
+        "action": "capacity-resume", "status": "STARTED", "labels": labels,
+        "owned_roots": {}, "domain": f"gui/{os.getuid()}",
+        "process_journal_path": str(journal),
+        "services": {label: {"baseline_runs": 1, "required_success_runs": 2,
+                    "post_bootstrap": {"identity": {"paths": [str(plists[label])]}}}
+                     for label in labels},
+    }
+
+    def runner(command: list[str]) -> subprocess.CompletedProcess[str]:
+        assert command[:2] == ["launchctl", "print"]
+        label = command[-1].rsplit("/", 1)[-1]
+        assert label in labels
+        current = label == running
+        runs = 2 if current and fault == "first_run" else 7
+        exit_code = 1 if current and fault == "failed_previous" else 0
+        state = "running" if current else "not running"
+        pid_line = "pid = 58006\n" if current else ""
+        stdout = (f"{command[-1]} = {{\npath = {plists[label]}\nstate = {state}\n"
+                  f"runs = {runs}\nlast exit code = {exit_code}\n{pid_line}}}\n")
+        return subprocess.CompletedProcess(command, 0, stdout, "")
+
+    monkeypatch.setattr(activation, "run_process_boundary", lambda **_kw: {
+        "status": "OBSERVED", "active": active,
+        "resample_required": fault == "resample",
+        "seen_labels": labels[:-1] if fault == "missing_label" else labels,
+    })
+    observed = activation.verify_capacity_resume_execution(
+        receipt, runner=runner, timeout_seconds=5,
+    )
+    if fault is None:
+        assert observed["status"] == "PASS"
+    else:
+        assert observed["status"] in {"PENDING", "FAILED", "UNKNOWN"}

@@ -2889,6 +2889,7 @@ def verify_capacity_resume_execution(
         raise RuntimeActivationError("capacity resume receipt is invalid")
     labels = [str(label) for label in resume_receipt["labels"]]
     services: dict[str, Any] = {}
+    running_pass_pids: set[int] = set()
     overall = "PASS"
     for label in labels:
         service_plan = resume_receipt["services"].get(label)
@@ -2933,14 +2934,16 @@ def verify_capacity_resume_execution(
             state = str(identity["states"][0])
             exit_codes = [int(value) for value in identity["last_exit_codes"]]
             pids = [int(value) for value in identity["pids"]]
-            if (
-                runs >= required_runs
-                and state in TERMINAL_SERVICE_STATES
-                and not pids
-                and exit_codes == [0]
+            if exit_codes == [0] and (
+                (runs >= required_runs and state in TERMINAL_SERVICE_STATES and not pids)
+                or (runs > required_runs and state == "running"
+                    and len(pids) == 1 and pids[0] > 1)
             ):
                 service_status = "PASS"
                 reason = None
+                if state == "running":
+                    # 後續自然輪次不抹去已完成的成功輪次；只認原 launchctl 的 exact PID。
+                    running_pass_pids.add(pids[0])
             elif (
                 runs >= required_runs
                 and state in TERMINAL_SERVICE_STATES
@@ -2996,10 +2999,30 @@ def verify_capacity_resume_execution(
                 lineage_missing_labels = [
                     label for label in labels if label not in seen_labels
                 ]
+            active = process_observation.get("active", [])
+            unowned = bool(active)
+            if (not isinstance(active, list)
+                    or any(type(pid) is not int or pid <= 1 for pid in active)):
+                overall = "UNKNOWN"
+            elif overall == "PASS" and active and set(active) <= running_pass_pids:
+                try:
+                    journal = load_action_receipt(Path(str(resume_receipt["process_journal_path"])))
+                except (OSError, RuntimeActivationError):
+                    journal = None
+                processes = journal.get("processes") if isinstance(journal, dict) else None
+                # 保留原 broker 的出生身分與程序群證據；孤兒、子程序與漂移仍須等待。
+                if (isinstance(journal, dict) and journal.get("active") == active
+                        and isinstance(processes, dict)
+                        and all(isinstance(processes.get(str(pid)), dict)
+                                and processes[str(pid)].get("pgid") == pid
+                                and isinstance(processes[str(pid)].get("birth"), list)
+                                and len(processes[str(pid)]["birth"]) == 2
+                                and all(type(value) is int for value in processes[str(pid)]["birth"])
+                                and isinstance(processes[str(pid)].get("command"), str)
+                                and processes[str(pid)]["command"] for pid in active)):
+                    unowned = False
             if overall != "UNKNOWN" and (
-                process_observation.get("active")
-                or process_observation.get("resample_required")
-                or lineage_missing_labels
+                unowned or process_observation.get("resample_required") or lineage_missing_labels
             ):
                 overall = "PENDING"
     return {

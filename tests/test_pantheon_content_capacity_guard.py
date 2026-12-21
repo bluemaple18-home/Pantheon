@@ -1907,7 +1907,7 @@ def test_capacity_recovery_running_job_survives_no_start_deadline(
         if kwargs.get("mode") == "observe":
             return {
                 "status": "PASS",
-                "active": [{"pid": 4321, "label": label}] if running else [],
+                "active": [4321] if running else [],
                 "resample_required": False,
                 "seen_labels": [label],
             }
@@ -1984,7 +1984,7 @@ def test_capacity_recovery_restart_gap_after_long_run_does_not_use_no_start_dead
         if kwargs.get("mode") == "observe":
             return {
                 "status": "PASS",
-                "active": [{"pid": 4321, "label": label}] if running else [],
+                "active": [4321] if running else [],
                 "resample_required": False,
                 "seen_labels": [label],
             }
