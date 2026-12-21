@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1870] - 2026-12-21
+
+- Release tag：`v0.3.1870`
+- 公開文章總數：1357
+- 發布範圍：既有 publisher 鎖內重用已驗歷史保全原件；收據與配額仍逐次查驗，解鎖前完整複驗。
+- 模型與寫作規則：維持 Writer 3.5 Flash-Lite、Reviewer 3.1 Flash-Lite 及原排程。
+- 驗證：76 項回歸、原正式門檻 908 項通過（維持一項既有排除），以及原 Astra High／CC 同版覆核；中文正式寫審發另以公開正文驗收。
+
 ## [0.3.1869] - 2026-12-20
 
 - Release tag：`v0.3.1869`
