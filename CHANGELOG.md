@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1886] - 2026-12-22
+
+- Release tag：`v0.3.1886`
+- 公開文章總數：1357
+- 發布範圍：Coordinator 自有隔離 view 初次 registry 盤點移至 publisher 鎖外，鎖內重驗來源與即時配額；原 0/1、歷史 1/1、55 舊稿收據與自然發布提交保留；寫作、檢查、模型及七服務原排程不變。
+- 驗證：同版 CC 與 Gemini 覆核通過；真實跨程序鎖、配額與 pinned matrix 98 項及正式發布 gate 922 項通過，保留既有 article-shell 失敗；只改善初次盤點，後續准入與歷史核驗保留。
+- 證據：`/Volumes/VibeCode/Development/Codex-Worktrees/pantheon-coordinator-lock-scope-20261222/.work/lock-final-review`
+
 ## [0.3.1885] - 2026-12-22
 
 - Release tag：`v0.3.1885`
