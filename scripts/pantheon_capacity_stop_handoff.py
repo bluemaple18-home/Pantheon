@@ -100,7 +100,7 @@ class _IncidentProof:
     @property
     def reader(self):
         return guard._file_sha256(Path(runtime.__file__)) if (self.terminal_window or self.completed_rollback
-                or self.incident == runtime.JA503_CAPACITY_INCIDENT) else READER
+                or self.incident in {runtime.JA503_CAPACITY_INCIDENT, runtime.EB1B_CAPACITY_INCIDENT}) else READER
 
 
 # 原1828已審定且仍現役的 reader；新operator須能先核對它，再走原交易換版。
@@ -131,6 +131,23 @@ JA503_GUARD_PLIST = "4ab650dddb848b8fb79ef8741bd20f2f52e05b53bbeb0d1fcd72f909106
 JA503_OLD_COALITIONS = dict(zip(runtime.SERVICE_LABELS, (
     (674837, 674838), (674839, 674840), (674845, 674846), (674847, 674848),
     (674841, 674842), (674843, 674844), (652479, 652480),
+), strict=True))
+
+# Owner 核准的單筆跨重開機交接；原事故與零次恢復計數不改。
+EB1B_PROOF = _IncidentProof(
+    "capacity-eb1b61f8c43fe1412da6",
+    "c20cc4a94b0318200d69d2135649059363bb2fe5eee1fe7753b136410b3f542e",
+    None, None, "NATIVE_PROMOTION_DEFERRED_STOP_POSTBOOT",
+    "ATTENDED_DEFERRED_STOP_POSTBOOT_HANDOFF", boot_epoch=1797903558,
+)
+EB1B_FROM_DEVICE, EB1B_DEVICE = 16777230, 16777234
+EB1B_VOLUME_UUID = "0B3936E4-2F4C-4B9C-9F0D-650BE127C1E1"
+EB1B_BOOT_UUID = "C9F53D36-4524-4420-93B6-4563AA741A01"
+EB1B_BOOT_EPOCH = 1797903558
+EB1B_GUARD_PLIST = "0caa67ebbfd4f7e3230f9e4195e4e03a34587395c5752522e30db8739782c8f7"
+EB1B_COALITIONS = dict(zip(runtime.SERVICE_LABELS, (
+    (1045, 1046), (1079, 1080), (1053, 1054), (1043, 1044),
+    (1005, 1006), (1051, 1052), (1039, 1040),
 ), strict=True))
 
 RESTART_MANIFEST_SEAL = {
@@ -168,6 +185,8 @@ def _restart_manifest_seal(record):
 
 
 def _policy(incident_id):
+    if incident_id == EB1B_PROOF.incident:
+        return EB1B_PROOF
     if incident_id == JA503_PROOF.incident:
         return JA503_PROOF
     if incident_id == RESTART_RESERVE_PROOF.incident:
@@ -455,6 +474,58 @@ def _capacity(roots):
     return floor
 
 
+def _eb1b_epoch(path):
+    """只承認 Owner 核准的當代卷與開機，不推認舊 epoch UUID。"""
+    native = activation.retired_postboot_volume_identity(path)
+    require((native["device"], native["volume_uuid"], native["boot_uuid"])
+            == (EB1B_DEVICE, EB1B_VOLUME_UUID, EB1B_BOOT_UUID), "eb1b 具名卷或開機漂移")
+    boot = _boot(lambda argv: subprocess.run(argv, capture_output=True, text=True, timeout=5),
+                 expected=EB1B_BOOT_EPOCH)
+    require(boot == EB1B_BOOT_EPOCH, "eb1b 開機時間漂移")
+    return {"device": native["device"], "volume_uuid": native["volume_uuid"],
+            "boot_uuid": native["boot_uuid"], "boot_epoch": boot}
+
+
+def _eb1b_seal(sealed):
+    path = Path(sealed["path"])
+    require(path.resolve(strict=True) == path and sealed["device"] == EB1B_FROM_DEVICE,
+            "eb1b 原封印或路徑漂移")
+    before = _eb1b_epoch(path)
+    current = activation.capture_file_identity(path, require_private=False)
+    require(current == {**sealed, "device": EB1B_DEVICE}
+            and _eb1b_epoch(path) == before, "eb1b 原件內容、屬性或epoch漂移")
+    return current
+
+
+def _read_deferred_postboot(path, identity, state, incident):
+    targets = set(runtime.SERVICE_LABELS) - {GUARD}
+    require(incident["automatic_recovery_authorized"] is False
+            and incident["authorization_blocker"] == "deferred_stop_authority_drift"
+            and incident["stop_deferred_for_work"] is True
+            and incident["attempts_started"] == 0 and incident["max_attempts"] == 1
+            and incident["stopped_services"] == incident["stopped_by_guard"] == []
+            and incident["attempted_labels"] == incident["started_labels"] == []
+            and len(incident["stop_targets"]) == len(targets)
+            and set(incident["stop_targets"]) == set(incident["pre_stop_loaded_labels"]) == targets
+            and set(incident["plists"]) == targets
+            and incident["disabled_labels_before_stop"] == []
+            and all(incident["pre_stop_services"][label]["topology"] == "LOADED" for label in targets)
+            and incident["rollback"] is None
+            and incident["started_epoch"] < EB1B_BOOT_EPOCH, "eb1b 原零次延後停線範圍不符")
+    for action in ("stop", "resume", "rollback"):
+        require(incident[action + "_action_receipt"] is None, "eb1b 不得偽造原動作收據")
+        action_path = guard._recovery_action_receipt_path(path, incident, action)
+        for candidate in (action_path, action_path.with_name(f".{action_path.name}.processes.json"),
+                          action_path.with_name(f".{action_path.name}.verification-processes.json")):
+            require_absent(candidate)
+    require(guard._same_file_identity(incident["manifest_file"]), "eb1b 外接manifest漂移")
+    _eb1b_epoch(path)
+    for sealed in (incident["barrier"], *incident["plists"].values()):
+        _eb1b_seal(sealed)
+    require(activation.file_identity_matches(identity), "eb1b 原事故查核中改變")
+    return path, identity, state, incident
+
+
 def _read_state(queue):
     path = queue / "capacity-guard-state.json"
     identity = activation.capture_file_identity(path)
@@ -464,6 +535,8 @@ def _read_state(queue):
     require(isinstance(incident, dict), "原事故缺失")
     case = _policy(incident.get("incident_id"))
     require(original_digest(incident) == case.original, "原事故身分或證據漂移")
+    if case.incident == runtime.EB1B_CAPACITY_INCIDENT:
+        return _read_deferred_postboot(path, identity, state, incident)
     if case.terminal_window and state["status"] != "PASS":
         dev, ino, raw, _, _ = runtime._attended_window_fields(D648_WINDOW)
         require(dev == D648_CURRENT_DEVICE, "d648 原窗口裝置封印漂移")
@@ -682,32 +755,42 @@ def _handoff_matches(proof, manifest, binding=None):
     require(proof["original_journal_sha256"] == case.resume_journal
             and (case.terminal_window or proof["boot_epoch"] == case.boot_epoch)
             and proof["mode"] == case.mode and proof["original_digest"] == case.original, "結案事故來源不符")
-    if case.completed_rollback or case.incident == runtime.JA503_CAPACITY_INCIDENT:
+    if case.completed_rollback or case.incident in {runtime.JA503_CAPACITY_INCIDENT, runtime.EB1B_CAPACITY_INCIDENT}:
         persisted = activation.load_action_receipt(Path(plan["request"]["transaction_root"]) / "publisher-guard-receipt.json")
         require(persisted["plan"] == plan and persisted["plan_digest"] == handoff["plan_digest"]
                 and proof.get("restart_measurement") == _restart_measurement(persisted, manifest),
                 "完成回退的新量測與原交易不符")
-    resume = activation.load_action_receipt(Path(incident["resume_action_receipt"]["path"]))
-    lineage = activation._load_boundary_record(Path(resume["process_journal_path"]))
-    boundaries = ["process_boundary", "previous_process_boundary"]
-    if case.terminal_window:
-        boundaries.append("incident_process_boundary")
-    if case.terminal_window:
-        _epoch_event_evidence(persisted, [proof[key] for key in boundaries], lineage, incident, proof["boot_epoch"])
-    for key in boundaries:
-        boundary = proof[key]
-        observed = boundary["observation"]
-        cohort = _previous_boot_cohort(boundary, lineage, incident, proof)
-        require(boundary["status"] == observed["status"] == "OBSERVED"
-                and boundary["active"] == observed["active"] == []
-                and boundary["resample_required"] is observed["resample_required"] is False
-                and incident["started_epoch"] <= observed["sampled_at"] <= incident["updated_epoch"]
-                and set(lineage["groups"]) <= set(cohort["groups"])
-                and set(lineage["seen_labels"]) <= set(cohort["seen_labels"])
-                and all(cohort["processes"].get(pid, {}).get("birth") == row["birth"]
-                        for pid, row in lineage["processes"].items()),
-                "結案缺少當前程序觀測或歷史血緣")
-
+    if case.incident == runtime.EB1B_CAPACITY_INCIDENT:
+        require(proof.get("postboot_epoch") == _eb1b_epoch(path), "eb1b 結案epoch見證漂移")
+        for key in ("process_boundary", "previous_process_boundary"):
+            boundary = proof[key]
+            observed = boundary["observation"]
+            require(boundary["status"] == observed["status"] == "OBSERVED"
+                    and boundary["active"] == observed["active"] == []
+                    and boundary["resample_required"] is observed["resample_required"] is False
+                    and EB1B_BOOT_EPOCH <= observed["sampled_at"] <= incident["updated_epoch"],
+                    "eb1b 結案缺當代無殘留程序證明")
+    else:
+        resume = activation.load_action_receipt(Path(incident["resume_action_receipt"]["path"]))
+        lineage = activation._load_boundary_record(Path(resume["process_journal_path"]))
+        boundaries = ["process_boundary", "previous_process_boundary"]
+        if case.terminal_window:
+            boundaries.append("incident_process_boundary")
+        if case.terminal_window:
+            _epoch_event_evidence(persisted, [proof[key] for key in boundaries], lineage, incident, proof["boot_epoch"])
+        for key in boundaries:
+            boundary = proof[key]
+            observed = boundary["observation"]
+            cohort = _previous_boot_cohort(boundary, lineage, incident, proof)
+            require(boundary["status"] == observed["status"] == "OBSERVED"
+                    and boundary["active"] == observed["active"] == []
+                    and boundary["resample_required"] is observed["resample_required"] is False
+                    and incident["started_epoch"] <= observed["sampled_at"] <= incident["updated_epoch"]
+                    and set(lineage["groups"]) <= set(cohort["groups"])
+                    and set(lineage["seen_labels"]) <= set(cohort["seen_labels"])
+                    and all(cohort["processes"].get(pid, {}).get("birth") == row["birth"]
+                            for pid, row in lineage["processes"].items()),
+                    "結案缺少當前程序觀測或歷史血緣")
 
 def _installed_owner_manifest(manifest, launch_agents_dir):
     """共用原七份 normal plist 的 manifest owner 判讀，不另啟動 Git。"""
@@ -987,26 +1070,30 @@ def verify_old(request, manifest, commands):
                 and _read_state(Path(manifest["queue_root"]))[3] == incident,
                 "現役 owner 或原事故在觀測期間漂移")
         return None
-    require(str(request.old_manifest_path) == incident["manifest_file"]["path"]
-            and all(guard._same_file_identity(row) for row in incident["plists"].values()),
-            "原七服務封存身分已改變")
+    require(str(request.old_manifest_path) == incident["manifest_file"]["path"], "原manifest路徑已改變")
+    if case.incident == runtime.EB1B_CAPACITY_INCIDENT:
+        for row in incident["plists"].values():
+            _eb1b_seal(row)
+    else:
+        require(all(guard._same_file_identity(row) for row in incident["plists"].values()),
+                "原七服務封存身分已改變")
     guard_plist = request.launch_agents_dir / f"{GUARD}.plist"
-    expected_guard = (JA503_GUARD_PLIST if case.incident == runtime.JA503_CAPACITY_INCIDENT else
+    expected_guard = (EB1B_GUARD_PLIST if case.incident == runtime.EB1B_CAPACITY_INCIDENT else JA503_GUARD_PLIST if case.incident == runtime.JA503_CAPACITY_INCIDENT else
                       ("8f1cf3e1bc9a3cd41be74dd2e692102287e9826c1634ba5984b29acbbd7b2469"
                        if case.completed_rollback else OLD_GUARD_PLIST))
     require(guard._file_sha256(guard_plist) == expected_guard, "原 Guard plist 已漂移")
     _boot(commands, expected=case.boot_epoch)
-    services = _services(request, commands)
+    services = _services(request, commands, terminal_old=case.incident == runtime.EB1B_CAPACITY_INCIDENT)
     if case.completed_rollback:
         require(all(not row["pids"] for row in services.values()), "完成回退後仍有現行工作")
     else:
-        coalitions = JA503_OLD_COALITIONS if case.incident == runtime.JA503_CAPACITY_INCIDENT else OLD_COALITIONS
+        coalitions = EB1B_COALITIONS if case.incident == runtime.EB1B_CAPACITY_INCIDENT else JA503_OLD_COALITIONS if case.incident == runtime.JA503_CAPACITY_INCIDENT else OLD_COALITIONS
         for label, (resource, jetsam) in coalitions.items():
             require(not services[label]["pids"] and services[label]["coalitions"] ==
                     {"resource": resource, "jetsam": jetsam}, f"重開機載入證據不符：{label}")
     with tempfile.TemporaryDirectory(prefix="capacity-old-observe-", dir=request.transaction_root) as folder:
         _processes(manifest, Path(folder), commands)
-    require(_services(request, commands) == services
+    require(_services(request, commands, terminal_old=case.incident == runtime.EB1B_CAPACITY_INCIDENT) == services
             and _read_state(Path(manifest["queue_root"]))[3] == incident,
             "原服務或事故在停線前的程序觀測期間改變")
 
@@ -1080,11 +1167,16 @@ def _handoff_process_lineage(resume, stop, journal, commands, incident, identity
 def _processes(manifest, scratch, commands):
     journal = scratch / "target-processes.json"
     _, identity, _, incident = _read_state(Path(manifest["queue_root"]))
-    stop = activation.load_action_receipt(Path(incident["stop_action_receipt"]["path"]))
-    resume = incident["resume_action_receipt"]
-    if incident["incident_id"] == runtime.ATTENDED_CAPACITY_INCIDENT:
-        resume = _d648_historical_seal(resume)
-    previous_boot = _handoff_process_lineage(resume, stop, journal, commands, incident, identity)
+    case = _policy(incident["incident_id"])
+    if case.incident == runtime.EB1B_CAPACITY_INCIDENT:
+        _eb1b_epoch(Path(manifest["queue_root"]) / "capacity-guard-state.json")
+        previous_boot = None
+    else:
+        stop = activation.load_action_receipt(Path(incident["stop_action_receipt"]["path"]))
+        resume = incident["resume_action_receipt"]
+        if incident["incident_id"] == runtime.ATTENDED_CAPACITY_INCIDENT:
+            resume = _d648_historical_seal(resume)
+        previous_boot = _handoff_process_lineage(resume, stop, journal, commands, incident, identity)
     sampled_pids = set()
     zombies = set()
 
@@ -1189,7 +1281,7 @@ def _restart_measurement(receipt, manifest, *, complete=True):
 def record_restart_sample(request, receipt, manifest, phase):
     """只對本事故沿原交易取樣；重入保留首次基線與全部高水位。"""
     authority = receipt["plan"].get("guard_stop_authority", {})
-    if authority.get("incident_id") not in {RESTART_RESERVE_PROOF.incident, JA503_PROOF.incident}:
+    if authority.get("incident_id") not in {RESTART_RESERVE_PROOF.incident, JA503_PROOF.incident, EB1B_PROOF.incident}:
         return None
     prior = [row for row in receipt["events"] if row["action"] == "restart-capacity-sample"]
     require(prior or (phase == "before-bootstrap" and not any(
@@ -1247,7 +1339,7 @@ def finalize(request, receipt, manifest, commands):
                   guard._snapshot(roots["queue_root"], state, roots["log_root"],
                                   expected_idle_labels=frozenset(runtime.SERVICE_LABELS[:-1])))
         restart_measurement = None
-        if case.completed_rollback or case.incident == runtime.JA503_CAPACITY_INCIDENT:
+        if case.completed_rollback or case.incident in {runtime.JA503_CAPACITY_INCIDENT, runtime.EB1B_CAPACITY_INCIDENT}:
             record_restart_sample(request, receipt, manifest, "finalize")
             restart_measurement = _restart_measurement(receipt, manifest)
             # 容量盤點期間 EX 已排除真工作；在程序證明前重驗原 bootstrap cohort。
@@ -1305,7 +1397,9 @@ def finalize(request, receipt, manifest, commands):
                  "process_boundary": census, "previous_process_boundary": old_census,
                  "original_journal_sha256": case.resume_journal, "handoff": binding,
                  "mode": case.mode, "original_digest": case.original}
-        if case.completed_rollback or case.incident == runtime.JA503_CAPACITY_INCIDENT:
+        if case.incident == runtime.EB1B_CAPACITY_INCIDENT:
+            proof["postboot_epoch"] = _eb1b_epoch(path)
+        if case.completed_rollback or case.incident in {runtime.JA503_CAPACITY_INCIDENT, runtime.EB1B_CAPACITY_INCIDENT}:
             proof["restart_measurement"] = restart_measurement
         if case.terminal_window:
             proof["capacity"] = sample
