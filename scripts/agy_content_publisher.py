@@ -4054,7 +4054,8 @@ def locale_daily_quota_usage(
     repo_root: Path, queue_root: Path, state_root: Path, day: str, *,
     daily_total: int, enabled_locales: Iterable[str],
     publisher_journal: MutationJournal | None = None,
-    _inventory_by_locale: dict[str, list[dict[str, Any]]] | None = None,
+    _inventory_by_locale: dict[str, list[dict[str, Any]] | Exception] | None = None,
+    _inventory_commit: str | None = None,
 ) -> dict[str, Any]:
     """原queue保留所有權；日額只計已驗身分且目前可寫的在途槽，不另建帳。"""
     if _inventory_by_locale is not None and (publisher_journal is None
@@ -4063,6 +4064,11 @@ def locale_daily_quota_usage(
             or publisher_journal._state_root is None
             or publisher_journal._state_root.resolve() != state_root.resolve()):
         raise PublishBlocked("quota inventory reuse requires original publisher lock scope")
+    if _inventory_commit is not None:
+        if _inventory_by_locale is None:
+            raise PublishBlocked("quota prepared inventory is missing")
+        if pipeline._locale_matrix_git(repo_root, "rev-parse", "refs/remotes/origin/main^{commit}").strip() != _inventory_commit:
+            raise PublishBlocked("quota prepared inventory source changed")
     from scripts import agy_gemini_coordinator as coordinator, pantheon_content_release_preservation as preservation
 
     known = ("zh-TW", "en", "ja", "ko")
@@ -4192,6 +4198,11 @@ def locale_daily_quota_usage(
         # 先驗完原件／首次綁定才判已知不可寫；舊無pin工作與redraft保留原占位。
         if binding is not None and not state.get("create_redraft"):
             row_ids = {a.get("matrix", {}).get("id", a.get("target", {}).get("id")) for a in brief["articles"]}
+            if _inventory_commit is not None:
+                if locale not in inventory_by_locale:
+                    raise PublishBlocked("quota prepared inventory locale is missing")
+                if isinstance(inventory_by_locale[locale], Exception):
+                    raise inventory_by_locale[locale]
             if not pipeline.locale_topic_available(repo_root, locale, row_ids,
                     inventory_by_locale=inventory_by_locale):
                 continue

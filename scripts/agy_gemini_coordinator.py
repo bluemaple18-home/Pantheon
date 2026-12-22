@@ -6591,12 +6591,30 @@ def seed_new_matrix_runs(
         with view_scope as view:
             if view is None:
                 return {"status": "busy", "created": 0, "created_run_ids": []}
+            # 只有自有隔離 view 可鎖外準備；借來的 journal 保持原鎖與生命週期。
+            prepare_commit = None
+            prepared_sources: dict[str, Any] = {}
+            prepared_inventory: dict[str, Any] = {}
+            if publisher_journal is None:
+                prepare_commit = pipeline._locale_matrix_git(view, "rev-parse", "refs/remotes/origin/main^{commit}").strip()
+                for locale in selected_locales:
+                    # 各語系的原例外延至實際使用處，未消費的盤點不影響其他語系。
+                    try:
+                        prepared_sources[locale] = pipeline.build_locale_matrix_source(view, locale, prepare_commit)
+                    except Exception as error:
+                        prepared_sources[locale] = error
+                    try:
+                        prepared_inventory[locale] = pipeline._registry_inventory(view, locale=locale)
+                    except Exception as error:
+                        prepared_inventory[locale] = error
             journal = publisher_journal or publisher.MutationJournal(view, publisher.run_git)
             with journal.state_scope(state_root, blocking=False) as admitted:
                 if not admitted:
                     return {"status": "busy", "created": 0, "created_run_ids": []}
                 journal._acquire_state(blocking=True)
                 commit = pipeline._locale_matrix_git(view, "rev-parse", "refs/remotes/origin/main^{commit}").strip()
+                if prepare_commit is not None and commit != prepare_commit:
+                    return {"status": "busy", "created": 0, "created_run_ids": []}
                 usage: dict[str, Any] | None = None
                 registered_by_locale: dict[str, set[str]] | None = None
                 for locale in _new_matrix_locale_order(queue_root, selected_locales):
@@ -6607,7 +6625,9 @@ def seed_new_matrix_runs(
                         if policy is not None:
                             day = datetime.now(publisher.CONTINUOUS_TIMEZONE).date().isoformat()
                             if usage is None or usage["day"] != day:
-                                usage = publisher.locale_daily_quota_usage(view, queue_root, state_root, day, **policy)
+                                usage = publisher.locale_daily_quota_usage(view, queue_root, state_root, day, **policy,
+                                    **({"publisher_journal": journal, "_inventory_by_locale": prepared_inventory,
+                                        "_inventory_commit": prepare_commit} if prepare_commit is not None else {}))
                             if usage["legacy_in_flight"][locale]:
                                 items.append({"locale": locale, "status": "legacy_drain", "created": 0, "run_ids": usage["legacy_in_flight"][locale]})
                                 continue
@@ -6623,8 +6643,16 @@ def seed_new_matrix_runs(
                         # 以下可能登記／修復 run；只有證實未改配額的空 backlog 可沿用。
                         before_prepare_usage = usage
                         usage = None
-                        source = pipeline.build_locale_matrix_source(view, locale, commit)
-                        inventory = pipeline._registry_inventory(view, locale=locale)
+                        if prepare_commit is None:
+                            source = pipeline.build_locale_matrix_source(view, locale, commit)
+                            inventory = pipeline._registry_inventory(view, locale=locale)
+                        else:
+                            source = prepared_sources[locale]
+                            if isinstance(source, Exception):
+                                raise source
+                            inventory = prepared_inventory[locale]
+                            if isinstance(inventory, Exception):
+                                raise inventory
                         campaign = create_redraft.load_campaign(view) if locale == "zh-TW" and exact_run_id is None else None
                         if policy is not None:
                             pipeline.locale_topic_exclusions(locale, inventory, rows=pipeline.load_pinned_locale_matrix_rows(view, source))
