@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1884] - 2026-12-22
+
+- Release tag：`v0.3.1884`
+- 公開文章總數：1357
+- 發布範圍：只承接 capacity-eb1b61f8c43fe1412da6 的原生交接，保留原 0/1、歷史 1/1 與舊稿收據；寫作、檢查、模型及七服務原排程不變。
+- 驗證：事故原生交接、真實 plist 原子替換與准入回歸，以及原發布 gate；正式恢復須同版 CC 與 Gemini 覆核通過。
+- 證據：`/Volumes/VibeCode/Development/Codex-Worktrees/pantheon-guard-eb1b61f8-20261222/.work/repair1-review`
+
 ## [0.3.1883] - 2026-12-22
 
 - Release tag：`v0.3.1883`
