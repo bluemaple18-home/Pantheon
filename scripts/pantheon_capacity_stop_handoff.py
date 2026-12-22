@@ -486,12 +486,12 @@ def _eb1b_epoch(path):
             "boot_uuid": native["boot_uuid"], "boot_epoch": boot}
 
 
-def _eb1b_seal(sealed):
+def _eb1b_seal(sealed, *, require_private=True):
     path = Path(sealed["path"])
     require(path.resolve(strict=True) == path and sealed["device"] == EB1B_FROM_DEVICE,
             "eb1b 原封印或路徑漂移")
     before = _eb1b_epoch(path)
-    current = activation.capture_file_identity(path, require_private=False)
+    current = activation.capture_file_identity(path, require_private=require_private)
     require(current == {**sealed, "device": EB1B_DEVICE}
             and _eb1b_epoch(path) == before, "eb1b 原件內容、屬性或epoch漂移")
     return current
@@ -520,8 +520,8 @@ def _read_deferred_postboot(path, identity, state, incident):
             require_absent(candidate)
     require(guard._same_file_identity(incident["manifest_file"]), "eb1b 外接manifest漂移")
     _eb1b_epoch(path)
-    for sealed in (incident["barrier"], *incident["plists"].values()):
-        _eb1b_seal(sealed)
+    # plist 由原交易合法替換；舊檔只在 verify_old 的安裝前邊界查核。
+    _eb1b_seal(incident["barrier"])
     require(activation.file_identity_matches(identity), "eb1b 原事故查核中改變")
     return path, identity, state, incident
 
@@ -1073,7 +1073,7 @@ def verify_old(request, manifest, commands):
     require(str(request.old_manifest_path) == incident["manifest_file"]["path"], "原manifest路徑已改變")
     if case.incident == runtime.EB1B_CAPACITY_INCIDENT:
         for row in incident["plists"].values():
-            _eb1b_seal(row)
+            _eb1b_seal(row, require_private=False)
     else:
         require(all(guard._same_file_identity(row) for row in incident["plists"].values()),
                 "原七服務封存身分已改變")

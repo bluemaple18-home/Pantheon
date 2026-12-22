@@ -144,33 +144,18 @@ def test_deferred_finalizer_and_real_runtime_reader_preserve_zero_attempt(deferr
         "paths": [(c.incident["plists"][label]["path"] if label in c.incident["plists"] else str(tmp_path / (label + ".plist")))], "coalitions": {"resource": n + 1, "jetsam": n + 100}}
         for n, label in enumerate(cap.runtime.SERVICE_LABELS)}
     installed = {}
+    staged = {}
+    stage = root / "staged"
+    stage.mkdir()
     for label in cap.runtime.SERVICE_LABELS:
-        path = tmp_path / (label + ".plist")
-        if not path.exists(): write(path, {"Label": label})
-        installed[label] = cap.activation.capture_file_identity(path)
-    release = {"tag_ref": "refs/tags/v0.0.9", "tag_object_sha": "d" * 40, "tag_commit_sha": target}
-    plan = {"request": {"transaction_root": str(root), "capacity_stop_handoff": True},
-        "guard_stop_authority": cap._authority(c.state, c.incident),
-        "helpers": promotion._pg_helper_identities(request), "manifest": cap.activation.capture_file_identity(manifest_path),
-        "manifest_digest": manifest["manifest_digest"], "actor_root": str(actor), "state_root": str(state),
-        "target_labels": list(cap.runtime.SERVICE_LABELS), "shutdown_lease": lease,
-        "ready_root": str(ready), "barrier": str(barrier),
-        "staged_plists": installed, "release": release}
-    receipt = {"plan": plan, "plan_digest": cap.digest(plan), "events": [],
-        "permit_revoked": True, "ex_releases": [{"fd_closed": True}], "lease": lease}
-    receipt["events"].append({"action": "source-push", "outcome": "READBACK", "target_sha": target,
-        "release": release, "remote": {"status": "TARGET"}})
-    cap.record_restart_sample(request, receipt, manifest, "before-bootstrap")
-    for label in cap.runtime.SERVICE_LABELS:
-        receipt["events"].extend([
-            {"action": "install-plist", "outcome": "READBACK", "label": label, "identity": installed[label]},
-            {"action": "bootstrap", "outcome": "READBACK", "label": label, "returncode": 0,
-             "after": {"topology": "LOADED"}, "capacity_target_binding": services[label]["coalitions"]}])
-        cap.record_restart_sample(request, receipt, manifest, "after-bootstrap:" + label)
-    receipt["events"].append({"action": "activate-barrier", "outcome": "READBACK", "result": barrier_result,
-        "ack_files": {label: cap.activation.capture_file_identity(ready / (label + ".json"))
-                      for label in cap.runtime.SERVICE_LABELS}, "acknowledgements": list(acknowledgements.values())})
-    promotion._pg_save(request, receipt)
+        staged[label] = write(stage / (label + ".plist"),
+            {"Label": label, "generation": manifest["generation"]})
+    guard_plist = tmp_path / (cap.GUARD + ".plist")
+    write(guard_plist, {"Label": cap.GUARD, "generation": c.manifest["generation"]})
+    monkeypatch.setattr(cap, "EB1B_GUARD_PLIST", cap.guard._file_sha256(guard_plist))
+    monkeypatch.setattr(cap, "EB1B_COALITIONS", {
+        label: (service["coalitions"]["resource"], service["coalitions"]["jetsam"])
+        for label, service in services.items()})
     monkeypatch.setattr(cap, "_services", lambda *a, **k: services)
     def processes(*args):
         observation = {"status": "OBSERVED", "active": [], "resample_required": False,
@@ -181,6 +166,37 @@ def test_deferred_finalizer_and_real_runtime_reader_preserve_zero_attempt(deferr
     def commands(argv):
         assert argv == ["/usr/sbin/sysctl", "-n", "kern.boottime"]
         return SimpleNamespace(returncode=0, stderr="", stdout=f"{{ sec = {c.proof.boot_epoch}, usec = 0 }}")
+    request.old_manifest_path = Path(c.incident["manifest_file"]["path"])
+    assert cap.verify_old(request, c.manifest, commands) is None
+    release = {"tag_ref": "refs/tags/v0.0.9", "tag_object_sha": "d" * 40, "tag_commit_sha": target}
+    plan = {"request": {"transaction_root": str(root), "capacity_stop_handoff": True},
+        "guard_stop_authority": cap._authority(c.state, c.incident),
+        "helpers": promotion._pg_helper_identities(request), "manifest": cap.activation.capture_file_identity(manifest_path),
+        "manifest_digest": manifest["manifest_digest"], "actor_root": str(actor), "state_root": str(state),
+        "target_labels": list(cap.runtime.SERVICE_LABELS), "shutdown_lease": lease,
+        "ready_root": str(ready), "barrier": str(barrier),
+        "staged_plists": staged, "release": release}
+    receipt = {"plan": plan, "plan_digest": cap.digest(plan), "events": [],
+        "permit_revoked": True, "ex_releases": [{"fd_closed": True}], "lease": lease}
+    receipt["events"].append({"action": "source-push", "outcome": "READBACK", "target_sha": target,
+        "release": release, "remote": {"status": "TARGET"}})
+    cap.record_restart_sample(request, receipt, manifest, "before-bootstrap")
+    for label in cap.runtime.SERVICE_LABELS:
+        # 原 install-plist 會以原子 replace 換上新世代，而非沿用舊 inode。
+        path = tmp_path / (label + ".plist")
+        replacement = path.with_suffix(".replacement")
+        write(replacement, json.loads(Path(staged[label]["path"]).read_text()))
+        replacement.replace(path)
+        installed[label] = cap.activation.capture_file_identity(path)
+        receipt["events"].extend([
+            {"action": "install-plist", "outcome": "READBACK", "label": label, "identity": installed[label]},
+            {"action": "bootstrap", "outcome": "READBACK", "label": label, "returncode": 0,
+             "after": {"topology": "LOADED"}, "capacity_target_binding": services[label]["coalitions"]}])
+        cap.record_restart_sample(request, receipt, manifest, "after-bootstrap:" + label)
+    receipt["events"].append({"action": "activate-barrier", "outcome": "READBACK", "result": barrier_result,
+        "ack_files": {label: cap.activation.capture_file_identity(ready / (label + ".json"))
+                      for label in cap.runtime.SERVICE_LABELS}, "acknowledgements": list(acknowledgements.values())})
+    promotion._pg_save(request, receipt)
     original = deepcopy(c.incident)
     assert cap.finalize(request, receipt, manifest, commands) is True
     result = json.loads(c.state.read_text())
@@ -198,7 +214,21 @@ def test_deferred_finalizer_and_real_runtime_reader_preserve_zero_attempt(deferr
     before = c.state.read_bytes()
     cap.runtime._assert_capacity_stop_not_pending()
     assert c.state.read_bytes() == before
+    assert cap.finalize(request, receipt, manifest, commands) is True
+    assert c.state.read_bytes() == before
     closed["attended_recovery"]["restart_measurement"]["measured_restart_bytes"] += 1
     write(c.state, result)
     with pytest.raises(cap.runtime.RuntimeWorkBusy):
         cap.runtime._assert_capacity_stop_not_pending()
+
+
+def test_old_plist_drift_rejected_before_original_install(deferred_case):
+    c = deferred_case
+    label = cap.runtime.SERVICE_LABELS[0]
+    Path(c.incident["plists"][label]["path"]).write_text("wrong generation")
+    request = SimpleNamespace(old_manifest_path=Path(c.incident["manifest_file"]["path"]),
+        launch_agents_dir=Path(c.incident["plists"][label]["path"]).parent)
+    before = c.state.read_bytes()
+    with pytest.raises(cap.Preserve, match="原件內容"):
+        cap.verify_old(request, c.manifest, None)
+    assert c.state.read_bytes() == before
