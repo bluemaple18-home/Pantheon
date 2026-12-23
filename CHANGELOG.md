@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1892] - 2026-12-23
+
+- Release tag：`v0.3.1892`
+- 公開文章總數：1357
+- 發布範圍：原生受控換版修正部署 manifest 的 runtime digest 綁定；使用 Publisher 實際程式檔 digest，程式／英韓各15設定／模型／寫作與檢查規則均與 v0.3.1891 相同。
+- 驗證：Publisher 正確 digest 的只讀 preflight 與原普通 Guard 准入通過；原雙審程式 blob 沿用，新部署輸入另窄審。保留 v0.3.1891 POSTCHECK_PENDING、原39事故1/1與全部收據。
+- 證據：`/Volumes/VibeCode/Development/Codex-Worktrees/pantheon-coordinator-provider-isolation-20261223/.work/guard-39-recovery/digest-correction`
+
 ## [0.3.1891] - 2026-12-23
 
 - Release tag：`v0.3.1891`
