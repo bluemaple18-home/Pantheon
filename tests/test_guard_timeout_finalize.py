@@ -172,3 +172,39 @@ def test_spawn_window_preserves_child_signal_mask():
     with controller._pg_watchdog(2), controller._pg_command_spawn_window():
         inherited = json.loads(subprocess.check_output([sys.executable, '-B', '-c', code], text=True))
     assert inherited == before
+
+
+@pytest.mark.parametrize('kind', ['NOT_SPAWNED', 'UNKNOWN'])
+def test_cancel_retry_keeps_original_intent_with_safe_readonly_followup(legacy_case, monkeypatch, kind):
+    c = legacy_case
+    extra = dict(c.event, outcome=kind, error='PromotionError: controller interrupted: SIGALRM')
+    if kind == 'NOT_SPAWNED':
+        extra['spawn_attempted'] = False
+    else:
+        extra.update(pid=1234567, pgid=1234567, child_terminal=True)
+        def absent(pgid, sig):
+            assert (pgid, sig) == (1234567, 0)
+            raise ProcessLookupError
+        monkeypatch.setattr(controller.os, 'killpg', absent)
+    c.receipt['events'].append(extra)
+    original_authority = json.dumps(c.receipt['quiesce'], sort_keys=True)
+    observed = c.receipt['quiesce']['authority']['original_services']
+    monkeypatch.setattr(controller, '_pg_q_origin', lambda *args: None)
+    monkeypatch.setattr(controller, '_pg_observe', lambda *args: observed)
+    monkeypatch.setattr(controller._pg_activation(), 'read_disabled_service_labels', lambda *a, **k: set())
+    assert controller._pg_cancel_quiesce_locked(c.request, c.receipt, c.commands)['status'] == 'CANCELLED'
+    assert c.event['outcome'] == 'INTENT'
+    assert c.event['child_terminal'] is c.event['group_terminal'] is False
+    assert json.dumps(c.receipt['quiesce'], sort_keys=True) == original_authority
+    if kind == 'UNKNOWN': assert extra['terminal_revalidation']['group_absent'] is True
+
+
+def test_cancel_retry_still_rejects_live_known_group(legacy_case, monkeypatch):
+    c = legacy_case
+    c.receipt['events'].append(dict(c.event, outcome='UNKNOWN', pid=1234567, pgid=1234567,
+                                    child_terminal=False, error='interrupted'))
+    pending = controller._pg_legacy_readonly_cancel_event(c.request, c.receipt, c.commands)
+    assert pending is c.event
+    monkeypatch.setattr(controller.os, 'killpg', lambda pgid, sig: None)
+    with pytest.raises(controller.PromotionError, match='prior child group lineage UNKNOWN'):
+        controller._pg_resume_commands(c.request, c.receipt, legacy_readonly_cancel=pending)

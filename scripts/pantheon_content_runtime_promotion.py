@@ -2908,6 +2908,15 @@ def _pg_legacy_readonly_cancel_event(request, receipt, commands):
             return None
         if event.get("child_terminal") is True and event.get("group_terminal") is True:
             continue
+        if (event.get("outcome") == "NOT_SPAWNED" and event.get("spawn_attempted") is False
+                and "pid" not in event and "pgid" not in event
+                and event.get("child_terminal") is False and event.get("group_terminal") is False):
+            continue
+        if (event.get("outcome") == "UNKNOWN" and type(event.get("pgid")) is int
+                and type(event.get("pid")) is int and event["pid"] == event["pgid"] > 1
+                and type(event.get("child_terminal")) is bool and event.get("group_terminal") is False):
+            # 只留待原 resume 查 kernel 的 group_absent；此處不宣稱已終止。
+            continue
         if not (event.get("argv") in prints and event.get("outcome") == "INTENT"
                 and "pid" not in event and "pgid" not in event and "error" not in event
                 and event.get("child_terminal") is False and event.get("group_terminal") is False):
