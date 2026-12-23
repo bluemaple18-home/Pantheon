@@ -14863,3 +14863,54 @@ def test_provider_failure_original_lane_and_new_only_paths(tmp_path, monkeypatch
     assert read_run_state(second, queue)["status"] == "active"
     assert read_run_state(second, queue)["last_job_id"]
     assert {p: p.read_bytes() for p in retained} == retained
+
+
+@pytest.mark.parametrize("diagnostic", [
+    {"error_type": "RuntimeError"},
+    {"error_type": "GeminiApiFailure", "error_code": "API_HTTP_ERROR", "http_status": 400, "http_status_class": "4xx"},
+    {"error_type": "GeminiApiFailure"},
+    {"error_type": "GeminiCliFailure"},
+    {"error_type": "V4BrokerFailure", "broker_diagnostic": {
+        "replay_status": "BLOCKED", "process_count": 0, "outcome": None, "result_validation": "NOT_EVALUATED"}},
+], ids=["runtime-error", "http-400", "api-missing-code", "cli-missing-code", "broker-fallback"])
+def test_provider_failure_p1_valid_non_5xx_receipt_keeps_cli_nonzero(tmp_path, monkeypatch, diagnostic):
+    """有效回件不可因舊provider分類fallback而掩蓋真正故障。"""
+    from scripts import agy_gemini_outbox as broker
+    first, _, queue, request, retained, summaries = _retained_provider_cycle_fixture(tmp_path, monkeypatch)
+    path = queue / "failed" / f"{request['job_id']}.json"
+    payload = json.loads(path.read_text())
+    for key in ("error_type", "error_code", "http_status", "http_status_class"):
+        payload.pop(key, None)
+    payload.update(diagnostic)
+    assert broker.classify_external_failure(payload) == "PROVIDER_UNAVAILABLE"
+    path.write_text(json.dumps(payload))
+    assert broker.validate_external_failure_receipt(queue, request) == payload
+    before = {p: p.read_bytes() for p in retained}
+    assert coordinator.main() == 1
+    assert summaries[-1]["status"] == "failed" and summaries[-1]["failed"] == 1
+    state = read_run_state(first, queue)
+    assert state["status"] == "failed" and state["last_job_id"] == request["job_id"]
+    assert state["error_type"] == diagnostic["error_type"] and state["transport_attempts"] == 3
+    assert {p: p.read_bytes() for p in retained} == before
+
+
+@pytest.mark.parametrize("http_status", [500, 502, 503, 599])
+def test_provider_failure_p1_real_api_5xx_retains_job_failure(tmp_path, monkeypatch, http_status):
+    """真正API5xx保留單篇失敗與全部歷史，正常週期仍可處理另一任務。"""
+    from scripts import agy_gemini_outbox as broker
+    first, second, queue, request, retained, summaries = _retained_provider_cycle_fixture(tmp_path, monkeypatch)
+    path = queue / "failed" / f"{request['job_id']}.json"
+    payload = json.loads(path.read_text())
+    payload["http_status"] = http_status
+    path.write_text(json.dumps(payload))
+    assert broker.validate_external_failure_receipt(queue, request) == payload
+    before = {p: p.read_bytes() for p in retained}
+    assert coordinator.main() == 0
+    assert summaries[-1]["status"] == "ok" and summaries[-1]["failed"] == 1
+    assert summaries[-1]["complete"] == 0
+    state = read_run_state(first, queue)
+    assert state["status"] == "failed" and state["last_job_id"] == request["job_id"]
+    assert state["transport_attempts"] == 3
+    assert read_run_state(second, queue)["status"] == "active"
+    assert read_run_state(second, queue)["last_job_id"]
+    assert {p: p.read_bytes() for p in retained} == before

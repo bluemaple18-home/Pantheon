@@ -3094,6 +3094,11 @@ def _retained_provider_job_failure(state: dict[str, Any], job_root: Path) -> boo
             request["job_id"] == job_id
             and request["namespace"] == hashlib.sha256(state["run_id"].encode()).hexdigest()[:24]
             and classify_external_failure(failure) == "PROVIDER_UNAVAILABLE"
+            and failure["error_type"] == "GeminiApiFailure"
+            and failure.get("error_code") == "API_HTTP_ERROR"
+            and type(failure.get("http_status")) is int
+            and 500 <= failure["http_status"] <= 599
+            and failure.get("http_status_class") == "5xx"
             and failure["error_type"] == state.get("error_type")
             and failure.get("error_code") == state.get("error_code")
             and state.get("transport_attempts") == request.get("transport_attempt", 0) + 1
