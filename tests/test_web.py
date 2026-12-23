@@ -45,7 +45,7 @@ from scripts.prerender_article_shells import (
 from scripts.update_articles_hub_dates import render_articles_hub_dates
 
 
-ARTICLE_CACHE_TOKEN = "agy-auto-new-v1-20261222-021-01"
+ARTICLE_CACHE_TOKEN = "agy-auto-new-v1-20261223-009-01"
 
 NATIVE_PUBLIC_ARTICLE_PATHS = [
     "/en/articles/astrology/v2-zodiac-aries-work",
@@ -80,6 +80,7 @@ NATIVE_PUBLIC_ARTICLE_PATHS = [
     "/ko/articles/astrology/zodiac-taurus-change-confirmation",
     "/en/articles/astrology/zodiac-gemini-task-handover-questions",
     "/ko/articles/astrology/zodiac-taurus-feedback-expressions",
+    "/en/articles/astrology/zodiac-taurus-team-boundaries",
 ]
 
 INITIAL_FIRST_30_ARTICLE_PATHS = [
