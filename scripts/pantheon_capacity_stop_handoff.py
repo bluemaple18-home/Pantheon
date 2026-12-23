@@ -100,7 +100,7 @@ class _IncidentProof:
     @property
     def reader(self):
         return guard._file_sha256(Path(runtime.__file__)) if (self.terminal_window or self.completed_rollback
-                or self.incident in {runtime.JA503_CAPACITY_INCIDENT, runtime.EB1B_CAPACITY_INCIDENT}) else READER
+                or self.incident in {runtime.JA503_CAPACITY_INCIDENT, runtime.EB1B_CAPACITY_INCIDENT, runtime.COORDINATOR_CAPACITY_INCIDENT}) else READER
 
 
 # 原1828已審定且仍現役的 reader；新operator須能先核對它，再走原交易換版。
@@ -131,6 +131,20 @@ JA503_GUARD_PLIST = "4ab650dddb848b8fb79ef8741bd20f2f52e05b53bbeb0d1fcd72f909106
 JA503_OLD_COALITIONS = dict(zip(runtime.SERVICE_LABELS, (
     (674837, 674838), (674839, 674840), (674845, 674846), (674847, 674848),
     (674841, 674842), (674843, 674844), (652479, 652480),
+), strict=True))
+
+# Owner只核准此事故一次原生交接；保留原1/1、False與UNKNOWN，沿原程序原件及當次cohort核對。
+COORDINATOR_PROOF = _IncidentProof(
+    "capacity-39ecdc79a038aed61607",
+    "23f8edbe8278c6aa4d96ff778d8a71e8a2217ecf0b696522579c9227599828dd",
+    "1f0c854d15fc4fb9c7c272ac3d71097c73cfe35ab81512860a66f78a521945a4",
+    "4d4a55f4949b2045685f227cda909bc01fc83ed6bdf6adca3e91b0056b154a61",
+    "NATIVE_PROMOTION_COORDINATOR_ROLLBACK_UNKNOWN", "ATTENDED_COORDINATOR_HANDOFF",
+    boot_epoch=1797903558,
+)
+COORDINATOR_GUARD_PLIST = "1bc68f70497c5ffc06179cf2493dc410e51909f8db71206a8faef96dc03d90ef"
+COORDINATOR_OLD_COALITIONS = dict(zip(runtime.SERVICE_LABELS, (
+    (88343, 88344), (88345, 88346), (88351, 88352), (88353, 88354), (88347, 88348), (88349, 88350), (20158, 20159),
 ), strict=True))
 
 # Owner 核准的單筆跨重開機交接；原事故與零次恢復計數不改。
@@ -185,6 +199,8 @@ def _restart_manifest_seal(record):
 
 
 def _policy(incident_id):
+    if incident_id == COORDINATOR_PROOF.incident:
+        return COORDINATOR_PROOF
     if incident_id == EB1B_PROOF.incident:
         return EB1B_PROOF
     if incident_id == JA503_PROOF.incident:
@@ -755,7 +771,7 @@ def _handoff_matches(proof, manifest, binding=None):
     require(proof["original_journal_sha256"] == case.resume_journal
             and (case.terminal_window or proof["boot_epoch"] == case.boot_epoch)
             and proof["mode"] == case.mode and proof["original_digest"] == case.original, "結案事故來源不符")
-    if case.completed_rollback or case.incident in {runtime.JA503_CAPACITY_INCIDENT, runtime.EB1B_CAPACITY_INCIDENT}:
+    if case.completed_rollback or case.incident in {runtime.JA503_CAPACITY_INCIDENT, runtime.EB1B_CAPACITY_INCIDENT, runtime.COORDINATOR_CAPACITY_INCIDENT}:
         persisted = activation.load_action_receipt(Path(plan["request"]["transaction_root"]) / "publisher-guard-receipt.json")
         require(persisted["plan"] == plan and persisted["plan_digest"] == handoff["plan_digest"]
                 and proof.get("restart_measurement") == _restart_measurement(persisted, manifest),
@@ -1078,7 +1094,7 @@ def verify_old(request, manifest, commands):
         require(all(guard._same_file_identity(row) for row in incident["plists"].values()),
                 "原七服務封存身分已改變")
     guard_plist = request.launch_agents_dir / f"{GUARD}.plist"
-    expected_guard = (EB1B_GUARD_PLIST if case.incident == runtime.EB1B_CAPACITY_INCIDENT else JA503_GUARD_PLIST if case.incident == runtime.JA503_CAPACITY_INCIDENT else
+    expected_guard = (COORDINATOR_GUARD_PLIST if case.incident == runtime.COORDINATOR_CAPACITY_INCIDENT else EB1B_GUARD_PLIST if case.incident == runtime.EB1B_CAPACITY_INCIDENT else JA503_GUARD_PLIST if case.incident == runtime.JA503_CAPACITY_INCIDENT else
                       ("8f1cf3e1bc9a3cd41be74dd2e692102287e9826c1634ba5984b29acbbd7b2469"
                        if case.completed_rollback else OLD_GUARD_PLIST))
     require(guard._file_sha256(guard_plist) == expected_guard, "原 Guard plist 已漂移")
@@ -1087,7 +1103,7 @@ def verify_old(request, manifest, commands):
     if case.completed_rollback:
         require(all(not row["pids"] for row in services.values()), "完成回退後仍有現行工作")
     else:
-        coalitions = EB1B_COALITIONS if case.incident == runtime.EB1B_CAPACITY_INCIDENT else JA503_OLD_COALITIONS if case.incident == runtime.JA503_CAPACITY_INCIDENT else OLD_COALITIONS
+        coalitions = COORDINATOR_OLD_COALITIONS if case.incident == runtime.COORDINATOR_CAPACITY_INCIDENT else EB1B_COALITIONS if case.incident == runtime.EB1B_CAPACITY_INCIDENT else JA503_OLD_COALITIONS if case.incident == runtime.JA503_CAPACITY_INCIDENT else OLD_COALITIONS
         for label, (resource, jetsam) in coalitions.items():
             require(not services[label]["pids"] and services[label]["coalitions"] ==
                     {"resource": resource, "jetsam": jetsam}, f"重開機載入證據不符：{label}")
@@ -1281,7 +1297,7 @@ def _restart_measurement(receipt, manifest, *, complete=True):
 def record_restart_sample(request, receipt, manifest, phase):
     """只對本事故沿原交易取樣；重入保留首次基線與全部高水位。"""
     authority = receipt["plan"].get("guard_stop_authority", {})
-    if authority.get("incident_id") not in {RESTART_RESERVE_PROOF.incident, JA503_PROOF.incident, EB1B_PROOF.incident}:
+    if authority.get("incident_id") not in {RESTART_RESERVE_PROOF.incident, JA503_PROOF.incident, EB1B_PROOF.incident, COORDINATOR_PROOF.incident}:
         return None
     prior = [row for row in receipt["events"] if row["action"] == "restart-capacity-sample"]
     require(prior or (phase == "before-bootstrap" and not any(
@@ -1339,7 +1355,7 @@ def finalize(request, receipt, manifest, commands):
                   guard._snapshot(roots["queue_root"], state, roots["log_root"],
                                   expected_idle_labels=frozenset(runtime.SERVICE_LABELS[:-1])))
         restart_measurement = None
-        if case.completed_rollback or case.incident in {runtime.JA503_CAPACITY_INCIDENT, runtime.EB1B_CAPACITY_INCIDENT}:
+        if case.completed_rollback or case.incident in {runtime.JA503_CAPACITY_INCIDENT, runtime.EB1B_CAPACITY_INCIDENT, runtime.COORDINATOR_CAPACITY_INCIDENT}:
             record_restart_sample(request, receipt, manifest, "finalize")
             restart_measurement = _restart_measurement(receipt, manifest)
             # 容量盤點期間 EX 已排除真工作；在程序證明前重驗原 bootstrap cohort。
@@ -1399,7 +1415,7 @@ def finalize(request, receipt, manifest, commands):
                  "mode": case.mode, "original_digest": case.original}
         if case.incident == runtime.EB1B_CAPACITY_INCIDENT:
             proof["postboot_epoch"] = _eb1b_epoch(path)
-        if case.completed_rollback or case.incident in {runtime.JA503_CAPACITY_INCIDENT, runtime.EB1B_CAPACITY_INCIDENT}:
+        if case.completed_rollback or case.incident in {runtime.JA503_CAPACITY_INCIDENT, runtime.EB1B_CAPACITY_INCIDENT, runtime.COORDINATOR_CAPACITY_INCIDENT}:
             proof["restart_measurement"] = restart_measurement
         if case.terminal_window:
             proof["capacity"] = sample

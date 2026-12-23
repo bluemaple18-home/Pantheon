@@ -353,12 +353,12 @@ def test_completed_rollback_finalizer_and_real_runtime_reader_share_one_proof(co
         cap.runtime._assert_capacity_stop_not_pending()
 
 
-@pytest.fixture
-def rollback_unknown_handoff(completed_rollback, monkeypatch):
+@pytest.fixture(params=["capacity-2e2ad5a55b8d8aa215de", "capacity-39ecdc79a038aed61607"])
+def rollback_unknown_handoff(completed_rollback, monkeypatch, request):
     """只在合成目錄綁定新事故；不改原事故的自動授權或計次。"""
     c = completed_rollback
     incident = deepcopy(c.incident)
-    incident.update(incident_id="capacity-2e2ad5a55b8d8aa215de",
+    incident.update(incident_id=request.param,
         authorization_blocker="partial_recovery_rollback_unknown",
         recovery_failure="restart_measurement_outside_reserve", rollback_action_receipt=None,
         rollback={"reason": "runtime_shutdown_lease_unavailable", "services": {}, "status": "ROLLBACK_UNKNOWN"})
@@ -377,10 +377,12 @@ def rollback_unknown_handoff(completed_rollback, monkeypatch):
         journals[action] = cap.guard._file_sha256(journal)
     snapshot = json.loads(c.state.read_text()); snapshot["recovery_incident"] = incident
     write(c.state, snapshot)
+    current = request.param == "capacity-39ecdc79a038aed61607"
     proof = cap._IncidentProof(incident["incident_id"], cap.original_digest(incident),
-        journals["stop"], journals["resume"], "NATIVE_PROMOTION_JA503_ROLLBACK_UNKNOWN", "ATTENDED_JA503_HANDOFF",
-        boot_epoch=90)
-    monkeypatch.setattr(cap, "JA503_PROOF", proof, raising=False)
+        journals["stop"], journals["resume"],
+        "NATIVE_PROMOTION_COORDINATOR_ROLLBACK_UNKNOWN" if current else "NATIVE_PROMOTION_JA503_ROLLBACK_UNKNOWN",
+        "ATTENDED_COORDINATOR_HANDOFF" if current else "ATTENDED_JA503_HANDOFF", boot_epoch=90)
+    monkeypatch.setattr(cap, "COORDINATOR_PROOF" if current else "JA503_PROOF", proof, raising=False)
     return SimpleNamespace(queue=c.queue, state=c.state, manifest=c.manifest, incident=incident, proof=proof)
 
 
@@ -417,3 +419,18 @@ def test_single_incident_restart_measurement_uses_original_reserve(rollback_unkn
     with pytest.raises(cap.Preserve, match="超出原預留"):
         cap.record_restart_sample(request, receipt, c.manifest, "after-bootstrap:" + cap.runtime.SERVICE_LABELS[0])
     assert c.state.read_bytes() == before
+
+@pytest.mark.parametrize("finalizer_fault", [None, "over_budget", "missing_baseline", "wrong_plan"])
+def test_unknown_rollback_finalizer_and_real_reader_keep_original(
+    rollback_unknown_handoff, tmp_path, monkeypatch, finalizer_fault
+):
+    """同型UNKNOWN事故共用原finalizer與正式reader；原1/1與未知歷史不可改。"""
+    c = rollback_unknown_handoff
+    proof = SimpleNamespace(**vars(c.proof), completed_rollback=False,
+        terminal_window=False, reader=cap.guard._file_sha256(Path(cap.runtime.__file__)))
+    c.proof = proof
+    name = "COORDINATOR_PROOF" if c.incident["incident_id"] == cap.runtime.COORDINATOR_CAPACITY_INCIDENT else "JA503_PROOF"
+    monkeypatch.setattr(cap, name, proof)
+    test_completed_rollback_finalizer_and_real_runtime_reader_share_one_proof(
+        c, tmp_path, monkeypatch, finalizer_fault
+    )

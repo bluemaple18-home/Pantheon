@@ -46,6 +46,7 @@ POSTBOOT_CAPACITY_INCIDENT = "capacity-e6c3fc8f048ccfd65d62"
 FAILED_RESUME_CAPACITY_INCIDENT = "capacity-9cda989bd741e1446ef5"
 RESTART_RESERVE_CAPACITY_INCIDENT = "capacity-027ad7125d0cc3455ca1"
 JA503_CAPACITY_INCIDENT = "capacity-2e2ad5a55b8d8aa215de"
+COORDINATOR_CAPACITY_INCIDENT = "capacity-39ecdc79a038aed61607"
 EB1B_CAPACITY_INCIDENT = "capacity-eb1b61f8c43fe1412da6"
 
 
@@ -85,7 +86,7 @@ def _sync_attended_capacity_recovery(
     plists = incident.get("plists")
     terminal_window = incident.get("incident_id") == ATTENDED_CAPACITY_INCIDENT
     current_handoff = terminal_window or incident.get("incident_id") in {
-        FAILED_RESUME_CAPACITY_INCIDENT, RESTART_RESERVE_CAPACITY_INCIDENT, JA503_CAPACITY_INCIDENT, EB1B_CAPACITY_INCIDENT}
+        FAILED_RESUME_CAPACITY_INCIDENT, RESTART_RESERVE_CAPACITY_INCIDENT, JA503_CAPACITY_INCIDENT, EB1B_CAPACITY_INCIDENT, COORDINATOR_CAPACITY_INCIDENT}
     expected_result = "ATTENDED_FAILED_RESUME_HANDOFF" if current_handoff else "ATTENDED_POSTBOOT_RECONCILED"
     if terminal_window:
         expected_result = "ATTENDED_D648_TERMINAL_HANDOFF"
@@ -95,6 +96,8 @@ def _sync_attended_capacity_recovery(
         expected_result = "ATTENDED_JA503_HANDOFF"
     if incident.get("incident_id") == EB1B_CAPACITY_INCIDENT:
         expected_result = "ATTENDED_DEFERRED_STOP_POSTBOOT_HANDOFF"
+    if incident.get("incident_id") == COORDINATOR_CAPACITY_INCIDENT:
+        expected_result = "ATTENDED_COORDINATOR_HANDOFF"
     if current_handoff:
         # 沿用原 helper 的同事故權威與換版 proof；不另設放行開關。
         try:
@@ -361,7 +364,7 @@ def _assert_capacity_stop_not_pending() -> None:
             or "attended_recovery" in incident
             or incident.get("incident_id") in {
                 POSTBOOT_CAPACITY_INCIDENT, FAILED_RESUME_CAPACITY_INCIDENT, ATTENDED_CAPACITY_INCIDENT,
-                RESTART_RESERVE_CAPACITY_INCIDENT, JA503_CAPACITY_INCIDENT, EB1B_CAPACITY_INCIDENT}
+                RESTART_RESERVE_CAPACITY_INCIDENT, JA503_CAPACITY_INCIDENT, EB1B_CAPACITY_INCIDENT, COORDINATOR_CAPACITY_INCIDENT}
         ):
             if incident.get("incident_id") == ATTENDED_CAPACITY_INCIDENT:
                 try:
