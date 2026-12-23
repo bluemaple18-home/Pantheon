@@ -2,6 +2,13 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1891] - 2026-12-23
+
+- Release tag：v0.3.1891
+- 發布範圍：沿既有 Guard 交接單筆 capacity-39ecdc79a038aed61607，保留原 1/1、UNKNOWN 與動作收據；英韓原排程配置各 15 篇。
+- 修復：coordinator 只隔離已驗證的 API 5xx 單篇失敗，其他有效故障回件維持非零；不改模型、寫作或檢查規則。
+- 驗證：32 項 coordinator 直接回歸與 57 項交接／reader 回歸；正式復機與自動發文驗收沿本輪原生交易收據另記。
+
 ## [0.3.1890] - 2026-12-23
 
 - Release tag：`v0.3.1890`
