@@ -3537,9 +3537,10 @@ def _pg_cancel_quiesce_locked(request, receipt, commands):
     disabled = _pg_activation().read_disabled_service_labels(labels, runner=commands)
     events = receipt["events"]
     if request.admission_mode == "operator_stopped":
-        _pg_require(not attempted_push and all(v["topology"] == "ABSENT" for v in observed.values())
+        _pg_require(not receipt.get("touched_labels") and all(v["topology"] == "ABSENT" for v in observed.values())
                     and disabled == set(labels) and not any(e["action"] in {
-                        "quiesce-disable", "quiesce-bootout", "quiesce-enable", "quiesce-bootstrap"} for e in events)
+                        "quiesce-disable", "quiesce-bootout", "quiesce-enable", "quiesce-bootstrap",
+                        "install-plist", "enable-service", "bootout", "bootstrap"} for e in events)
                     and not os.path.lexists(Path(old["publisher_state_root"]) / "push-outcome-unresolved.json"),
                     "stopped cancel authority changed; same-receipt recovery required")
         receipt["status"] = "CANCELLED"

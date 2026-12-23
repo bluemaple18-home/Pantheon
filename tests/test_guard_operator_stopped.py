@@ -202,3 +202,20 @@ def test_stopped_apply_partial_install_recovers_original_receipt_without_repush(
     result = p.recover_publisher_guard(req, expected_plan_digest=planned['plan_digest'], runner=runner)
     assert result['status'] == 'HEALTHY' and len(c.runner.push_under_ex) == 1
     assert c.runner.disabled == set() and all(c.runner.loaded.values())
+
+
+def test_stopped_rejected_source_push_cancels_without_restart_or_retry(case):
+    c = case
+    p.quiesce_publisher_guard(qrequest(c), runner=c.runner)
+    req = replace(c.request, controlled_quiesce=True, push_source=True, release_tag='v0.0.9', lock_budget_seconds=60)
+    runner = release_runner(c)
+    planned = p.plan_publisher_guard(req, runner=runner)
+    p.prepare_publisher_guard(req, expected_plan_digest=planned['plan_digest'], runner=runner)
+    c.runner.push_behavior = 'rejected'
+    with pytest.raises(p.PromotionError, match='source push remote OLD/UNKNOWN'):
+        p.apply_publisher_guard(req, expected_plan_digest=planned['plan_digest'], runner=runner)
+    assert c.receipt()['status'] == 'CANCELLED'
+    assert not c.receipt()['touched_labels']
+    assert all(not v for v in c.runner.loaded.values()) and c.runner.disabled == set(m.SERVICE_LABELS)
+    assert len(c.runner.push_under_ex) == 1 and not c.runner.mutations()
+    assert not c.barrier.exists()
