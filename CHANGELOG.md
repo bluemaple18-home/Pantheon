@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1894] - 2026-12-23
+
+- Release tag：`v0.3.1894`
+- 公開文章總數：1357
+- 發布範圍：只補原 Guard 的 `operator_stopped` 接續入口；七服務已 ABSENT 且 disabled 時，重驗原權威、真排他鎖與無殘留程序後沿原換版流程繼續。取消保持原停服狀態。
+- 保留原事故 1/1、舊收據與英韓各 15 篇原排程；模型、寫作及檢查規則不變。正式復機與公開正文驗收另依原交易收據記錄。
+- 證據：`/Volumes/VibeCode/Development/Codex-Worktrees/pantheon-guard-stop-seven-20261223/.work/guard-stopped-entry-20261223`
+
 ## [0.3.1893] - 2026-12-23
 
 - Release tag：`v0.3.1893`

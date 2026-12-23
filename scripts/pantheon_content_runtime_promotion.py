@@ -2772,7 +2772,7 @@ def _pg_quiesce_request_payload(payload):
 
 
 def _pg_q_roots(request):
-    _pg_require(request.admission_mode in {"passive", "supervised_pause"}, "quiesce admission mode invalid")
+    _pg_require(request.admission_mode in {"passive", "supervised_pause", "operator_stopped"}, "quiesce admission mode invalid")
     _pg_require(type(request.capacity_stop_handoff) is bool, "capacity_stop_handoff must be an explicit boolean")
     _pg_require(not request.capacity_stop_handoff or request.admission_mode == "passive",
                 "capacity stop handoff requires passive quiesce")
@@ -2993,8 +2993,10 @@ def _pg_q_authority(request, receipt, commands, *, current_old=True, capacity_st
                     _pg_require(_pg_activation().capture_file_identity(Path(identity["path"])) == identity,
                                 "quiesce previous authority drift")
     _pg_require(set(authority["original_services"]) == set(runtime_manifest.SERVICE_LABELS)
-                and all(item["topology"] == "LOADED" for item in authority["original_services"].values())
-                and authority["original_disabled"] == [], "quiesce original topology invalid")
+                and all(item["topology"] == ("ABSENT" if request.admission_mode == "operator_stopped" else "LOADED")
+                        for item in authority["original_services"].values())
+                and authority["original_disabled"] == (sorted(runtime_manifest.SERVICE_LABELS)
+                    if request.admission_mode == "operator_stopped" else []), "quiesce original topology invalid")
     return old, authority
 
 
@@ -3411,10 +3413,12 @@ def _pg_q_proof(request, commands, *, paused=True, capacity_stop_target=None, re
     _pg_require(proof.get("lease") == {key: authority["files"]["shutdown_lease"][key]
                                       for key in ("device", "inode")}, "quiesce EX proof lineage mismatch")
     events = proof.get("owned_events", [])
-    _pg_require(len(events) == 2 * len(labels) and all(event.get("outcome") == "READBACK"
+    stopped = qrequest.admission_mode == "operator_stopped"
+    _pg_require(len(events) == (0 if stopped else 2 * len(labels)) and all(event.get("outcome") == "READBACK"
                 and event.get("returncode") == 0 and event in receipt["events"] for event in events)
                 and {(event["action"], event["label"]) for event in events}
-                == {(action, label) for label in labels for action in ("quiesce-disable", "quiesce-bootout")},
+                == (set() if stopped else {(action, label) for label in labels
+                    for action in ("quiesce-disable", "quiesce-bootout")}),
                 "quiesce owned readbacks incomplete")
     _pg_require(all(event["label"] in event.get("disabled_after", [])
                     if event["action"] == "quiesce-disable" else event.get("after", {}).get("topology") == "ABSENT"
@@ -3424,6 +3428,18 @@ def _pg_q_proof(request, commands, *, paused=True, capacity_stop_target=None, re
     if qrequest.capacity_stop_handoff:
         _pg_require(all(event.get("phase") == "ex" for event in events),
                     "capacity stop handoff requires EX-only quiesce controls")
+    if stopped:
+        # 已停用由本入口重新實測，不冒充本交易曾執行 disable／bootout。
+        controls = {"quiesce-disable", "quiesce-bootout", "quiesce-enable", "quiesce-bootstrap"}
+        ex = [e for e in receipt["events"] if e["action"] == "quiesce-acquire-ex"]
+        boundaries = [e for e in receipt["events"] if e["action"] == "quiesce-process-boundary"]
+        _pg_require(not any(e["action"] in controls for e in receipt["events"])
+                    and len(ex) == 1 and ex[0].get("outcome") == "READBACK"
+                    and ex[0].get("lease") == proof["lease"] and len(boundaries) == 2
+                    and all(e.get("outcome") == "READBACK" and e.get("result", {}).get("status") == "OBSERVED"
+                        and e["result"].get("active") == [] and e["result"].get("resample_required") is False
+                        and receipt["events"].index(e) > receipt["events"].index(ex[0]) for e in boundaries),
+                    "stopped admission EX/process evidence incomplete")
     if mode == "supervised_pause":
         actual = [e for e in receipt["events"] if e["action"] in {"quiesce-disable", "quiesce-bootout"}]
         _pg_require(events == actual and [(e["action"], e["label"], e.get("phase")) for e in events[:2]] == [
@@ -3520,6 +3536,15 @@ def _pg_cancel_quiesce_locked(request, receipt, commands):
     observed = _pg_observe(request, commands, labels)
     disabled = _pg_activation().read_disabled_service_labels(labels, runner=commands)
     events = receipt["events"]
+    if request.admission_mode == "operator_stopped":
+        _pg_require(not attempted_push and all(v["topology"] == "ABSENT" for v in observed.values())
+                    and disabled == set(labels) and not any(e["action"] in {
+                        "quiesce-disable", "quiesce-bootout", "quiesce-enable", "quiesce-bootstrap"} for e in events)
+                    and not os.path.lexists(Path(old["publisher_state_root"]) / "push-outcome-unresolved.json"),
+                    "stopped cancel authority changed; same-receipt recovery required")
+        receipt["status"] = "CANCELLED"
+        _pg_save(request, receipt)
+        return receipt
     owns = lambda action, label: any(e["action"] == action and e.get("label") == label for e in events)
     for label in labels:
         _pg_require(observed[label]["topology"] != "UNKNOWN", "cancel topology UNKNOWN")
@@ -3624,9 +3649,11 @@ def quiesce_publisher_guard(request: PublisherGuardQuiesceRequest, *, runner=Non
         before = _pg_q_remote(request, commands)
         labels = runtime_manifest.SERVICE_LABELS
         observed = _pg_observe(request, commands, labels)
-        _pg_require(all(row["topology"] == "LOADED" for row in observed.values()), "quiesce requires LOADED old services")
+        stopped = request.admission_mode == "operator_stopped"
+        _pg_require(all(row["topology"] == ("ABSENT" if stopped else "LOADED") for row in observed.values()),
+                    "quiesce old topology does not match admission mode")
         disabled = sorted(_pg_activation().read_disabled_service_labels(labels, runner=commands))
-        _pg_require(not disabled, "quiesce requires enabled old services")
+        _pg_require(disabled == (sorted(labels) if stopped else []), "quiesce disabled admission mismatch")
     request.transaction_root.mkdir(mode=0o700)
     _pg_activation()._fsync_directory(request.transaction_root.parent)
     with _pg_controller_lock(request), _pg_watchdog(request.wait_timeout_seconds):
@@ -3655,7 +3682,7 @@ def quiesce_publisher_guard(request: PublisherGuardQuiesceRequest, *, runner=Non
                 _pg_q_publisher_boundary(request, receipt, commands, old, capture=True)
                 _pg_q_stop(request, receipt, commands, PUBGUARD_LABELS[0], phase="pre-ex-publisher")
                 publisher_terminal = _pg_q_publisher_boundary(request, receipt, commands, old)
-            else:
+            elif not stopped:
                 while not _pg_q_idle(_pg_observe(request, commands, labels)):
                     _pg_require(time.monotonic() < commands.deadline, "natural publisher round wait timeout")
                     time.sleep(min(0.1, max(0, commands.deadline - time.monotonic())))
@@ -3666,7 +3693,7 @@ def quiesce_publisher_guard(request: PublisherGuardQuiesceRequest, *, runner=Non
             if request.capacity_stop_handoff:
                 _pg_require(stop_authority == files["guard_stop_authority"],
                             "capacity stop handoff authority changed before EX")
-            ex_event = _pg_event(request, receipt, "quiesce-acquire-ex", timeout_seconds=5) if supervised else None
+            ex_event = _pg_event(request, receipt, "quiesce-acquire-ex", timeout_seconds=5) if (supervised or stopped) else None
             with runtime_manifest.runtime_shutdown_lease(Path(old["publisher_state_root"]), timeout_seconds=5) as fd:
                 acquired = True
                 held = os.fstat(fd)
@@ -3677,14 +3704,18 @@ def quiesce_publisher_guard(request: PublisherGuardQuiesceRequest, *, runner=Non
                     _pg_finish(request, receipt, ex_event, lease=lease)
                 _pg_q_authority(request, receipt, commands)
                 _pg_require(_pg_activation().read_disabled_service_labels(labels, runner=commands)
-                            == ({PUBGUARD_LABELS[0]} if supervised else set()),
+                            == (set(labels) if stopped else {PUBGUARD_LABELS[0]} if supervised else set()),
                             "quiesce disabled drift under EX")
                 if request.capacity_stop_handoff:
                     # 保留全量即時容量查證，放在最終程序取樣之前；其後仍重核原權威。
                     _pg_capacity_stop_match(old, stop_authority)
-                remaining = tuple(label for label in labels if not supervised or label != PUBGUARD_LABELS[0])
-                _pg_q_wait_idle(request, receipt, commands, remaining,
-                                absent_labels=(PUBGUARD_LABELS[0],) if supervised else ())
+                remaining = () if stopped else tuple(label for label in labels if not supervised or label != PUBGUARD_LABELS[0])
+                if not stopped:
+                    _pg_q_wait_idle(request, receipt, commands, remaining,
+                                    absent_labels=(PUBGUARD_LABELS[0],) if supervised else ())
+                else:
+                    _pg_require(all(row["topology"] == "ABSENT" for row in
+                                    _pg_observe(request, commands, labels).values()), "stopped service loaded under EX")
                 _pg_q_no_processes(request, receipt, commands, old)
                 if request.capacity_stop_handoff:
                     terminal_boot = _pg_capacity_stop().verify_old(request, old, commands)
@@ -3712,7 +3743,9 @@ def quiesce_publisher_guard(request: PublisherGuardQuiesceRequest, *, runner=Non
                      "observed": observed, "disabled": disabled,
                      "owned_events": [dict(e) for e in receipt["events"]
                                       if e["action"] in {"quiesce-disable", "quiesce-bootout"}]}
-            if supervised:
+            if stopped:
+                proof["admission_mode"] = request.admission_mode
+            elif supervised:
                 proof.update(admission_mode=request.admission_mode, publisher_terminal=dict(publisher_terminal))
             receipt["quiesce"].update(proof=proof, proof_digest=_json_digest(proof))
             receipt["status"] = "QUIESCED"
@@ -4016,8 +4049,12 @@ def _pg_enable_target(request, receipt, commands, label):
     if label not in plan.get("previous_disabled", []):
         return
     if request.controlled_quiesce:
-        _pg_require(any(event["action"] == "quiesce-disable" and event.get("label") == label
-                        for event in plan["quiesce"]["proof"]["owned_events"]), "enable label not owned by quiesce")
+        q = plan["quiesce"]
+        adopted = (q["proof"].get("admission_mode") == "operator_stopped"
+                   and label in q["authority"]["original_disabled"]
+                   and q["authority"]["original_services"][label]["topology"] == "ABSENT")
+        _pg_require(adopted or any(event["action"] == "quiesce-disable" and event.get("label") == label
+                        for event in q["proof"]["owned_events"]), "enable label not owned by quiesce")
     path = request.launch_agents_dir / f"{label}.plist"
     _pg_require(file_sha256(path) == plan["staged_plists"][label]["sha256"], "enable requires installed target")
     disabled = _pg_activation().read_disabled_service_labels(_pg_target_labels(plan), runner=commands)
