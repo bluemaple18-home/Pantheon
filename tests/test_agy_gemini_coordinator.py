@@ -14673,3 +14673,193 @@ def _parse_installed_coordinator_arguments(arguments: list[str]):
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(sys, "argv", arguments[19:])
         return coordinator.parse_args()
+
+
+# 本輪503語意接線：僅隔離queue／原回件讀者，不送provider或發文。
+def _retained_provider_cycle_fixture(tmp_path, monkeypatch, *, tick_override=None, process_override=None, cycle_kwargs=None, foreign_namespace=False):
+    import sys
+    from scripts import agy_gemini_outbox as broker
+    actor = tmp_path / "actor"
+    actor.mkdir()
+    monkeypatch.setattr(coordinator.pipeline, "CREATE_INPUT_REPO_ROOT", actor)
+    queue = tmp_path / "queue"
+    first = tmp_path / "runs" / "isolated-a-provider"
+    second = tmp_path / "runs" / "isolated-z-next"
+    _write_brief(first, first.name)
+    _write_brief(second, second.name)
+    register_run(first, queue)
+    register_run(second, queue)
+    namespace = "unrelated-source" if foreign_namespace else hashlib.sha256(first.name.encode()).hexdigest()[:24]
+    job_root = queue / "lanes/new" if (cycle_kwargs or {}).get("lane_mode") else queue
+    if (cycle_kwargs or {}).get("lane_mode"):
+        monkeypatch.setattr(coordinator.publisher, "legacy_article_ids", lambda _repo: set())
+    receipts = []
+    # 現役503收據的封閉欄位重建；job／hash綁私有request，三份歷史皆為隔離fixture。
+    for attempt in range(3):
+        request = broker.create_external_request(job_root, namespace=namespace, role="writer",
+            model="gemini-3.5-flash-lite", prompt="隔離503接線fixture",
+            response_schema={"type": "object"}, transport_attempt=attempt)
+        jid = request["job_id"]
+        (job_root / "archive").mkdir(exist_ok=True)
+        (job_root / "outbox" / f"{jid}.json").rename(job_root / "archive" / f"{jid}.json")
+        failed = job_root / "failed" / f"{jid}.json"
+        failed.parent.mkdir(exist_ok=True)
+        failed.write_text(json.dumps({"schema_version": 1, "job_id": jid,
+            "request_sha256": request["request_sha256"], "completed_at": "2026-12-23T02:51:24+08:00",
+            "error_type": "GeminiApiFailure", "error_code": "API_HTTP_ERROR",
+            "http_status": 503, "http_status_class": "5xx", "failure_category": "PROVIDER_UNAVAILABLE"}))
+        receipts.extend([job_root / "archive" / f"{jid}.json", failed])
+    retained = {p: p.read_bytes() for p in receipts}
+    def tick(run_dir, root):
+        if run_dir == first.resolve():
+            return broker.consume_external_response(root, request)
+        pending = broker.create_external_request(root,
+            namespace=hashlib.sha256(second.name.encode()).hexdigest()[:24], role="writer",
+            model="gemini-3.5-flash-lite", prompt="另一筆原流程工作",
+            response_schema={"type": "object"})
+        return broker.consume_external_response(root, pending)
+    actual_cycle = coordinator.cycle_once
+    summaries = []
+    def complete_cycle(*args, **kwargs):
+        kwargs.update(cycle_kwargs or {})
+        result = actual_cycle(*args, **kwargs, tick=tick_override or tick,
+                              process=process_override or (lambda *_args, **_kwargs: {"status": "idle"}))
+        summaries.append(result)
+        return result
+    monkeypatch.delenv("PANTHEON_FORMAL_RUNTIME", raising=False)
+    monkeypatch.delenv("PANTHEON_CONTENT_LOCALE_POLICY_FILE", raising=False)
+    monkeypatch.setenv("AGY_GEMINI_NEW_ONLY", "0")
+    monkeypatch.setattr(coordinator, "cycle_once", complete_cycle)
+    monkeypatch.setattr(sys, "argv", ["coordinator", "--queue-root", str(queue),
+                                      "--repo-root", str(actor), "cycle"])
+    return first, second, queue, request, retained, summaries
+
+
+def test_provider_failure_real_receipts_complete_cycle_cli_stays_healthy(tmp_path, monkeypatch):
+    first, second, queue, request, retained, summaries = _retained_provider_cycle_fixture(tmp_path, monkeypatch)
+    assert coordinator.main() == 0
+    result = summaries[-1]
+    assert result["status"] == "ok" and result["failed"] == 1 and result["active"] == 1
+    state = read_run_state(first, queue)
+    assert state["status"] == "failed" and state["last_job_id"] == request["job_id"]
+    assert state["failure_category"] == "PROVIDER_UNAVAILABLE" and state["transport_attempts"] == 3
+    assert {p: p.read_bytes() for p in retained} == retained
+    assert not (queue / "outbox" / f"{request['job_id']}.json").exists()
+    following = read_run_state(second, queue)
+    assert following["status"] == "active" and following["last_job_id"]
+    assert not (second / "review.json").exists() and result["complete"] == 0
+
+
+def test_provider_failure_without_trusted_receipt_still_fails_cycle_cli(tmp_path, monkeypatch):
+    first, second, queue, request, retained, summaries = _retained_provider_cycle_fixture(tmp_path, monkeypatch)
+    (queue / "failed" / f"{request['job_id']}.json").write_text('{"schema_version": 1}')
+    assert coordinator.main() == 1
+    assert summaries[-1]["status"] == "failed"
+    assert read_run_state(first, queue)["error_type"] == "InvalidFailureReceipt"
+
+
+@pytest.mark.parametrize("damage", ["missing_archive", "wrong_source", "wrong_hash", "symlink"])
+def test_provider_failure_untrusted_source_keeps_cycle_exit_one(tmp_path, monkeypatch, damage):
+    from scripts import agy_gemini_outbox as broker
+    first, _, queue, request, _, summaries = _retained_provider_cycle_fixture(tmp_path, monkeypatch)
+    archive = queue / "archive" / f"{request['job_id']}.json"
+    failure = queue / "failed" / f"{request['job_id']}.json"
+    if damage == "missing_archive":
+        archive.unlink()
+    elif damage == "wrong_source":
+        foreign = broker.build_external_request(namespace="unrelated-source", role="writer",
+            model=request["model"], prompt=request["prompt"], response_schema=request["response_schema"],
+            transport_attempt=2)
+        archive.write_text(json.dumps(foreign))
+    elif damage == "wrong_hash":
+        payload = json.loads(failure.read_text())
+        payload["request_sha256"] = "0" * 64
+        failure.write_text(json.dumps(payload))
+    else:
+        original = archive.with_suffix(".original")
+        archive.rename(original)
+        archive.symlink_to(original)
+    assert coordinator.main() == 1
+    assert summaries[-1]["status"] == "failed"
+    assert read_run_state(first, queue)["status"] == "failed"
+
+
+@pytest.mark.parametrize("code,category", [("API_TRANSPORT_ERROR", "NETWORK"), ("API_RATE_LIMITED", "QUOTA")])
+def test_provider_failure_other_category_remains_cycle_failure(tmp_path, monkeypatch, code, category):
+    first, _, queue, request, _, summaries = _retained_provider_cycle_fixture(tmp_path, monkeypatch)
+    path = queue / "failed" / f"{request['job_id']}.json"
+    payload = json.loads(path.read_text())
+    payload.pop("http_status")
+    payload.pop("http_status_class")
+    payload.update(error_code=code, failure_category=category)
+    path.write_text(json.dumps(payload))
+    assert coordinator.main() == 1
+    assert summaries[-1]["status"] == "failed"
+    assert read_run_state(first, queue)["status"] == "failed"
+
+
+@pytest.mark.parametrize("fault", ["unknown_tick", "runner_failed", "runner_json"])
+def test_provider_failure_does_not_hide_real_cycle_fault(tmp_path, monkeypatch, fault):
+    def unknown(*_args):
+        raise RuntimeError("隔離未知故障")
+    def broken_process(*_args, **_kwargs):
+        if fault == "runner_json":
+            raise json.JSONDecodeError("隔離runner故障", "{", 0)
+        return {"status": "failed", "error_type": "RuntimeError"}
+    _, _, _, _, _, summaries = _retained_provider_cycle_fixture(
+        tmp_path, monkeypatch, tick_override=unknown if fault == "unknown_tick" else None,
+        process_override=broken_process)
+    assert coordinator.main() == 1
+    assert summaries[-1]["status"] == "failed"
+
+
+def test_provider_failure_second_advance_uses_same_retained_contract(tmp_path, monkeypatch):
+    from scripts import agy_gemini_outbox as broker
+    cycle_function = coordinator.cycle_once
+    original = _retained_provider_cycle_fixture(tmp_path, monkeypatch)
+    first, second, queue, request, retained, _ = original
+    calls = 0
+    def tick(run_dir, root):
+        nonlocal calls
+        if run_dir == first.resolve():
+            calls += 1
+            if calls == 1:
+                raise broker.ExternalJobPending(request["job_id"])
+            return broker.consume_external_response(root, request)
+        raise broker.ExternalJobPending("1" * 40)
+    # 直接以原完整cycle重走同一輪的runner後advance，不建立任何provider呼叫。
+    monkeypatch.setattr(coordinator, "cycle_once", lambda *args, **kwargs: cycle_function(
+        *args, **kwargs, tick=tick, process=lambda *_args, **_kwargs: {"status": "processed"}))
+    assert coordinator.main() == 0
+    assert calls == 2
+    state = read_run_state(first, queue)
+    assert state["status"] == "failed" and state["transport_attempts"] == 3
+    assert {p: p.read_bytes() for p in retained} == retained
+
+
+def test_provider_failure_advance_still_reports_job_failed(tmp_path, monkeypatch):
+    from scripts import agy_gemini_outbox as broker
+    first, _, queue, request, _, _ = _retained_provider_cycle_fixture(tmp_path, monkeypatch)
+    state = read_run_state(first, queue)
+    assert coordinator._advance(queue, state, lambda *_: broker.consume_external_response(queue, request)) == "failed"
+    assert state["status"] == "failed"
+
+
+def test_provider_failure_valid_receipt_for_foreign_run_is_not_softened(tmp_path, monkeypatch):
+    _, _, _, _, _, summaries = _retained_provider_cycle_fixture(tmp_path, monkeypatch, foreign_namespace=True)
+    assert coordinator.main() == 1
+    assert summaries[-1]["status"] == "failed"
+
+
+@pytest.mark.parametrize("cycle_kwargs", [{"lane_mode": True}, {"new_only": True}])
+def test_provider_failure_original_lane_and_new_only_paths(tmp_path, monkeypatch, cycle_kwargs):
+    first, second, queue, request, retained, summaries = _retained_provider_cycle_fixture(
+        tmp_path, monkeypatch, cycle_kwargs=cycle_kwargs)
+    assert coordinator.main() == 0
+    assert summaries[-1]["status"] == "ok" and summaries[-1]["failed"] == 1
+    assert read_run_state(first, queue)["status"] == "failed"
+    assert {p: p.read_bytes() for p in retained} == retained
+    assert coordinator.main() == 0
+    assert read_run_state(second, queue)["status"] == "active"
+    assert read_run_state(second, queue)["last_job_id"]
+    assert {p: p.read_bytes() for p in retained} == retained

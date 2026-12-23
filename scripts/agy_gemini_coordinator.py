@@ -29,6 +29,7 @@ from scripts import pantheon_content_runtime_manifest as formal_runtime
 from scripts.agy_gemini_outbox import (
     ExternalJobFailed,
     ExternalJobPending,
+    MAX_EXTERNAL_REQUEST_ARTIFACT_BYTES,
     OUTBOX_MAX_TRANSPORT_RETRIES,
     SHA256_PATTERN,
     atomic_write_json,
@@ -3070,6 +3071,38 @@ def _advance(
     state.pop("transport_attempts", None)
     _write_state(queue_root, state)
     return "complete"
+
+
+def _retained_provider_job_failure(state: dict[str, Any], job_root: Path) -> bool:
+    """只將原回件已驗證且已留存的 provider 工作失敗與週期故障分開。"""
+    job_id = state.get("last_job_id")
+    if (
+        state.get("status") != "failed"
+        or state.get("failure_category") != "PROVIDER_UNAVAILABLE"
+        or not isinstance(job_id, str)
+        or JOB_ID_PATTERN.fullmatch(job_id) is None
+    ):
+        return False
+    try:
+        request = read_closed_json_artifact(
+            job_root / "archive" / f"{job_id}.json",
+            max_bytes=MAX_EXTERNAL_REQUEST_ARTIFACT_BYTES,
+            label="retained provider request",
+        )
+        failure = validate_external_failure_receipt(job_root, request)
+        return (
+            request["job_id"] == job_id
+            and request["namespace"] == hashlib.sha256(state["run_id"].encode()).hexdigest()[:24]
+            and classify_external_failure(failure) == "PROVIDER_UNAVAILABLE"
+            and failure["error_type"] == state.get("error_type")
+            and failure.get("error_code") == state.get("error_code")
+            and state.get("transport_attempts") == request.get("transport_attempt", 0) + 1
+            and not any((job_root / folder / f"{job_id}.json").exists()
+                        for folder in ("outbox", "processing"))
+        )
+    except (OSError, ValueError, TypeError, KeyError, UnicodeError, RecursionError):
+        # 缺件／來源不符一律保留原週期失敗，不能用分類字串掩蓋完整性錯誤。
+        return False
 
 
 def _active_states(queue_root: Path) -> list[dict[str, Any]]:
@@ -7064,6 +7097,7 @@ def cycle_once(
         pending = 0
         completed = 0
         failed = 0
+        cycle_failed = False
         for state in states:
             lane = _lane_for_state(state, legacy_article_ids, root) if lane_mode else None
             outcome = _advance(
@@ -7075,6 +7109,10 @@ def cycle_once(
             pending += outcome == "pending"
             completed += outcome == "complete"
             failed += outcome == "failed"
+            if outcome == "failed" and not _retained_provider_job_failure(
+                state, _lane_queue_root(root, lane) if lane is not None else root,
+            ):
+                cycle_failed = True
 
         runner: dict[str, str] = {"status": "idle"}
         if pending and not new_only:
@@ -7092,6 +7130,7 @@ def cycle_once(
                 runner = {"status": "failed", "job_id": job_id, "error_type": "JSONDecodeError"}
             if runner.get("status") == "failed":
                 failed += 1
+                cycle_failed = True
             elif runner.get("status") == "processed" and not lane_mode:
                 retry_states = _active_states(root)
                 if selected_run_ids is not None:
@@ -7104,6 +7143,8 @@ def cycle_once(
                     outcome = _advance(root, state, tick)
                     completed += outcome == "complete"
                     failed += outcome == "failed"
+                    if outcome == "failed" and not _retained_provider_job_failure(state, root):
+                        cycle_failed = True
 
         remaining_states = _active_states(root)
         if selected_run_ids is not None:
@@ -7122,7 +7163,7 @@ def cycle_once(
             else remaining_states
         )
         summary = {
-            "status": "ok" if failed == 0 else "failed",
+            "status": "failed" if cycle_failed else "ok",
             "active": len(runnable_remaining),
             "complete": completed,
             "failed": failed,

@@ -6212,3 +6212,133 @@ def test_capacity_recovery_cross_group_child_never_enters_lineage_timeout(tmp_pa
     assert result["status"] == "PASS", result["recovery_incident"]
     assert result["recovery_incident"]["status"] == "RECOVERED"
     assert bootouts == []
+
+
+@pytest.mark.parametrize("fault", ["provider", "invalid_receipt", "unknown_tick", "runner_failed", "other_service"])
+def test_coordinator_full_cli_exit_reaches_original_guard(tmp_path, monkeypatch, fault):
+    """完整cycle／CLI的真退出值送進原恢復驗證；系統觀測限私有替身。"""
+    from test_agy_gemini_coordinator import _retained_provider_cycle_fixture
+    from scripts import agy_gemini_coordinator as coordinator
+    case = tmp_path / "coordinator"
+    case.mkdir()
+    def unknown(*_args):
+        raise RuntimeError("隔離真正工作故障")
+    _, _, queue, request, _, summaries = _retained_provider_cycle_fixture(
+        case, monkeypatch, tick_override=unknown if fault == "unknown_tick" else None,
+        process_override=(lambda *_a, **_k: {"status": "failed", "error_type": "RuntimeError"})
+            if fault == "runner_failed" else None)
+    if fault == "invalid_receipt":
+        (queue / "failed" / f"{request['job_id']}.json").write_text('{"schema_version":1}')
+    exit_code = coordinator.main()
+    assert exit_code == (0 if fault in {"provider", "other_service"} else 1)
+    guard_case = tmp_path / "guard"
+    guard_case.mkdir()
+    coordinator_label = "com.pantheon.agy-gemini-coordinator"
+    other_label = next(label for label in guard.SERVICE_LABELS if label != coordinator_label)
+    labels = (coordinator_label, other_label)
+    roots, state, plists, context = _seed_pending_capacity_recovery(guard_case, owned_labels=labels)
+    monkeypatch.setattr(guard, "_snapshot", lambda *_a, **_k: _available_snapshot())
+    monkeypatch.setattr(guard, "_recovery_context", lambda _: dict(context))
+    loaded = set()
+    terminal = False
+    def runner(command):
+        action = command[1]
+        if action == "print-disabled":
+            return _completed(0, "disabled services = {\n}\n")
+        if action == "bootstrap":
+            loaded.add(Path(command[-1]).stem)
+            return _completed()
+        label = command[-1].split("/")[-1]
+        if action == "bootout":
+            loaded.discard(label)
+            return _completed()
+        assert action == "print", command
+        if label not in loaded:
+            return _completed(113)
+        code = exit_code if label == coordinator_label else (1 if fault == "other_service" else 0)
+        return _completed(0, _launchctl_loaded_identity(command[-1], plists[label],
+            state="not running" if terminal else "waiting", runs=2 if terminal else 1,
+            exit_code=code if terminal else 0))
+    assert guard.check_once(*roots, state, now=2200, stop_runner=runner)["status"] == "RECOVERY_VERIFYING"
+    terminal = True
+    result = guard.check_once(*roots, state, now=2500, stop_runner=runner)
+    incident = result["recovery_incident"]
+    if fault == "provider":
+        assert incident["execution_verification"]["status"] == "PASS"
+        assert result["status"] == "PASS" and incident["status"] == "RECOVERED"
+        assert summaries[-1]["failed"] == 1 and summaries[-1]["complete"] == 0
+    else:
+        assert incident["execution_verification"]["status"] == "FAILED"
+        failed_label = other_label if fault == "other_service" else coordinator_label
+        assert incident["execution_verification"]["services"][failed_label]["reason"] == "service_exit_nonzero:1"
+        assert result["status"] == "OPERATOR_REQUIRED"
+        assert incident["rollback"]["status"] == "ROLLBACK_COMPLETE"
+
+
+@pytest.mark.parametrize("release_before_rollback", [False, True])
+def test_real_shared_child_lease_preserves_original_rollback(tmp_path, monkeypatch, release_before_rollback):
+    """真子程序持私有shared lease；原Guard回退不能越過未靜止工作。"""
+    import time
+    label = guard.SERVICE_LABELS[0]
+    roots, state, plists, context = _seed_pending_capacity_recovery(tmp_path, owned_labels=(label,))
+    monkeypatch.setattr(guard, "_snapshot", lambda *_a, **_k: _available_snapshot())
+    monkeypatch.setattr(guard, "_recovery_context", lambda _: dict(context))
+    monkeypatch.setattr(guard, "RECOVERY_SHUTDOWN_TIMEOUT_SECONDS", 0.15)
+    loaded = False
+    terminal = False
+    bootouts = []
+    def runner(command):
+        nonlocal loaded
+        action = command[1]
+        if action == "print-disabled":
+            return _completed(0, "disabled services = {\n}\n")
+        if action == "bootstrap":
+            loaded = True
+            return _completed()
+        if action == "bootout":
+            bootouts.append(command)
+            loaded = False
+            return _completed()
+        assert action == "print", command
+        if not loaded:
+            return _completed(113)
+        return _completed(0, _launchctl_loaded_identity(command[-1], plists[label],
+            state="not running" if terminal else "waiting", runs=2 if terminal else 1,
+            exit_code=1 if terminal else 0))
+    assert guard.check_once(*roots, state, now=2200, stop_runner=runner)["status"] == "RECOVERY_VERIFYING"
+    lock = roots[1].resolve() / "runtime-work.lock"
+    child = subprocess.Popen([sys.executable, "-B", "-c",
+        "import fcntl,sys; f=open(sys.argv[1],'a+'); fcntl.flock(f,fcntl.LOCK_SH); print('ready',flush=True); sys.stdin.readline()",
+        str(lock)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        import select
+        assert select.select([child.stdout], [], [], 5)[0], "私有子程序未就緒"
+        assert child.stdout.readline().strip() == "ready"
+        if release_before_rollback:
+            child.communicate("release\n", timeout=5)
+            assert child.returncode == 0
+        terminal = True
+        started = time.monotonic()
+        result = guard.check_once(*roots, state, now=2500, stop_runner=runner)
+        elapsed = time.monotonic() - started
+        incident = result["recovery_incident"]
+        assert result["status"] == "OPERATOR_REQUIRED"
+        if release_before_rollback:
+            assert incident["rollback"]["status"] == "ROLLBACK_COMPLETE"
+            assert incident["rollback"]["launchd_absent"] is True
+            assert all(row["status"] == "DRAINED" and row["active"] == []
+                       for row in incident["rollback"]["process_drain"].values())
+            assert bootouts and loaded is False
+        else:
+            assert 0.12 <= elapsed < 5
+            assert incident["rollback"] == {"status": "ROLLBACK_UNKNOWN", "services": {},
+                "reason": "runtime_shutdown_lease_unavailable"}
+            assert not incident.get("rollback_action_receipt")
+            assert bootouts == [] and loaded is True
+    finally:
+        if child.poll() is None:
+            child.communicate("release\n", timeout=5)
+        assert child.returncode == 0
+    # 釋放後仍只取得原exclusive接點，不會自行清除事故或重試正式恢復。
+    with runtime_manifest.runtime_shutdown_lease(roots[1].resolve(), timeout_seconds=0.2):
+        runtime_manifest.assert_runtime_shutdown_lease(roots[1].resolve())
