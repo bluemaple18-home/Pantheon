@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 from contextlib import ExitStack, contextmanager, nullcontext
+from contextvars import ContextVar
 from ctypes import CDLL, c_char_p, c_uint, c_int, get_errno
 import plistlib
 import fcntl
@@ -1861,6 +1862,26 @@ def _pg_finish(request, receipt, event, *, _defer_write=False, **details):
         _pg_save(request, receipt)
 
 
+_PG_INTERRUPT_STATE = ContextVar("publisher_guard_interrupt_state", default=None)
+
+
+@contextmanager
+def _pg_command_spawn_window():
+    """只延後 watchdog 的第一次訊號，不改子程序的 OS 訊號遮罩。"""
+    state = _PG_INTERRUPT_STATE.get()
+    if state is None:
+        yield None
+        return
+    state["depth"] += 1
+    try:
+        yield state
+    finally:
+        state["depth"] -= 1
+        if state["depth"] == 0 and state["pending"] is not None:
+            signum, state["pending"] = state["pending"], None
+            raise PromotionError(f"controller interrupted: {signal.Signals(signum).name}")
+
+
 class _PublisherGuardCommands:
     """每個控制子程序均獨立 process group；注入 runner 僅供離線 unit。"""
     def __init__(self, request, receipt=None, runner=None):
@@ -1880,12 +1901,13 @@ class _PublisherGuardCommands:
         timeout = min(command_budget, self.deadline - time.monotonic())
         _pg_require(timeout > 0, "controller deadline exceeded")
         event = None
-        if self.receipt is not None:
-            event = _pg_event(self.request, self.receipt, "command", argv=argv,
-                              child_terminal=False, group_terminal=False)
         process = None
+        spawn_attempted = False
         try:
             if self.runner is not None:
+                if self.receipt is not None:
+                    event = _pg_event(self.request, self.receipt, "command", argv=argv,
+                                      child_terminal=False, group_terminal=False)
                 result = self.runner(argv, timeout=timeout)
             else:
                 # 不繼承 EX FD；git 不啟用 hook、prompt、pager 或自訂傳輸命令。
@@ -1906,20 +1928,29 @@ class _PublisherGuardCommands:
                     environment.pop("GIT_CONFIG_VALUE_2", None)
                 with tempfile.TemporaryFile(dir=self.request.transaction_root.parent) as stdout, \
                         tempfile.TemporaryFile(dir=self.request.transaction_root.parent) as stderr:
-                    process = subprocess.Popen(argv, stdout=stdout, stderr=stderr, env=environment,
-                                               start_new_session=True, close_fds=True)
                     try:
-                        if event is not None:
-                            event.update(pid=process.pid, pgid=process.pid)
-                            _pg_save(self.request, self.receipt)
+                        # 未啟動與已封印 PID 分開；hard crash 的未定事件仍拒絕。
+                        with _pg_command_spawn_window() as deferred:
+                            if self.receipt is not None:
+                                event = _pg_event(self.request, self.receipt, "command", argv=argv,
+                                                  child_terminal=False, group_terminal=False, _defer_write=True)
+                                _pg_save(self.request, self.receipt)
+                            if deferred is None or deferred["pending"] is None:
+                                spawn_attempted = True
+                                process = subprocess.Popen(argv, stdout=stdout, stderr=stderr, env=environment,
+                                                           start_new_session=True, close_fds=True)
+                                if event is not None:
+                                    event.update(pid=process.pid, pgid=process.pid)
+                                    _pg_save(self.request, self.receipt)
                         code = process.wait(timeout=timeout)
                     finally:
                         # timeout、signal、正常退出有殘留後代皆須終止整組並取證。
-                        try:
-                            os.killpg(process.pid, signal.SIGKILL)
-                        except ProcessLookupError:
-                            pass
-                        process.wait(timeout=2)
+                        if process is not None:
+                            try:
+                                os.killpg(process.pid, signal.SIGKILL)
+                            except ProcessLookupError:
+                                pass
+                            process.wait(timeout=2)
                     stdout.seek(0)
                     stderr.seek(0)
                     # 實測完整 actor 的 ls-files 超過 1 MiB；metadata 仍限 4 MiB，其他命令維持原界限。
@@ -1952,9 +1983,13 @@ class _PublisherGuardCommands:
                         os.killpg(process.pid, 0)
                     except ProcessLookupError:
                         group_terminal = True
-                event.update(outcome="UNKNOWN", error=f"{type(error).__name__}: {error}",
+                not_spawned = self.runner is None and not spawn_attempted and process is None
+                event.update(outcome="NOT_SPAWNED" if not_spawned else "UNKNOWN",
+                             error=f"{type(error).__name__}: {error}",
                              child_terminal=terminal,
                              group_terminal=group_terminal or self.runner is not None)
+                if not_spawned:
+                    event["spawn_attempted"] = False
                 _pg_save(self.request, self.receipt)
             raise
 
@@ -2832,8 +2867,57 @@ def _pg_q_files(request, commands, *, require_capacity=True, restoring=False):
     }
 
 
+# 僅承接 Owner 核准的這筆逾時；原 INTENT 與 UNKNOWN 永遠保留。
+_PG_TIMEOUT_CANCEL_AUTHORITY = "dfa292ca3b13b1d4383e4d2d7259b372bdf96605dc4360437ea34e55a49257b0"
+_PG_TIMEOUT_CANCEL_CONTROLLER = "dbf4bab99398e7a93117110667a7e280a7ac9cd9bb1df8bcfa54cffb7ea45ef4"
+
+
+def _pg_legacy_readonly_cancel_event(request, receipt, commands):
+    """只辨識本次 pre-EX 唯讀遺留，不推定曾啟動或已終止。"""
+    q = receipt.get("quiesce", {})
+    authority = q.get("authority", {})
+    files = authority.get("files", {})
+    if not (commands.runner is None and authority.get("injected_runner") is False
+            and q.get("authority_digest") == _PG_TIMEOUT_CANCEL_AUTHORITY
+            and _json_digest(authority) == _PG_TIMEOUT_CANCEL_AUTHORITY
+            and files.get("controller", {}).get("sha256") == _PG_TIMEOUT_CANCEL_CONTROLLER
+            and authority.get("request") == _pg_request_payload(request)
+            and request.admission_mode == "passive" and not request.capacity_stop_handoff
+            and request.attended_capacity_window is None
+            and receipt.get("status") == "RESUME_REQUIRED"
+            and "plan" not in receipt and "proof" not in q and "lease" not in receipt
+            and any(e.get("phase") == "quiesce" and e.get("ex_acquired") is False
+                    and e.get("error") == "controller interrupted: SIGALRM" for e in receipt.get("errors", []))
+            and not any(e.get("ex_acquired") is True for e in receipt.get("errors", []))):
+        return None
+    prints = [["/bin/launchctl", "print", f"gui/{os.getuid()}/{label}"]
+              for label in runtime_manifest.SERVICE_LABELS]
+    git = ["/usr/bin/git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
+           "-c", "credential.helper=", "-C", str(request.source_repo)]
+    allowed = prints + [["/bin/launchctl", "print-disabled", f"gui/{os.getuid()}"]]
+    allowed += [git + tail for tail in (["config", "--get", "remote.origin.url"],
+        ["remote", "get-url", "--all", "origin"], ["remote", "get-url", "--push", "--all", "origin"])]
+    old = _pg_activation().load_action_receipt(request.old_manifest_path)
+    original_helper = Path(files["controller"]["path"]).with_name("pantheon_content_runtime_manifest.py")
+    for helper in (original_helper, Path(runtime_manifest.__file__).resolve()):
+        allowed.append([str(Path(sys.executable).resolve()), "-B", str(helper), "validate", "--manifest",
+                        str(request.old_manifest_path), "--expected-digest", old["manifest_digest"]])
+    pending = []
+    for event in receipt.get("events", []):
+        if event.get("action") != "command" or event.get("argv") not in allowed:
+            return None
+        if event.get("child_terminal") is True and event.get("group_terminal") is True:
+            continue
+        if not (event.get("argv") in prints and event.get("outcome") == "INTENT"
+                and "pid" not in event and "pgid" not in event and "error" not in event
+                and event.get("child_terminal") is False and event.get("group_terminal") is False):
+            return None
+        pending.append(event)
+    return pending[0] if len(pending) == 1 else None
+
+
 def _pg_q_authority(request, receipt, commands, *, current_old=True, capacity_stop_target=None,
-                    require_capacity=True, restoring=False):
+                    require_capacity=True, restoring=False, allow_legacy_readonly_cancel_reader=False):
     q = receipt.get("quiesce", {})
     authority = q.get("authority")
     _pg_require(isinstance(authority, dict) and q.get("authority_digest") == _json_digest(authority)
@@ -2843,7 +2927,21 @@ def _pg_q_authority(request, receipt, commands, *, current_old=True, capacity_st
                 "injected/native quiesce authority mismatch")
     if current_old:
         old, facts = _pg_q_files(request, commands, require_capacity=require_capacity, restoring=restoring)
-        _pg_require(facts == authority["files"], "quiesce old authority drift")
+        if facts != authority["files"] and allow_legacy_readonly_cancel_reader:
+            sealed = authority["files"]
+            recorded = sealed["controller"]
+            _pg_require(restoring and not require_capacity
+                        and _pg_legacy_readonly_cancel_event(request, receipt, commands) is not None
+                        and set(facts) == set(sealed)
+                        and all(facts[key] == sealed[key] for key in facts if key != "controller")
+                        and facts["controller"]["path"] != recorded["path"]
+                        and facts["controller"]["device"] == recorded["device"]
+                        and _pg_activation().capture_file_identity(Path(recorded["path"]), require_private=False) == recorded,
+                        "quiesce cancel reader or original authority drift")
+            receipt["cancel_reader_handoff"] = {"at": _utc_now(), "original_controller": recorded,
+                                                  "cancel_reader_controller": facts["controller"]}
+        else:
+            _pg_require(facts == authority["files"], "quiesce old authority drift")
     else:
         # forward recovery 時目的 plist 可已換版；原權威仍由 immutable identity 與 recovery bytes 驗證。
         old = _pg_load_manifest(request.old_manifest_path, commands)
@@ -3389,8 +3487,10 @@ def _pg_cancel_quiesce_locked(request, receipt, commands):
                 "barrier published; only same-receipt forward recover")
     attempted_push = any(event["action"] == "source-push" for event in receipt["events"])
     # 尚未推送時，即使容量已轉低，也只恢復仍受原事故圍欄保護的服務。
-    old, authority = _pg_q_authority(request, receipt, commands, require_capacity=attempted_push, restoring=True)
-    _pg_resume_commands(request, receipt)
+    old, authority = _pg_q_authority(request, receipt, commands, require_capacity=attempted_push, restoring=True,
+                                    allow_legacy_readonly_cancel_reader=not attempted_push)
+    legacy = _pg_legacy_readonly_cancel_event(request, receipt, commands) if not attempted_push else None
+    _pg_resume_commands(request, receipt, legacy_readonly_cancel=legacy)
     if attempted_push:
         _pg_require(_json_digest(receipt["plan"]) == receipt.get("plan_digest"), "cancel sealed plan digest mismatch")
         promoted = _pg_promotion_request_payload(receipt["plan"]["request"])
@@ -3812,11 +3912,16 @@ def _pg_watchdog(seconds):
     _pg_require(signal.getitimer(signal.ITIMER_REAL) == (0.0, 0.0), "existing alarm authority")
     previous = {sig: signal.getsignal(sig) for sig in (signal.SIGALRM, signal.SIGINT, signal.SIGTERM)}
     interrupted = False
+    state = {"depth": 0, "pending": None}
+    token = _PG_INTERRUPT_STATE.set(state)
     def interrupt(signum, frame):
         nonlocal interrupted
         if not interrupted:
             interrupted = True
             signal.setitimer(signal.ITIMER_REAL, 5)
+            if state["depth"]:
+                state["pending"] = signum
+                return
         raise PromotionError(f"controller interrupted: {signal.Signals(signum).name}")
     for sig in previous:
         signal.signal(sig, interrupt)
@@ -3827,12 +3932,22 @@ def _pg_watchdog(seconds):
         signal.setitimer(signal.ITIMER_REAL, 0)
         for sig, handler in previous.items():
             signal.signal(sig, handler)
+        _PG_INTERRUPT_STATE.reset(token)
 
 
-def _pg_resume_commands(request, receipt):
+def _pg_resume_commands(request, receipt, *, legacy_readonly_cancel=None):
     """crash 留下的 spawn 空窗不猜測；已記錄 group 只能證明消失。"""
     for event in receipt["events"]:
         if event["action"] != "command" or (event.get("child_terminal") and event.get("group_terminal")):
+            continue
+        if event is legacy_readonly_cancel:
+            event["readonly_cancel_disposition"] = {"at": _utc_now(),
+                "disposition": "READONLY_UNBOUND_PRE_EX_CANCEL_ALLOWED",
+                "spawn_proven": False, "terminal_proven": False}
+            continue
+        if (event.get("outcome") == "NOT_SPAWNED" and event.get("spawn_attempted") is False
+                and "pid" not in event and "pgid" not in event
+                and event.get("child_terminal") is False and event.get("group_terminal") is False):
             continue
         pgid = event.get("pgid")
         _pg_require(type(pgid) is int and pgid > 1, "unbound command lineage UNKNOWN")
