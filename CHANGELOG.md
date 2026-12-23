@@ -4,10 +4,12 @@
 
 ## [0.3.1891] - 2026-12-23
 
-- Release tag：v0.3.1891
+- Release tag：`v0.3.1891`
+- 公開文章總數：1357
 - 發布範圍：沿既有 Guard 交接單筆 capacity-39ecdc79a038aed61607，保留原 1/1、UNKNOWN 與動作收據；英韓原排程配置各 15 篇。
 - 修復：coordinator 只隔離已驗證的 API 5xx 單篇失敗，其他有效故障回件維持非零；不改模型、寫作或檢查規則。
 - 驗證：32 項 coordinator 直接回歸與 57 項交接／reader 回歸；正式復機與自動發文驗收沿本輪原生交易收據另記。
+- 證據：`/Volumes/VibeCode/Development/Codex-Worktrees/pantheon-coordinator-provider-isolation-20261223/.work/guard-39-recovery`
 
 ## [0.3.1890] - 2026-12-23
 
