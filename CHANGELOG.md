@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1900] - 2026-12-24
+
+- Release tag：`v0.3.1900`
+- 公開文章總數：1357
+- 發布範圍：runtime 修復換版，不含新文章。容量守門員成長率不再把單輪發文交易工作區算成容量暴衝；發文機 state 鎖改為有界等待並在等待期間讓路給守門員停線。
+- 驗證：Gemini 同版複審 R1 NO_GO → 修補後 R2 GO；13 個測試檔與同基底未修版逐筆比對紅燈名單一致，新增 16 筆測試全綠；release record gate。
+- 證據：`/Volumes/VibeCode/Development/Codex-Worktrees/pantheon-guard-growth-fix-20261224/.work/cc-guard-growth-fix`
+
 ## [0.3.1899] - 2026-12-24
 
 - Release tag：`v0.3.1899`
