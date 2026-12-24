@@ -9325,3 +9325,97 @@ def test_stopped_exact_refuses_mixed_or_incomplete_contract(monkeypatch, tmp_pat
                         lambda *a: pytest.fail("不完整參數不應取得准入"))
     with pytest.raises(SystemExit):
         publisher.main()
+
+
+def _lock_git(_root, args, _input=None):
+    return "a" * 40 if args in (["rev-parse", "HEAD"], ["rev-parse", "origin/main"]) else ""
+
+
+@pytest.fixture
+def _state_lock_budget(monkeypatch):
+    """每筆測試用獨立的等待預算，不讓行程累計值互相汙染。"""
+    monkeypatch.setattr(publisher, "_STATE_LOCK_WAIT_SPENT", 0.0)
+    yield
+    monkeypatch.setattr(publisher, "_STATE_LOCK_WAIT_SPENT", 0.0)
+
+
+def test_state_scope_default_waits_until_holder_releases(tmp_path, monkeypatch, _state_lock_budget):
+    """協調器／寫手都會排隊等；發文機預設改為有界等待而不是立刻回 busy。"""
+    state = tmp_path / "state"
+    state.mkdir()
+    monkeypatch.setattr(publisher, "STATE_LOCK_WAIT_SECONDS", 5.0)
+    monkeypatch.setattr(publisher, "STATE_LOCK_WAIT_POLL_SECONDS", 0.02)
+    holder = publisher.MutationJournal(tmp_path, _lock_git)
+    waiter = publisher.MutationJournal(tmp_path, _lock_git)
+    slept: list[float] = []
+    real_sleep = time.sleep
+
+    def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        if len(slept) == 3:
+            holder._release_locks()
+        real_sleep(0.001)
+
+    monkeypatch.setattr(publisher.time, "sleep", sleep)
+    holder._acquire_state(blocking=False)
+    try:
+        with waiter.state_scope(state) as admitted:
+            assert admitted is True
+    finally:
+        holder._release_locks()
+        waiter._release_locks()
+    assert len(slept) == 3
+
+
+def test_state_scope_default_gives_up_after_bounded_wait(tmp_path, monkeypatch, _state_lock_budget):
+    """等待有界：超過上限仍回 busy，不改成無限等待。"""
+    state = tmp_path / "state"
+    state.mkdir()
+    monkeypatch.setattr(publisher, "STATE_LOCK_WAIT_SECONDS", 0.05)
+    monkeypatch.setattr(publisher, "STATE_LOCK_WAIT_POLL_SECONDS", 0.01)
+    holder = publisher.MutationJournal(tmp_path, _lock_git)
+    waiter = publisher.MutationJournal(tmp_path, _lock_git)
+    holder._acquire_state(blocking=False)
+    try:
+        with waiter.state_scope(state) as admitted:
+            assert admitted is False
+    finally:
+        holder._release_locks()
+    assert publisher._state_lock_wait_remaining() < publisher.STATE_LOCK_WAIT_BUDGET_SECONDS
+
+
+def test_state_scope_explicit_non_blocking_still_fails_immediately(tmp_path, monkeypatch, _state_lock_budget):
+    """明確要求讓路的准入檢查（協調器扣稿判定等）維持立即放棄。"""
+    state = tmp_path / "state"
+    state.mkdir()
+    monkeypatch.setattr(
+        publisher.time, "sleep", lambda _seconds: pytest.fail("立即放棄的呼叫不應等待")
+    )
+    holder = publisher.MutationJournal(tmp_path, _lock_git)
+    waiter = publisher.MutationJournal(tmp_path, _lock_git)
+    holder._acquire_state(blocking=False)
+    try:
+        with waiter.state_scope(state, blocking=False) as admitted:
+            assert admitted is False
+    finally:
+        holder._release_locks()
+    assert publisher._state_lock_wait_remaining() == publisher.STATE_LOCK_WAIT_BUDGET_SECONDS
+
+
+def test_state_lock_wait_budget_bounds_whole_process(tmp_path, monkeypatch, _state_lock_budget):
+    """預算用盡後不再等待，單一 tick 不會被多個入口累加成長時間空轉。"""
+    state = tmp_path / "state"
+    state.mkdir()
+    monkeypatch.setattr(publisher, "STATE_LOCK_WAIT_SECONDS", 60.0)
+    monkeypatch.setattr(publisher, "_STATE_LOCK_WAIT_SPENT", publisher.STATE_LOCK_WAIT_BUDGET_SECONDS)
+    monkeypatch.setattr(
+        publisher.time, "sleep", lambda _seconds: pytest.fail("預算用盡後不應再等待")
+    )
+    holder = publisher.MutationJournal(tmp_path, _lock_git)
+    waiter = publisher.MutationJournal(tmp_path, _lock_git)
+    holder._acquire_state(blocking=False)
+    try:
+        with waiter.state_scope(state) as admitted:
+            assert admitted is False
+    finally:
+        holder._release_locks()

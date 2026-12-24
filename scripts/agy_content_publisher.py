@@ -46,6 +46,24 @@ CONTINUOUS_LANES = ("new", "i18n-new", "rewrite", "i18n-rewrite")
 CONTINUOUS_DAILY_MAX_ARTICLES = 300
 CONTINUOUS_TIMEZONE = ZoneInfo("Asia/Taipei")
 PUBLISHER_ID = "agy-content-publisher"
+# 協調器與寫手取 state 鎖都會排隊等（blocking=True），只有發文機搶不到就放棄，
+# 於是協調器長輪工作期間的每個 60 秒 tick 幾乎必定回 busy。改為有界等待：
+# 單次最多 STATE_LOCK_WAIT_SECONDS，整個行程最多 STATE_LOCK_WAIT_BUDGET_SECONDS，
+# 用完仍回原本的 busy，不改成無限等待。
+STATE_LOCK_WAIT_SECONDS = 90.0
+STATE_LOCK_WAIT_BUDGET_SECONDS = 240.0
+STATE_LOCK_WAIT_POLL_SECONDS = 0.5
+_STATE_LOCK_WAIT_SPENT = 0.0
+
+
+def _state_lock_wait_remaining() -> float:
+    """本行程還能用來等 state 鎖的秒數。"""
+    return max(0.0, STATE_LOCK_WAIT_BUDGET_SECONDS - _STATE_LOCK_WAIT_SPENT)
+
+
+def _state_lock_wait_spend(seconds: float) -> None:
+    global _STATE_LOCK_WAIT_SPENT
+    _STATE_LOCK_WAIT_SPENT += max(0.0, seconds)
 LEGACY_ARTICLE_COUNT_CUTOFF = 353
 LEGACY_CUTOFF_REASON = "articles present before automated Gemini publisher v0.3.1 / harness-new-*"
 GitRunner = Callable[[Path, list[str], str | None], str]
@@ -1108,8 +1126,14 @@ class MutationJournal:
         self.prepush_control_write_failed = False
 
     @contextmanager
-    def state_scope(self, state_root: Path | None, *, blocking: bool = False) -> Iterator[bool]:
-        """同一輪 wrapper/lane 共用實際 fd；scope 結束才釋放 final writer。"""
+    def state_scope(
+        self, state_root: Path | None, *, blocking: bool | None = None
+    ) -> Iterator[bool]:
+        """同一輪 wrapper/lane 共用實際 fd；scope 結束才釋放 final writer。
+
+        blocking=None（預設）為有界等待，等不到才回 False；True 為無限等待，
+        False 維持立即放棄，供必須立刻讓路的准入檢查沿用。
+        """
         if self._scope_active:
             if state_root != self._state_root:
                 raise PublishBlocked("publisher state scope differs")
@@ -1138,9 +1162,26 @@ class MutationJournal:
             finally:
                 self._scope_active = False
 
-    def _acquire_state(self, *, blocking: bool) -> None:
+    def _acquire_state(self, *, blocking: bool | None) -> None:
         if self._locks is not None:
             return
+        if blocking is None:
+            started = time.monotonic()
+            deadline = started + max(
+                0.0, min(STATE_LOCK_WAIT_SECONDS, _state_lock_wait_remaining())
+            )
+            try:
+                while True:
+                    try:
+                        self._acquire_state(blocking=False)
+                        return
+                    except BlockingIOError:
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0:
+                            raise
+                        time.sleep(min(STATE_LOCK_WAIT_POLL_SECONDS, remaining))
+            finally:
+                _state_lock_wait_spend(time.monotonic() - started)
         from scripts import pantheon_content_release_preservation as preservation
         locks = ExitStack()
         try:
