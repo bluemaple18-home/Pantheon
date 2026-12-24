@@ -1117,7 +1117,7 @@ class MutationJournal:
         self.mutation_started = False
         self.created_tags: dict[str, str] = {}
         self._locks: ExitStack | None = None
-        self._lock_paths: tuple[Path | None, list[Path]] | None = None
+        self._lock_paths: tuple[tuple[Path, Path | None], list[Path]] | None = None
         self._scope_active = False
         self._writer_held = False
         self._state_root: Path | None = None
@@ -1166,14 +1166,15 @@ class MutationJournal:
 
     def _resolve_lock_paths(self) -> list[Path]:
         """解析一次鎖檔路徑並快取；輪詢重試不重跑 git rev-parse。"""
+        key = (self.repo_root, self._state_root)
         cached = self._lock_paths
-        if cached is not None and cached[0] == self._state_root:
+        if cached is not None and cached[0] == key:
             return cached[1]
         paths = [_repo_lock_path(self.repo_root, self.git)]
         if self._state_root is not None:
             self._state_root.mkdir(parents=True, exist_ok=True)
             paths.append(self._state_root / "publisher.lock")
-        self._lock_paths = (self._state_root, paths)
+        self._lock_paths = (key, paths)
         return paths
 
     def _acquire_state(self, *, blocking: bool | None) -> None:
@@ -7293,30 +7294,44 @@ def publish_ready_all(
         git=git,
         **selector_kwargs,
     )
-    rewrite_result = publish_ready_rewrite_runs(
-        repo_root,
-        queue_root,
-        state_root,
-        max_runs=max_runs,
-        dry_run=dry_run,
-        push=push,
-        run_tests=run_tests,
-        release_gate=release_gate,
-        git=git,
-        **selector_kwargs,
-    )
-    translation_result = publish_ready_translation_runs(
-        repo_root,
-        queue_root,
-        state_root,
-        max_runs=max_runs,
-        dry_run=dry_run,
-        push=push,
-        run_tests=run_tests,
-        release_gate=release_gate,
-        git=git,
-        **selector_kwargs,
-    )
+    # 前一條 lane 已因等鎖耗盡回 busy 時，其餘 lane 不再進入 state_scope 空等：
+    # 三條 lane 各等滿單次上限會吃掉整行程預算（20s*3），超過守門員
+    # RECOVERY_SHUTDOWN_TIMEOUT_SECONDS=30 的回滾逾時。
+    def _busy_short_circuit(lane: str) -> dict[str, Any]:
+        return {"schema_version": SCHEMA_VERSION, "status": "busy",
+                "reason": "state_lock_busy_upstream_lane", "lane": lane}
+
+    if create_result.get("status") == "busy":
+        rewrite_result = _busy_short_circuit("rewrite")
+        translation_result = _busy_short_circuit("translation")
+    else:
+        rewrite_result = publish_ready_rewrite_runs(
+            repo_root,
+            queue_root,
+            state_root,
+            max_runs=max_runs,
+            dry_run=dry_run,
+            push=push,
+            run_tests=run_tests,
+            release_gate=release_gate,
+            git=git,
+            **selector_kwargs,
+        )
+        if rewrite_result.get("status") == "busy":
+            translation_result = _busy_short_circuit("translation")
+        else:
+            translation_result = publish_ready_translation_runs(
+                repo_root,
+                queue_root,
+                state_root,
+                max_runs=max_runs,
+                dry_run=dry_run,
+                push=push,
+                run_tests=run_tests,
+                release_gate=release_gate,
+                git=git,
+                **selector_kwargs,
+            )
     create_ok = create_result.get("status") in SUCCESS_STATUSES
     rewrite_ok = rewrite_result.get("status") in SUCCESS_STATUSES
     translation_ok = translation_result.get("status") in SUCCESS_STATUSES

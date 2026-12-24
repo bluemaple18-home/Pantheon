@@ -9455,13 +9455,18 @@ def test_state_lock_wait_yields_immediately_when_capacity_stop_pending(
 def test_state_lock_wait_rechecks_capacity_stop_after_acquiring(
     tmp_path, monkeypatch, _state_lock_budget
 ):
-    """取得鎖的當下再查一次：等待中才寫入的停機意圖不得被忽略而開新交易。"""
+    """取得鎖的當下再查一次：等待中才寫入的停機意圖不得被忽略而開新交易。
+
+    刻意只讓第 3 次查詢（= 成功取鎖之後那次）拋出，確保覆蓋的是取鎖後的
+    重驗分支而非輪詢前的那次；並斷言已取得的鎖在上拋時完整釋放。
+    """
     state = tmp_path / "state"
     state.mkdir()
-    pending: list[bool] = [False]
+    calls: list[int] = [0]
 
     def stop_check() -> None:
-        if pending[0]:
+        calls[0] += 1
+        if calls[0] >= 3:
             raise runtime_manifest.RuntimeWorkBusy("capacity stop pending")
 
     monkeypatch.setattr(
@@ -9474,7 +9479,6 @@ def test_state_lock_wait_rechecks_capacity_stop_after_acquiring(
     real_sleep = time.sleep
 
     def sleep(_seconds: float) -> None:
-        pending[0] = True
         holder._release_locks()
         real_sleep(0.001)
 
@@ -9484,9 +9488,66 @@ def test_state_lock_wait_rechecks_capacity_stop_after_acquiring(
         with pytest.raises(runtime_manifest.RuntimeWorkBusy):
             with waiter.state_scope(state):
                 pytest.fail("等待中轉為待停機時不得進入交易")
+        # 第 1 次=輪詢前、第 2 次=重試前、第 3 次=取鎖後重驗
+        assert calls[0] == 3
+        assert waiter._locks is None
     finally:
         holder._release_locks()
         waiter._release_locks()
+
+
+def test_publish_ready_all_short_circuits_remaining_lanes_on_busy(
+    tmp_path, monkeypatch
+):
+    """前一條 lane 等鎖耗盡回 busy 後，其餘 lane 不得再各等一輪吃滿整行程預算。"""
+    called: list[str] = []
+
+    def _create(*_args, **_kwargs):
+        called.append("create")
+        return {"status": "busy"}
+
+    def _rewrite(*_args, **_kwargs):
+        called.append("rewrite")
+        return {"status": "ok"}
+
+    def _translation(*_args, **_kwargs):
+        called.append("translation")
+        return {"status": "ok"}
+
+    monkeypatch.setattr(publisher, "publish_ready_runs", _create)
+    monkeypatch.setattr(publisher, "publish_ready_rewrite_runs", _rewrite)
+    monkeypatch.setattr(publisher, "publish_ready_translation_runs", _translation)
+    result = publisher.publish_ready_all(
+        tmp_path, tmp_path / "queue", tmp_path / "state", dry_run=True
+    )
+    assert called == ["create"]
+    assert result["rewrite"]["status"] == "busy"
+    assert result["translation"]["status"] == "busy"
+    assert result["rewrite"]["reason"] == "state_lock_busy_upstream_lane"
+
+
+def test_publish_ready_all_short_circuits_translation_when_rewrite_busy(
+    tmp_path, monkeypatch
+):
+    """第二條 lane 回 busy 時，翻譯線同樣不再進入 state_scope 空等。"""
+    called: list[str] = []
+    monkeypatch.setattr(
+        publisher, "publish_ready_runs",
+        lambda *a, **k: (called.append("create"), {"status": "ok"})[1],
+    )
+    monkeypatch.setattr(
+        publisher, "publish_ready_rewrite_runs",
+        lambda *a, **k: (called.append("rewrite"), {"status": "busy"})[1],
+    )
+    monkeypatch.setattr(
+        publisher, "publish_ready_translation_runs",
+        lambda *a, **k: (called.append("translation"), {"status": "ok"})[1],
+    )
+    result = publisher.publish_ready_all(
+        tmp_path, tmp_path / "queue", tmp_path / "state", dry_run=True
+    )
+    assert called == ["create", "rewrite"]
+    assert result["translation"]["status"] == "busy"
 
 
 def test_state_lock_wait_resolves_lock_paths_once(
