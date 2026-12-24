@@ -5,6 +5,7 @@ import json
 import os
 import fcntl
 import plistlib
+from collections.abc import Callable
 from contextlib import contextmanager
 from pathlib import Path
 import pwd
@@ -6342,3 +6343,237 @@ def test_real_shared_child_lease_preserves_original_rollback(tmp_path, monkeypat
     # 釋放後仍只取得原exclusive接點，不會自行清除事故或重試正式恢復。
     with runtime_manifest.runtime_shutdown_lease(roots[1].resolve(), timeout_seconds=0.2):
         runtime_manifest.assert_runtime_shutdown_lease(roots[1].resolve())
+
+
+def _transient_snapshot(
+    *, steady: int, transient: int, admission_gib: int = 100
+) -> dict[str, object]:
+    """含暫存交易量的取樣；bytes 為全量，steady_bytes 為扣除後的常駐量。"""
+    sample = _available_snapshot(steady + transient)
+    sample.update(
+        {
+            "transient_transaction_bytes": transient,
+            "transient_transaction_file_count": 10 if transient else 0,
+            "steady_bytes": steady,
+            "steady_file_count": 100,
+            "admission_available_bytes": admission_gib * guard.GIB,
+        }
+    )
+    return sample
+
+
+def _growth_runner(
+    plists: dict[str, Path], commands: list[list[str]]
+) -> Callable[[list[str]], subprocess.CompletedProcess[str]]:
+    loaded = set(guard.SERVICE_LABELS)
+
+    def runner(command: list[str]) -> subprocess.CompletedProcess[str]:
+        commands.append(command)
+        action = command[1]
+        if action == "print-disabled":
+            return _completed(0, "disabled services = {\n}\n")
+        label = command[-1].split("/")[-1]
+        if action == "bootout":
+            loaded.discard(label)
+            return _completed()
+        assert action == "print", command
+        if label not in loaded:
+            return _completed(113)
+        return _completed(0, _launchctl_loaded_identity(command[-1], plists[label]))
+
+    return runner
+
+
+def test_measure_transient_transactions_counts_only_publisher_worktrees(
+    tmp_path: Path,
+) -> None:
+    state_root = tmp_path / "state"
+    (state_root / "transaction-5u9sfda2" / "repo").mkdir(parents=True)
+    (state_root / "transaction-5u9sfda2" / "repo" / "payload.bin").write_bytes(
+        b"x" * 2048
+    )
+    (state_root / "transaction-5u9sfda2" / ".active.lock").write_bytes(b"")
+    (state_root / "actors").mkdir()
+    (state_root / "actors" / "snapshot.bin").write_bytes(b"y" * 4096)
+    (state_root / "transaction-not-a-dir").write_bytes(b"z" * 512)
+    (state_root / "transaction-link").symlink_to(state_root / "actors")
+
+    transient_bytes, transient_files = guard._measure_transient_transactions(state_root)
+
+    assert (transient_bytes, transient_files) == (2048, 2)
+    assert guard._measure_transient_transactions(tmp_path / "missing") == (0, 0)
+
+
+def test_snapshot_separates_transient_transaction_bytes_from_steady(
+    tmp_path: Path,
+) -> None:
+    roots = [tmp_path / name for name in ("queue", "publisher", "logs")]
+    for root in roots:
+        root.mkdir()
+    (roots[0] / "queued.json").write_bytes(b"q" * 1024)
+    (roots[1] / "ledger.json").write_bytes(b"s" * 1024)
+    transaction_repo = roots[1] / "transaction-6g5r7l2c" / "repo"
+    transaction_repo.mkdir(parents=True)
+    (transaction_repo / "checkout.bin").write_bytes(b"t" * 8192)
+
+    sample = guard._snapshot(
+        *roots,
+        runner=lambda command: _completed(0, "{}\n"),
+        capacity_sensor=lambda _root: _host_capacity(200, 100),
+    )
+
+    assert sample["bytes"] == 1024 + 1024 + 8192
+    assert sample["transient_transaction_bytes"] == 8192
+    assert sample["steady_bytes"] == 2048
+    assert sample["transient_transaction_file_count"] == 1
+    assert sample["steady_file_count"] == 2
+
+
+def test_publish_transaction_churn_does_not_trigger_predictive_stop(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    """常駐量不變、只有單輪發文工作區進出時，不得判成容量暴衝。"""
+    roots = [tmp_path / name for name in ("queue", "publisher", "logs")]
+    for root in roots:
+        root.mkdir()
+    plists, context = _make_recovery_context(
+        tmp_path,
+        roots,
+        generation="transient-growth-pass",
+    )
+    monkeypatch.setattr(guard, "_recovery_context", lambda _receipt: dict(context))
+    samples = iter(
+        [
+            _transient_snapshot(steady=512 * guard.MIB, transient=0),
+            _transient_snapshot(steady=512 * guard.MIB, transient=1024 * guard.MIB),
+            _transient_snapshot(steady=512 * guard.MIB, transient=2048 * guard.MIB),
+        ]
+    )
+    monkeypatch.setattr(guard, "_snapshot", lambda *_roots: next(samples))
+    commands: list[list[str]] = []
+    runner = _growth_runner(plists, commands)
+    state = roots[0] / "state.json"
+
+    baseline = guard.check_once(*roots, state, now=1000, stop_runner=runner)
+    first = guard.check_once(*roots, state, now=1300, stop_runner=runner)
+    second = guard.check_once(*roots, state, now=1600, stop_runner=runner)
+
+    assert [baseline["status"], first["status"], second["status"]] == [
+        "PASS",
+        "PASS",
+        "PASS",
+    ]
+    assert second["reasons"] == []
+    assert second["high_growth_streak"] == 0
+    assert second["growth_bytes_per_hour"] == 0
+    assert second["transient_transaction_bytes"] == 2048 * guard.MIB
+    assert second["steady_bytes"] == 512 * guard.MIB
+    assert [command for command in commands if command[1] == "bootout"] == []
+
+
+def test_steady_growth_behind_transient_churn_still_triggers_stop(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    """扣掉暫存量後若常駐量仍在暴衝，停線機制必須照舊生效。"""
+    roots = [tmp_path / name for name in ("queue", "publisher", "logs")]
+    for root in roots:
+        root.mkdir()
+    plists, context = _make_recovery_context(
+        tmp_path,
+        roots,
+        generation="steady-growth-stop",
+    )
+    monkeypatch.setattr(guard, "_recovery_context", lambda _receipt: dict(context))
+    samples = iter(
+        [
+            _transient_snapshot(steady=512 * guard.MIB, transient=128 * guard.MIB),
+            _transient_snapshot(steady=1536 * guard.MIB, transient=0),
+            _transient_snapshot(steady=2560 * guard.MIB, transient=128 * guard.MIB),
+        ]
+    )
+    monkeypatch.setattr(guard, "_snapshot", lambda *_roots: next(samples))
+    commands: list[list[str]] = []
+    runner = _growth_runner(plists, commands)
+    state = roots[0] / "state.json"
+
+    baseline = guard.check_once(*roots, state, now=1000, stop_runner=runner)
+    first = guard.check_once(*roots, state, now=1300, stop_runner=runner)
+    second = guard.check_once(*roots, state, now=1600, stop_runner=runner)
+
+    assert baseline["status"] == "PASS"
+    assert first["status"] == "PASS"
+    assert first["high_growth_streak"] == 1
+    assert second["status"] == "STOPPED"
+    assert second["reasons"] == ["growth_rate_would_cross_budget"]
+    assert [
+        command[-1].split("/")[-1] for command in commands if command[1] == "bootout"
+    ] == list(guard.SERVICE_LABELS)
+
+
+def test_transient_transactions_still_count_against_absolute_budget(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    """暫存量不計入成長率，但仍計入 4 GiB 絕對預算，外洩的工作區照樣擋得住。"""
+    roots = [tmp_path / name for name in ("queue", "publisher", "logs")]
+    for root in roots:
+        root.mkdir()
+    plists, context = _make_recovery_context(
+        tmp_path,
+        roots,
+        generation="transient-absolute-stop",
+    )
+    monkeypatch.setattr(guard, "_recovery_context", lambda _receipt: dict(context))
+    monkeypatch.setattr(
+        guard,
+        "_snapshot",
+        lambda *_roots: _transient_snapshot(
+            steady=512 * guard.MIB, transient=guard.MAX_BYTES
+        ),
+    )
+    commands: list[list[str]] = []
+    runner = _growth_runner(plists, commands)
+    state = roots[0] / "state.json"
+
+    result = guard.check_once(*roots, state, now=1000, stop_runner=runner)
+
+    assert result["status"] == "STOPPED"
+    assert result["reasons"] == ["project_bytes_over_budget"]
+
+
+def test_steady_bytes_falls_back_to_total_for_pre_upgrade_state(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    """升級前寫下的狀態沒有 steady_bytes；首輪退回全量比較，不得誤停。"""
+    roots = [tmp_path / name for name in ("queue", "publisher", "logs")]
+    for root in roots:
+        root.mkdir()
+    plists, context = _make_recovery_context(
+        tmp_path,
+        roots,
+        generation="transient-legacy-state",
+    )
+    monkeypatch.setattr(guard, "_recovery_context", lambda _receipt: dict(context))
+    samples = iter(
+        [
+            _available_snapshot(512 * guard.MIB),
+            _transient_snapshot(steady=512 * guard.MIB, transient=1024 * guard.MIB),
+            _transient_snapshot(steady=512 * guard.MIB, transient=1024 * guard.MIB),
+        ]
+    )
+    monkeypatch.setattr(guard, "_snapshot", lambda *_roots: next(samples))
+    commands: list[list[str]] = []
+    runner = _growth_runner(plists, commands)
+    state = roots[0] / "state.json"
+
+    baseline = guard.check_once(*roots, state, now=1000, stop_runner=runner)
+    assert baseline["status"] == "PASS"
+    first = guard.check_once(*roots, state, now=1300, stop_runner=runner)
+    second = guard.check_once(*roots, state, now=1600, stop_runner=runner)
+
+    assert [first["status"], second["status"]] == ["PASS", "PASS"]
+    assert second["high_growth_streak"] == 0
+    assert [command for command in commands if command[1] == "bootout"] == []

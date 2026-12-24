@@ -46,6 +46,10 @@ SERVICE_TRANSITION_RECHECK_SECONDS = 0.25
 LOG_MAX_BYTES = 32 * MIB
 LOG_RETAIN_BYTES = 4 * MIB
 MEMORY_STEP_BYTES = 128 * MIB
+# 發文交易在 state 根下建立單輪 worktree（transaction-<id>/repo），一輪數百 MB、
+# 結束即移除。它落在量測根內，會讓「預測式成長率」把正常發文判成容量暴衝，
+# 因此成長率改以扣除此暫存量後的 steady_bytes 計算；絕對預算仍計入全量。
+TRANSIENT_TRANSACTION_PATTERN = re.compile(r"\Atransaction-[0-9A-Za-z_]{1,64}\Z")
 RECOVERY_HEALTHY_SAMPLES = 4
 RECOVERY_SAMPLE_MIN_SECONDS = 240
 RECOVERY_PROJECTED_RESTART_BYTES = DEFAULT_PROJECTED_BYTES
@@ -212,6 +216,34 @@ def _measure_tree(root: Path) -> tuple[int, int]:
                 else:
                     total_bytes += stat_result.st_size
                     file_count += 1
+    return total_bytes, file_count
+
+
+def _steady_bytes(sample: dict[str, Any]) -> int:
+    """取樣的常駐量；缺 steady_bytes 的舊樣本退回全量。"""
+    value = sample.get("steady_bytes")
+    if type(value) is int and value >= 0:
+        return value
+    return int(sample.get("bytes", 0))
+
+
+def _measure_transient_transactions(state_root: Path) -> tuple[int, int]:
+    """量 state 根下的單輪發文交易工作區；不跟隨 symlink，缺目錄回 0。"""
+    total_bytes = 0
+    file_count = 0
+    try:
+        entries = os.scandir(state_root)
+    except (FileNotFoundError, NotADirectoryError):
+        return 0, 0
+    with entries:
+        for entry in entries:
+            if not TRANSIENT_TRANSACTION_PATTERN.fullmatch(entry.name):
+                continue
+            if not entry.is_dir(follow_symlinks=False):
+                continue
+            measured_bytes, measured_files = _measure_tree(Path(entry.path))
+            total_bytes += measured_bytes
+            file_count += measured_files
     return total_bytes, file_count
 
 
@@ -1821,6 +1853,7 @@ def _snapshot(
 ) -> dict[str, Any]:
     roots = (queue_root, publisher_root, log_root)
     measured = [_measure_tree(root) for root in roots]
+    transient_bytes, transient_file_count = _measure_transient_transactions(publisher_root)
     raw_total_disk, raw_free_disk = _disk_sample(queue_root)
     sensor = _host_capacity_sample if capacity_sensor is None else capacity_sensor
     try:
@@ -1853,9 +1886,16 @@ def _snapshot(
         else:
             rss = _service_rss_bytes(runner)
         swap = _swap_used_bytes(runner)
+    total_bytes = sum(item[0] for item in measured)
+    total_file_count = sum(item[1] for item in measured)
     return {
-        "bytes": sum(item[0] for item in measured),
-        "file_count": sum(item[1] for item in measured),
+        "bytes": total_bytes,
+        "file_count": total_file_count,
+        # 暫存交易量單獨記錄；steady_* 是扣除它之後的常駐量，供成長率判定使用。
+        "transient_transaction_bytes": min(transient_bytes, total_bytes),
+        "transient_transaction_file_count": min(transient_file_count, total_file_count),
+        "steady_bytes": max(0, total_bytes - transient_bytes),
+        "steady_file_count": max(0, total_file_count - transient_file_count),
         "raw_disk_total_bytes": raw_total_disk,
         "raw_disk_free_bytes": raw_free_disk,
         **capacity,
@@ -2420,9 +2460,19 @@ def _collect_capacity_tick(
         telemetry_gaps.append("swap_telemetry_unknown")
 
     elapsed = max(1.0, timestamp - previous_sampled_epoch)
-    delta = current["bytes"] - int(previous.get("bytes", current["bytes"]))
+    # 成長率只看常駐量：單輪發文交易工作區會在量測根內短暫出現數百 MB，
+    # 計入後會把正常發文判成容量暴衝並停線。缺欄位的舊狀態退回全量比較，
+    # 其差值只會偏小（不會多停一次），下一輪即回到 steady 基準。
+    current_steady = _steady_bytes(current)
+    previous_steady_raw = previous.get("steady_bytes")
+    previous_steady = (
+        int(previous_steady_raw)
+        if type(previous_steady_raw) is int and previous_steady_raw >= 0
+        else int(previous.get("bytes", current_steady))
+    )
+    delta = current_steady - previous_steady
     growth_per_hour = max(0, int(delta * 3600 / elapsed))
-    projected = current["bytes"] + growth_per_hour * RECOVERY_WINDOW_SECONDS // 3600
+    projected = current_steady + growth_per_hour * RECOVERY_WINDOW_SECONDS // 3600
     high_growth = (
         growth_per_hour > 2 * NORMAL_GROWTH_BYTES_PER_HOUR
         and (
