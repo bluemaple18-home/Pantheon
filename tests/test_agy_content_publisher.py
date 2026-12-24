@@ -9419,3 +9419,110 @@ def test_state_lock_wait_budget_bounds_whole_process(tmp_path, monkeypatch, _sta
             assert admitted is False
     finally:
         holder._release_locks()
+
+
+def test_state_lock_wait_yields_immediately_when_capacity_stop_pending(
+    tmp_path, monkeypatch, _state_lock_budget
+):
+    """等待期間仍握著 runtime-work.lock 的 SH；Guard 一標示待停機就必須立刻放手。"""
+    state = tmp_path / "state"
+    state.mkdir()
+    monkeypatch.setattr(publisher, "STATE_LOCK_WAIT_SECONDS", 20.0)
+    monkeypatch.setattr(publisher, "STATE_LOCK_WAIT_POLL_SECONDS", 0.01)
+    checks: list[int] = []
+
+    def stop_check() -> None:
+        checks.append(1)
+        if len(checks) >= 3:
+            raise runtime_manifest.RuntimeWorkBusy("capacity stop pending")
+
+    monkeypatch.setattr(
+        publisher.formal_runtime, "_assert_capacity_stop_not_pending", stop_check
+    )
+    holder = publisher.MutationJournal(tmp_path, _lock_git)
+    waiter = publisher.MutationJournal(tmp_path, _lock_git)
+    holder._acquire_state(blocking=False)
+    try:
+        with pytest.raises(runtime_manifest.RuntimeWorkBusy):
+            with waiter.state_scope(state):
+                pytest.fail("待停機時不得取得 state 鎖")
+    finally:
+        holder._release_locks()
+    assert len(checks) == 3
+    assert waiter._locks is None
+
+
+def test_state_lock_wait_rechecks_capacity_stop_after_acquiring(
+    tmp_path, monkeypatch, _state_lock_budget
+):
+    """取得鎖的當下再查一次：等待中才寫入的停機意圖不得被忽略而開新交易。"""
+    state = tmp_path / "state"
+    state.mkdir()
+    pending: list[bool] = [False]
+
+    def stop_check() -> None:
+        if pending[0]:
+            raise runtime_manifest.RuntimeWorkBusy("capacity stop pending")
+
+    monkeypatch.setattr(
+        publisher.formal_runtime, "_assert_capacity_stop_not_pending", stop_check
+    )
+    monkeypatch.setattr(publisher, "STATE_LOCK_WAIT_SECONDS", 5.0)
+    monkeypatch.setattr(publisher, "STATE_LOCK_WAIT_POLL_SECONDS", 0.01)
+    holder = publisher.MutationJournal(tmp_path, _lock_git)
+    waiter = publisher.MutationJournal(tmp_path, _lock_git)
+    real_sleep = time.sleep
+
+    def sleep(_seconds: float) -> None:
+        pending[0] = True
+        holder._release_locks()
+        real_sleep(0.001)
+
+    monkeypatch.setattr(publisher.time, "sleep", sleep)
+    holder._acquire_state(blocking=False)
+    try:
+        with pytest.raises(runtime_manifest.RuntimeWorkBusy):
+            with waiter.state_scope(state):
+                pytest.fail("等待中轉為待停機時不得進入交易")
+    finally:
+        holder._release_locks()
+        waiter._release_locks()
+
+
+def test_state_lock_wait_resolves_lock_paths_once(
+    tmp_path, monkeypatch, _state_lock_budget
+):
+    """輪詢重試不得每輪重跑 git rev-parse --git-common-dir。"""
+    state = tmp_path / "state"
+    state.mkdir()
+    monkeypatch.setattr(publisher, "STATE_LOCK_WAIT_SECONDS", 0.05)
+    monkeypatch.setattr(publisher, "STATE_LOCK_WAIT_POLL_SECONDS", 0.01)
+    monkeypatch.setattr(
+        publisher.formal_runtime, "_assert_capacity_stop_not_pending", lambda: None
+    )
+    git_calls: list[list[str]] = []
+
+    def counting_git(root, args, _input=None):
+        git_calls.append(args)
+        return _lock_git(root, args, _input)
+
+    holder = publisher.MutationJournal(tmp_path, _lock_git)
+    waiter = publisher.MutationJournal(tmp_path, counting_git)
+    holder._acquire_state(blocking=False)
+    try:
+        with waiter.state_scope(state) as admitted:
+            assert admitted is False
+    finally:
+        holder._release_locks()
+    common_dir_calls = [a for a in git_calls if a == ["rev-parse", "--git-common-dir"]]
+    assert len(common_dir_calls) <= 1, git_calls
+
+
+def test_state_lock_wait_bounds_stay_inside_guard_shutdown_timeout():
+    """等待上限必須遠小於守門員停線／回滾的 30 秒 LOCK_EX 逾時。"""
+    assert publisher.STATE_LOCK_WAIT_SECONDS <= 25.0
+    assert publisher.STATE_LOCK_WAIT_BUDGET_SECONDS <= 60.0
+    assert (
+        publisher.STATE_LOCK_WAIT_SECONDS
+        < publisher.capacity_guard.RECOVERY_SHUTDOWN_TIMEOUT_SECONDS
+    )

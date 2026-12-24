@@ -6384,9 +6384,10 @@ def _growth_runner(
     return runner
 
 
-def test_measure_transient_transactions_counts_only_publisher_worktrees(
+def test_measure_state_root_partitions_transient_in_one_pass(
     tmp_path: Path,
 ) -> None:
+    """單次遍歷同時得出全量與暫存量；只認第一層的 transaction-<id> 目錄。"""
     state_root = tmp_path / "state"
     (state_root / "transaction-5u9sfda2" / "repo").mkdir(parents=True)
     (state_root / "transaction-5u9sfda2" / "repo" / "payload.bin").write_bytes(
@@ -6395,13 +6396,49 @@ def test_measure_transient_transactions_counts_only_publisher_worktrees(
     (state_root / "transaction-5u9sfda2" / ".active.lock").write_bytes(b"")
     (state_root / "actors").mkdir()
     (state_root / "actors" / "snapshot.bin").write_bytes(b"y" * 4096)
+    (state_root / "ledger.json").write_bytes(b"{}")
     (state_root / "transaction-not-a-dir").write_bytes(b"z" * 512)
     (state_root / "transaction-link").symlink_to(state_root / "actors")
+    (state_root / "nested").mkdir()
+    (state_root / "nested" / "transaction-deep").mkdir()
+    (state_root / "nested" / "transaction-deep" / "payload.bin").write_bytes(b"w" * 64)
 
-    transient_bytes, transient_files = guard._measure_transient_transactions(state_root)
+    total_bytes, total_files, transient_bytes, transient_files = (
+        guard._measure_state_root(state_root)
+    )
 
     assert (transient_bytes, transient_files) == (2048, 2)
-    assert guard._measure_transient_transactions(tmp_path / "missing") == (0, 0)
+    # 全量含 actors、第一層檔案、同名非目錄與巢狀同名目錄；symlink 只計自身不跟隨。
+    link_bytes = (state_root / "transaction-link").lstat().st_size
+    assert total_bytes == 2048 + 4096 + 2 + 512 + 64 + link_bytes
+    assert total_files == 2 + 1 + 1 + 1 + 1 + 1
+    assert guard._measure_state_root(tmp_path / "missing") == (0, 0, 0, 0)
+
+
+def test_measure_state_root_counts_transient_once_even_if_removed_mid_tick(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    """全量與暫存量出自同一次掃描，不會因工作區中途消失而讓 steady 虛高。"""
+    state_root = tmp_path / "state"
+    (state_root / "transaction-6g5r7l2c" / "repo").mkdir(parents=True)
+    (state_root / "transaction-6g5r7l2c" / "repo" / "checkout.bin").write_bytes(
+        b"t" * 8192
+    )
+    calls: list[Path] = []
+    original = guard._measure_tree
+
+    def measure(root: Path) -> tuple[int, int]:
+        calls.append(root)
+        return original(root)
+
+    monkeypatch.setattr(guard, "_measure_tree", measure)
+    total_bytes, _total_files, transient_bytes, _files = guard._measure_state_root(
+        state_root
+    )
+
+    assert total_bytes == transient_bytes == 8192
+    assert calls == [state_root / "transaction-6g5r7l2c"]
 
 
 def test_snapshot_separates_transient_transaction_bytes_from_steady(

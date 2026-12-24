@@ -227,24 +227,44 @@ def _steady_bytes(sample: dict[str, Any]) -> int:
     return int(sample.get("bytes", 0))
 
 
-def _measure_transient_transactions(state_root: Path) -> tuple[int, int]:
-    """量 state 根下的單輪發文交易工作區；不跟隨 symlink，缺目錄回 0。"""
+def _measure_state_root(state_root: Path) -> tuple[int, int, int, int]:
+    """單次遍歷 state 根，同時回傳 (全量 bytes, 全量檔數, 暫存 bytes, 暫存檔數)。
+
+    暫存＝第一層名為 transaction-<id> 的目錄，即單輪發文交易工作區；
+    不跟隨 symlink。兩個數字出自同一次掃描，避免工作區在兩次掃描之間
+    建立或移除時 steady_bytes 虛高／虛低。
+    """
+    try:
+        root_stat = state_root.lstat()
+    except FileNotFoundError:
+        return 0, 0, 0, 0
+    if not state_root.is_dir() or state_root.is_symlink():
+        return root_stat.st_size, 1, 0, 0
     total_bytes = 0
     file_count = 0
+    transient_bytes = 0
+    transient_file_count = 0
     try:
         entries = os.scandir(state_root)
-    except (FileNotFoundError, NotADirectoryError):
-        return 0, 0
+    except FileNotFoundError:
+        return 0, 0, 0, 0
     with entries:
         for entry in entries:
-            if not TRANSIENT_TRANSACTION_PATTERN.fullmatch(entry.name):
+            if entry.is_dir(follow_symlinks=False):
+                measured_bytes, measured_files = _measure_tree(Path(entry.path))
+                total_bytes += measured_bytes
+                file_count += measured_files
+                if TRANSIENT_TRANSACTION_PATTERN.fullmatch(entry.name):
+                    transient_bytes += measured_bytes
+                    transient_file_count += measured_files
                 continue
-            if not entry.is_dir(follow_symlinks=False):
+            try:
+                stat_result = entry.stat(follow_symlinks=False)
+            except FileNotFoundError:
                 continue
-            measured_bytes, measured_files = _measure_tree(Path(entry.path))
-            total_bytes += measured_bytes
-            file_count += measured_files
-    return total_bytes, file_count
+            total_bytes += stat_result.st_size
+            file_count += 1
+    return total_bytes, file_count, transient_bytes, transient_file_count
 
 
 def _trim_log(path: Path) -> int:
@@ -1851,9 +1871,14 @@ def _snapshot(
     expected_inert_labels: frozenset[str] = frozenset(),
     expected_idle_labels: frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
-    roots = (queue_root, publisher_root, log_root)
-    measured = [_measure_tree(root) for root in roots]
-    transient_bytes, transient_file_count = _measure_transient_transactions(publisher_root)
+    state_bytes, state_files, transient_bytes, transient_file_count = _measure_state_root(
+        publisher_root
+    )
+    measured = [
+        _measure_tree(queue_root),
+        (state_bytes, state_files),
+        _measure_tree(log_root),
+    ]
     raw_total_disk, raw_free_disk = _disk_sample(queue_root)
     sensor = _host_capacity_sample if capacity_sensor is None else capacity_sensor
     try:

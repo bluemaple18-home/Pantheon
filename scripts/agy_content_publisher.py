@@ -49,10 +49,11 @@ PUBLISHER_ID = "agy-content-publisher"
 # 協調器與寫手取 state 鎖都會排隊等（blocking=True），只有發文機搶不到就放棄，
 # 於是協調器長輪工作期間的每個 60 秒 tick 幾乎必定回 busy。改為有界等待：
 # 單次最多 STATE_LOCK_WAIT_SECONDS，整個行程最多 STATE_LOCK_WAIT_BUDGET_SECONDS，
-# 用完仍回原本的 busy，不改成無限等待。
-STATE_LOCK_WAIT_SECONDS = 90.0
-STATE_LOCK_WAIT_BUDGET_SECONDS = 240.0
-STATE_LOCK_WAIT_POLL_SECONDS = 0.5
+# 用完仍回原本的 busy，不改成無限等待。上限必須遠小於守門員停線／回滾的
+# RECOVERY_SHUTDOWN_TIMEOUT_SECONDS=30，並為 300 秒上下版預算留餘裕。
+STATE_LOCK_WAIT_SECONDS = 20.0
+STATE_LOCK_WAIT_BUDGET_SECONDS = 60.0
+STATE_LOCK_WAIT_POLL_SECONDS = 1.0
 _STATE_LOCK_WAIT_SPENT = 0.0
 
 
@@ -1116,6 +1117,7 @@ class MutationJournal:
         self.mutation_started = False
         self.created_tags: dict[str, str] = {}
         self._locks: ExitStack | None = None
+        self._lock_paths: tuple[Path | None, list[Path]] | None = None
         self._scope_active = False
         self._writer_held = False
         self._state_root: Path | None = None
@@ -1162,6 +1164,18 @@ class MutationJournal:
             finally:
                 self._scope_active = False
 
+    def _resolve_lock_paths(self) -> list[Path]:
+        """解析一次鎖檔路徑並快取；輪詢重試不重跑 git rev-parse。"""
+        cached = self._lock_paths
+        if cached is not None and cached[0] == self._state_root:
+            return cached[1]
+        paths = [_repo_lock_path(self.repo_root, self.git)]
+        if self._state_root is not None:
+            self._state_root.mkdir(parents=True, exist_ok=True)
+            paths.append(self._state_root / "publisher.lock")
+        self._lock_paths = (self._state_root, paths)
+        return paths
+
     def _acquire_state(self, *, blocking: bool | None) -> None:
         if self._locks is not None:
             return
@@ -1170,25 +1184,37 @@ class MutationJournal:
             deadline = started + max(
                 0.0, min(STATE_LOCK_WAIT_SECONDS, _state_lock_wait_remaining())
             )
+            # 等待期間仍持有 runtime-work.lock 的 SH，會延後守門員停線／回滾的
+            # LOCK_EX（逾時 30 秒）。因此每輪輪詢都重查待停機旗標，一旦 Guard
+            # 已持久化停機意圖就立刻放棄等待，讓 RuntimeWorkBusy 上拋至
+            # EX_TEMPFAIL 退出並釋放 SH；等待上限亦收斂到遠小於該逾時。
+            # 停線指定發文（--all-stop-receipt）本來就在 STOPPING 下執行，
+            # 其授權由收據把關，不適用待停機讓路檢查。
+            yield_check = (
+                (lambda: None)
+                if _STOPPED_EXACT.get() is not None
+                else formal_runtime._assert_capacity_stop_not_pending
+            )
+            self._resolve_lock_paths()
             try:
                 while True:
+                    yield_check()
                     try:
                         self._acquire_state(blocking=False)
-                        return
                     except BlockingIOError:
                         remaining = deadline - time.monotonic()
                         if remaining <= 0:
                             raise
                         time.sleep(min(STATE_LOCK_WAIT_POLL_SECONDS, remaining))
+                        continue
+                    yield_check()
+                    return
             finally:
                 _state_lock_wait_spend(time.monotonic() - started)
         from scripts import pantheon_content_release_preservation as preservation
         locks = ExitStack()
         try:
-            paths = [_repo_lock_path(self.repo_root, self.git)]
-            if self._state_root is not None:
-                self._state_root.mkdir(parents=True, exist_ok=True)
-                paths.append(self._state_root / "publisher.lock")
+            paths = self._resolve_lock_paths()
             for path in paths:
                 stream = locks.enter_context(path.open("a+"))
                 fcntl.flock(stream.fileno(), fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
