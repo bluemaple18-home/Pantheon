@@ -1594,7 +1594,7 @@ def test_article_urls_serve_article_template() -> None:
         assert "/static/pantheon-orb-alpha-poster.webp" in response.text
         assert "ui-brand-mark" in response.text
         assert 'rel="icon" href="/static/pantheon-orb-alpha-poster.webp"' in response.text
-        assert "/static/styles.css?v=four-locale-navigation-20261218-1" in response.text
+        assert "/static/styles.css?v=article-sidebar-layout-20261224-1" in response.text
         assert f'src="/static/article.js?v={ARTICLE_CACHE_TOKEN}"' in response.text
 
 
@@ -2253,12 +2253,14 @@ def test_article_breadcrumb_uses_product_and_slug_from_url() -> None:
     assert "data-hub-visible-links" in article_html
     assert "data-topic-visible-links" in article_html
     assert 'document.write(`<base href="${window.location.protocol === "file:" ? "./" : "/"}">`)' in article_html
-    assert 'href="static/styles.css?v=four-locale-navigation-20261218-1"' in article_html
+    assert 'href="static/styles.css?v=article-sidebar-layout-20261224-1"' in article_html
     assert f'src="static/article.js?v={ARTICLE_CACHE_TOKEN}"' in article_html
     entry = Path("app/web/static/article-entry.js").read_text(encoding="utf-8")
     assert re.fullmatch(r'import "\./article\.js\?v=[^"\r\n]+";\n', entry)
     headers = Path("app/web/_headers").read_text(encoding="utf-8")
     assert "/static/article-entry.js\n  Cache-Control: no-cache, must-revalidate\n" in headers
+    assert "data-article-main-column" in article_html
+    assert "data-article-sidebar" in article_html
     assert "data-article-navigation" in article_html
     assert "data-article-cta" in article_html
     assert "id=\"site-entity-jsonld\"" in article_html
@@ -2266,6 +2268,10 @@ def test_article_breadcrumb_uses_product_and_slug_from_url() -> None:
     assert "\"@type\": \"WebSite\"" in article_html
     assert "property=\"og:image\" content=\"https://www.mysticpantheon.com/static/pantheon-orb-alpha-poster.webp\"" in article_html
     assert "name=\"twitter:image\" content=\"https://www.mysticpantheon.com/static/pantheon-orb-alpha-poster.webp\"" in article_html
+    assert article_html.index("data-article-main-column") < article_html.index("data-article-body")
+    assert article_html.index("data-article-body") < article_html.index("data-article-navigation")
+    assert article_html.index("data-article-navigation") < article_html.index("data-article-sidebar")
+    assert article_html.index("data-article-sidebar") < article_html.index("data-article-faq")
     assert article_html.index("data-article-navigation") < article_html.index("data-article-faq")
     assert article_html.index("data-article-faq") < article_html.index("data-article-related")
     assert "bodySections: localeRecord?.bodySections || buildBodySections" in article_meta_js
@@ -2333,7 +2339,9 @@ def test_article_breadcrumb_uses_product_and_slug_from_url() -> None:
     assert ".article-related" in styles_css
     assert ".article-hub-visible-links" in styles_css
     assert "grid-template-columns: minmax(0, 760px) minmax(240px, 320px)" in styles_css
-    assert ".article-related {\n  grid-column: 1 / -1;" in styles_css
+    assert ".article-main-column {\n  display: grid;\n  grid-column: 1;" in styles_css
+    assert ".article-sidebar {\n  position: sticky;\n  top: 24px;\n  display: grid;\n  grid-column: 2;" in styles_css
+    assert ".article-sidebar .article-visible-link-list {\n  grid-template-columns: 1fr;" in styles_css
     assert ".article-hub-visible-links {\n  grid-column: 1 / -1;" in styles_css
     assert ".article-visible-link-list" in styles_css
     assert "grid-template-columns: repeat(2, minmax(0, 1fr));" in styles_css

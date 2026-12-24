@@ -757,18 +757,37 @@ a.ui-chip:hover {
   background: var(--article-panel-bg);
 }
 
+.article-main-column {
+  display: grid;
+  grid-column: 1;
+  gap: 22px;
+  align-content: start;
+  min-width: 0;
+  width: 100%;
+}
+
+.article-sidebar {
+  position: sticky;
+  top: 24px;
+  display: grid;
+  grid-column: 2;
+  gap: 18px;
+  align-content: start;
+  align-self: start;
+  min-width: 0;
+  width: 100%;
+}
+
 .article-answer-summary,
 .article-body,
-.article-hub-visible-links,
 .article-sequence,
+.article-navigation,
 .article-faq,
 .article-cta {
-  grid-column: 1;
   width: 100%;
 }
 
 .article-related {
-  grid-column: 1 / -1;
   width: 100%;
   padding: 18px 20px;
   border: 1px solid rgba(var(--article-accent-rgb), 0.16);
@@ -854,6 +873,15 @@ a.ui-chip:hover {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+.article-sidebar .article-visible-link-list {
+  grid-template-columns: 1fr;
+}
+
+.article-sidebar .article-link-list li {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+
 .article-visible-link-list li {
   align-items: start;
   min-width: 0;
@@ -864,6 +892,14 @@ a.ui-chip:hover {
 }
 
 .article-sequence {
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.article-navigation {
   display: block;
   padding: 0;
   border: 0;
@@ -5910,14 +5946,21 @@ select:focus {
   }
 
   .article-page-header,
+  .article-main-column,
+  .article-sidebar,
   .article-answer-summary,
   .article-body,
   .article-hub-visible-links,
   .article-sequence,
+  .article-navigation,
   .article-faq,
   .article-related,
   .article-cta {
     grid-column: 1;
+  }
+
+  .article-sidebar {
+    position: static;
   }
 
   .article-related {
