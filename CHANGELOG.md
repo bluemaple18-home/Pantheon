@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1914] - 2026-12-25
+
+- Release tag：`v0.3.1914`
+- 公開文章總數：1357
+- 發布範圍：服務設定換版，不含新文章與程式邏輯改動。發布、協調器與四條寫手線的 launchd ProcessType 由 Background 改為 Standard，解除持發文鎖期間的背景節流（同程式同資料：配額查詢 91.4 秒降為 17.0 秒）；守門員與 GSC 抓取維持 Background。
+- 驗證：服務範本契約測試；服務範本、安裝與歷史保全相關測試的失敗項目與未修改主線一致；release record gate。
+- 證據：`/Volumes/VibeCode/Development/Codex-Worktrees/pantheon-service-priority-20261225/.work/service-priority`
+
 ## [0.3.1913] - 2026-12-25
 
 - Release tag：`v0.3.1913`
