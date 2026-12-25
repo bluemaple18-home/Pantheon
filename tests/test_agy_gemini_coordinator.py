@@ -8076,6 +8076,18 @@ def test_legacy_translation_identity_backfills_lane_from_registry(tmp_path: Path
     assert persisted["identity_envelope"]["lane"] == "i18n-rewrite"
 
 
+@pytest.mark.parametrize("name, expected", [
+    ("agy-content-publisher", "Standard"),
+    ("agy-gemini-coordinator", "Standard"),
+    ("agy-gemini-lane", "Standard"),
+    ("content-capacity-guard", "Background"),
+])
+def test_publish_lock_holders_are_not_background_throttled(name: str, expected: str) -> None:
+    """會持發文鎖的服務不得被背景節流；不持鎖的守門員維持原背景類型。"""
+    template = Path(__file__).resolve().parents[1] / f"ops/launchd/com.pantheon.{name}.plist.example"
+    assert plistlib.loads(template.read_bytes())["ProcessType"] == expected
+
+
 def test_launchd_template_runs_coordinator_and_installer_is_valid_shell(tmp_path: Path) -> None:
     repo_root = Path(__file__).resolve().parents[1]
     installer = (repo_root / "scripts/install_agy_gemini_coordinator_launchd.sh").read_text(encoding="utf-8")
