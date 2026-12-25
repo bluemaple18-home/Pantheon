@@ -4067,6 +4067,23 @@ def resolve_locale_policy(
     return {"daily_total": total, "enabled_locales": tuple(locales)}
 
 
+@contextmanager
+def prepared_state_scope(journal: MutationJournal, queue_root: Path, state_root: Path) -> Iterator[bool]:
+    """先在鎖外讀完歷史保全，再有界等待取鎖；搶不到或守門員要停線都回 False。
+
+    立刻放棄會讓寫手長期排不到鎖；停線讓路須回 False，不可讓呼叫端把佇列工作當失敗結案。
+    """
+    if not journal._scope_active:
+        from scripts import pantheon_content_release_preservation as preservation
+        preservation.prepare_history(queue_root, state_root)
+    with ExitStack() as scopes:
+        try:
+            admitted = scopes.enter_context(journal.state_scope(state_root))
+        except formal_runtime.RuntimeWorkBusy:
+            admitted = False
+        yield admitted
+
+
 def locale_dispatch_holds(
     repo_root: Path, queue_root: Path, state_root: Path, states: Iterable[dict[str, Any]],
     *, publisher_journal: MutationJournal | None = None,
@@ -4078,7 +4095,7 @@ def locale_dispatch_holds(
         return {}
     journal = publisher_journal or MutationJournal(repo_root, run_git)
     holds: dict[str, str] = {}
-    with journal.state_scope(state_root, blocking=False) as admitted:
+    with prepared_state_scope(journal, queue_root, state_root) as admitted:
         if not admitted:
             return {state["run_id"]: "publisher busy; retain queued work" for state in selected}
         journal._acquire_state(blocking=False)
@@ -7803,6 +7820,8 @@ def publish_continuous_tick(
         (CONTINUOUS_LANES.index(last_lane) + 1) % len(CONTINUOUS_LANES)
         if last_lane is not None else 0
     )
+    from scripts import pantheon_content_release_preservation as preservation
+    preservation.prepare_history(queue_root, state_root)
     selected = _select_continuous_run(
         repo_root, queue_root, state_root, start, git, record_attempt=not dry_run,
         **(policy or {}),

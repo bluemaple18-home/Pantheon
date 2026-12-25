@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 import copy
 import hashlib
+import json
 import os
 import operator
 from pathlib import Path
@@ -171,6 +172,91 @@ def historical_proof_scope(journal, locks, repos):
             _HISTORICAL_PROOFS.reset(token)
 
 
+# 本行程已完整讀過內容的歷史保全；只存比對值，不落盤、不跨行程。
+_VERIFIED_HISTORY = {'owner': None, 'rows': {}}
+_FINGERPRINT_FIELDS = ('st_dev', 'st_ino', 'st_mode', 'st_uid', 'st_nlink',
+                       'st_size', 'st_mtime_ns', 'st_ctime_ns')
+
+
+def _verified_history():
+    """只有本行程持有原生 SH 租約時可沿用；換行程或換 state root 一律重驗。"""
+    runtime = _controller().runtime_manifest
+    lease, root = runtime._WORK_LEASE.get(), runtime._WORK_LEASE_ROOT.get()
+    if lease is None or root is None:
+        return None
+    try:
+        runtime._verify_work_lease(lease, root / 'runtime-work.lock')
+    except (OSError, ValueError):
+        return None  # 租約已關閉或漂移：不沿用，回到完整驗證。
+    owner = (os.getpid(), root)
+    if _VERIFIED_HISTORY['owner'] != owner:
+        _VERIFIED_HISTORY.update(owner=owner, rows={})
+    return _VERIFIED_HISTORY['rows']
+
+
+def _fingerprint(path):
+    """整棵樹的 inode、權限、大小與修改／變更時間；讀不到或路徑非正規即回 None。"""
+    digest = hashlib.sha256()
+
+    def add(name, info):
+        digest.update(repr((name, *(getattr(info, field) for field in _FINGERPRINT_FIELDS))).encode())
+
+    def walk(directory, prefix):
+        with os.scandir(directory) as entries:
+            children = sorted(entries, key=lambda entry: entry.name)
+        for entry in children:
+            info = entry.stat(follow_symlinks=False)
+            add(prefix + entry.name, info)
+            if stat.S_ISDIR(info.st_mode):
+                walk(entry.path, prefix + entry.name + '/')
+
+    try:
+        if os.path.realpath(path, strict=True) != str(path):
+            return None
+        info = os.lstat(path)
+        add('', info)
+        if stat.S_ISDIR(info.st_mode):
+            walk(path, '')
+    except OSError:
+        return None
+    return digest.digest()
+
+
+def _unchanged_since_verified(known, row, views):
+    """完整驗過之後沒有任何檔案被動過才成立；有疑義回 False，由原完整驗證裁決。"""
+    if known is None or known['row'] != row:
+        return False
+    receipt = Path(known['receipt']['path'])
+    if receipt in views:
+        if views[receipt]['identity'] != known['receipt']:
+            return False
+    elif not _controller()._pg_activation().file_identity_matches(known['receipt']):
+        return False
+    if any(_fingerprint(path) != value for path, value in known['fingerprints']):
+        return False
+    views.setdefault(receipt, {'identity': known['receipt'], 'state_root': known['state_root'],
+                               'queue_root': known['queue_root']})
+    return True
+
+
+def prepare_history(queue, state):
+    """取得 publisher 鎖之前先完整讀過歷史保全；鎖內只需證明其後沒有變動。
+
+    這裡不下結論：任何異常都留給鎖內原路徑重驗並回報原錯誤。
+    """
+    runtime = _controller().runtime_manifest
+    if runtime._WORK_LEASE.get() is None or runtime._WORK_LEASE_ROOT.get() != state:
+        return
+    views = {}
+    for path in sorted((queue / 'runs').glob('*.json')):
+        try:
+            row = json.loads(path.read_bytes())
+            if isinstance(row, dict) and row.get('runtime_preservation') is not None:
+                _reserved_registry(path, row, views, historical=True)
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError):
+            continue
+
+
 def _reserved_registry(path, row, receipt_views=None, *, historical=False, proof_context=None):
     """只承認原 receipt 已讀回的 failed 身分，不建立另一份身分表。"""
     c = _controller()
@@ -188,18 +274,25 @@ def _reserved_registry(path, row, receipt_views=None, *, historical=False, proof
             prior_view = receipt_views.setdefault(Path(receipt['path']), proof['view'])
             require(prior_view['identity'] == receipt, 'preserved receipt changed during lock scope')
         return row['identity_envelope']
+    views = receipt_views if receipt_views is not None else {}
+    verified = _verified_history() if historical else None
+    known = verified.get(path) if verified is not None else None
+    if _unchanged_since_verified(known, row, views):
+        _remember_proof(path, row, views[Path(known['receipt']['path'])], scope, proofs, proof_context)
+        return row['identity_envelope']
     stamp_matches = _historical_stamp_matches if historical else operator.eq
     marker = row.get('runtime_preservation')
     require(isinstance(marker, dict) and set(marker) == {'receipt', 'original_registry', 'original_registry_sha256'},
             'preserved registry authority UNKNOWN')
     # 只限這次 inventory 共用已驗原件；退出前仍核完整 file identity。
-    views = receipt_views if receipt_views is not None else {}
     receipt_path = Path(marker['receipt'])
-    if receipt_path not in views:
+    if 'sources' not in views.get(receipt_path, {}):
         activation = c._pg_activation()
         identity = activation.capture_file_identity(receipt_path)
         prior = activation.load_action_receipt(receipt_path)
-        require(activation.file_identity_matches(identity), 'preserved registry receipt changed during read')
+        require(activation.file_identity_matches(identity)
+                and views.get(receipt_path, {}).get('identity', identity) == identity,
+                'preserved registry receipt changed during read')
         require(c._json_digest(prior['plan']) == prior.get('plan_digest'), 'preserved registry plan drift')
         entries = prior['plan']['inflight_preservation']['entries']
         sources, destinations, events = {}, {}, {}
@@ -222,6 +315,9 @@ def _reserved_registry(path, row, receipt_views=None, *, historical=False, proof
             and marker['original_registry_sha256'] == entry['identity']['sha256']
             and Path(marker['receipt']) == Path(entry['destination']).parent.parent / 'publisher-guard-receipt.json',
             'preserved registry identity drift')
+    # 指紋先於讀內容取得：日後指紋相同，即證明從讀內容前到當下都未變動。
+    fingerprints = [(item, _fingerprint(item)) for item in
+                    (path, Path(entry['destination']), Path(row['run_dir']))] if verified is not None else []
     events = view['events'].get(str(path), [])
     require(len(events) == 1 and events[0].get('outcome') == 'READBACK'
             and events[0].get('registry_reserved') is True
@@ -234,14 +330,26 @@ def _reserved_registry(path, row, receipt_views=None, *, historical=False, proof
             'preserved run artifact drift')
     if receipt_views is None:
         require(c._pg_activation().file_identity_matches(view['identity']), 'preserved registry receipt drift')
+    if verified is not None:
+        verified.pop(path, None)
+        if all(value is not None for _, value in fingerprints):
+            verified[path] = {'row': copy.deepcopy(row), 'receipt': view['identity'],
+                              'state_root': view['state_root'], 'queue_root': view['queue_root'],
+                              'fingerprints': fingerprints}
+    _remember_proof(path, row, view, scope, proofs, proof_context)
+    return row['identity_envelope']
+
+
+def _remember_proof(path, row, view, scope, proofs, proof_context):
+    """同一把鎖內後續查詢共用；第一次看到的收據身分不可被替換。"""
     if (proofs is not None and view['state_root'] == str(scope['state'])
             and proof_context['queue'] == Path(str(view['queue_root']))):
+        receipt_path = Path(view['identity']['path'])
         first_view = scope['receipts'].setdefault(receipt_path, view)
         require(first_view['identity'] == view['identity'], 'preserved receipt changed during lock scope')
         proofs[path] = {'row': copy.deepcopy(row),
-                        'registry': c._pg_activation().capture_file_identity(path),
+                        'registry': _controller()._pg_activation().capture_file_identity(path),
                         'view': first_view}
-    return row['identity_envelope']
 
 def inventory(request, manifest):
     """唯讀列舉原 Coordinator registry 與 Runner 可執行檔，不以 published 跳過 namespace。"""

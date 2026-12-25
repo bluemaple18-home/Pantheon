@@ -85,11 +85,17 @@ def test_repeated_queries_reuse_only_same_real_lock(preserved, monkeypatch):
             verify(preserved)
         verify(preserved)
         assert len(reads) == 1
-    assert len(reads) == 2
+    # 內容讀過一次後，放鎖前與下一把鎖只證明檔案未變動，不再重讀。
     with journal.state_scope(state):
         verify(preserved)
-        assert len(reads) == 3
-    assert len(reads) == 4
+    assert len(reads) == 1
+    # 沒有原生租約就不沿用，仍逐次完整讀內容。
+    token = runtime._WORK_LEASE.set(None)
+    try:
+        preservation._reserved_registry(preserved[1], preserved[2], {}, historical=True)
+    finally:
+        runtime._WORK_LEASE.reset(token)
+    assert len(reads) == 2
 
 
 @pytest.mark.parametrize('error_exit', [False, True])
@@ -321,3 +327,105 @@ def test_unlocked_inherited_descriptor_never_enables_proof(preserved, monkeypatc
                 assert preservation.history_proof_context(journal.repo_root, preserved[0], state) is None
         finally:
             runtime._WORK_LEASE.reset(token)
+
+
+def _forge_content(payload):
+    before = payload.stat()
+    payload.write_bytes(b'X' * before.st_size)
+    os.utime(payload, ns=(before.st_atime_ns, before.st_mtime_ns))
+    assert (payload.stat().st_size, payload.stat().st_mtime_ns) == (before.st_size, before.st_mtime_ns)
+
+
+def _replace_file(payload):
+    twin = payload.with_name('twin')
+    twin.write_bytes(payload.read_bytes())
+    os.replace(twin, payload)
+
+
+def _symlink_ancestor(payload):
+    run = payload.parent
+    moved = run.with_name('moved')
+    run.rename(moved)
+    run.symlink_to(moved)
+
+
+DRIFTS = {
+    '同大小且還原修改時間': _forge_content,
+    '同內容換檔案': _replace_file,
+    '新增檔案': lambda payload: payload.with_name('extra.txt').write_text('多出來的檔'),
+    '刪除檔案': lambda payload: payload.unlink(),
+    '祖先換成捷徑': _symlink_ancestor,
+    '改權限': lambda payload: payload.chmod(0o600 if payload.stat().st_mode & 0o777 != 0o600 else 0o644),
+}
+
+
+@pytest.mark.parametrize('drift', DRIFTS.values(), ids=DRIFTS.keys())
+@pytest.mark.parametrize('when', ['鎖外讀完到取鎖之間', '兩把鎖之間'])
+def test_verified_history_rejects_any_later_drift(preserved, drift, when):
+    queue, *_, journal, state = preserved
+    if when == '兩把鎖之間':
+        with journal.state_scope(state):
+            verify(preserved)
+    else:
+        preservation.prepare_history(queue, state)
+        assert preservation._verified_history()
+    drift(preserved[3])
+    with journal.state_scope(state):
+        with pytest.raises(ValueError, match='closed run history authority is unknown'):
+            verify(preserved)
+
+
+@pytest.mark.parametrize('drift', DRIFTS.values(), ids=DRIFTS.keys())
+def test_drift_inside_lock_still_blocks_release(preserved, drift):
+    *_, journal, state = preserved
+    with pytest.raises((promotion.PromotionError, OSError)):
+        with journal.state_scope(state):
+            verify(preserved)
+            drift(preserved[3])
+    assert journal._locks is None
+
+
+def test_receipt_drift_between_locks_is_not_reused(preserved):
+    *_, receipt, journal, state = preserved
+    with journal.state_scope(state):
+        verify(preserved)
+    saved = activation.load_action_receipt(receipt)
+    saved['plan']['state_root'] = '/tampered'
+    activation._write_private_json(receipt, saved)
+    with journal.state_scope(state):
+        with pytest.raises(ValueError, match='preserved registry plan drift'):
+            verify(preserved)
+
+
+def test_harmless_metadata_change_falls_back_to_content(preserved):
+    """只動時間、內容與權限都沒變：重讀內容後照常放行，不可誤擋發文。"""
+    *_, journal, state = preserved
+    with journal.state_scope(state):
+        verify(preserved)
+    os.utime(preserved[3])
+    with journal.state_scope(state):
+        verify(preserved)
+
+
+def test_prepared_scope_reads_before_lock_and_yields_when_busy(preserved, monkeypatch):
+    queue, *_, journal, state = preserved
+    monkeypatch.setattr(publisher, 'STATE_LOCK_WAIT_SECONDS', 0.0)
+    monkeypatch.setattr(runtime, '_assert_capacity_stop_not_pending', lambda: None)
+    original, locked = preservation.prepare_history, []
+    def observed(*args):
+        locked.append(journal._locks is not None)
+        return original(*args)
+    monkeypatch.setattr(preservation, 'prepare_history', observed)
+    with publisher.prepared_state_scope(journal, queue, state) as admitted:
+        assert admitted and locked == [False]
+        rival = publisher.MutationJournal(journal.repo_root, journal.git)
+        with publisher.prepared_state_scope(rival, queue, state) as second:
+            assert not second
+        verify(preserved)
+
+    def stopping():
+        raise runtime.RuntimeWorkBusy('守門員要停線')
+    monkeypatch.setattr(runtime, '_assert_capacity_stop_not_pending', stopping)
+    with publisher.prepared_state_scope(journal, queue, state) as admitted:
+        assert not admitted
+    assert journal._locks is None and journal._scope_active is False
