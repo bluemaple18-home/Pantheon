@@ -1,8 +1,10 @@
 {
   "enabled": true,
-  "daily_total": 30,
+  "daily_total": 60,
   "enabled_locales": [
+    "zh-TW",
     "en",
+    "ja",
     "ko"
   ]
 }

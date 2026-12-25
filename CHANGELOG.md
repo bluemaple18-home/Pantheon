@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1908] - 2026-12-25
+
+- Release tag：`v0.3.1908`
+- 公開文章總數：1357
+- 發布範圍：設定換版，不含新文章。語系配額恢復四語（zh-TW、en、ja、ko，每日共 60 篇）。12-23 為避開守門員誤停造成的中日文中斷而暫時只開英韓；誤停已於 v0.3.1900 修復（換版後 8 個 run 全數完成、0 中斷），英韓題庫剩餘題目已全被主題重複排除。
+- 驗證：語系政策載入檢查；locale 相關測試檔；release record gate。
+- 證據：`/Volumes/VibeCode/Development/Codex-Worktrees/pantheon-locale-reopen-20261225/.work/locale-reopen`
+
 ## [0.3.1907] - 2026-12-24
 
 - Release tag：`v0.3.1907`
