@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1911] - 2026-12-25
+
+- Release tag：`v0.3.1911`
+- 公開文章總數：1357
+- 發布範圍：題庫資料，不含新文章與程式改動。修正日文三列單體題 `V2-ZODIAC-{ARIES,TAURUS,GEMINI}-WORK` 的 primaryKeyword（`おひつじ座 仕事`→`おひつじ座の仕事観` 等），改取 title 冒號前前綴，與 v0.3.1909/1910 新題慣例一致；title 不動。原值因 `_normalize_keyword` 只移除空白標點、不處理助詞「の」，永遠無法成為 title 子字串，這三列每次派出都必定以 `title_primary_intent`／`opening_primary_intent` 被退（實例：auto-new-v1-20261225-001-01 attempt 01）。英文同型三列已發布且不再派工，還原不改。
+- 驗證：全題庫掃描（可寫列 en 910／ja 962／ko 910，修補後 title 子字串不成立 0 筆，12-25 新增 2,721 題本就 0 筆）；拋棄式複本以原入口實跑 build_locale_matrix_source／load_pinned_locale_matrix_rows／_registry_inventory／prepare_matrix_runs（as_of_date=2026-12-25）／validate_new_brief／validate_locale_matrix_brief／_writer_prompt，en 889/889、ja 957/957、ko 891/891 全數通過（最大 brief 8101 bytes、prompt 4522 bytes），ja 三個目標列確認可派、產出 brief 以閘門規則重驗 3/3 PASS；primaryKeyword 全域唯一；release record gate。
+- 證據：`/Volumes/VibeCode/Development/Codex-Worktrees/pantheon-locale-reopen-20261225/.work/locale-bank-pk-fix-20261225`
+
 ## [0.3.1910] - 2026-12-25
 
 - Release tag：`v0.3.1910`
