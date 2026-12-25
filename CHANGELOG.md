@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1909] - 2026-12-25
+
+- Release tag：`v0.3.1909`
+- 公開文章總數：1357
+- 發布範圍：題庫資料，不含新文章與程式改動。英日韓各新增 200 題原生配對題（MBTI 配對 130、星座配對 70，每組配對一個情境、五情境平均），自三語共同未核准草稿挑選並在地化關鍵字、標題與 intent；intent 沿用 v0.3.1855 原生題編輯要求（首段首句含主關鍵字、description 寫明適用限制）。配對類無舊文總論，不需標重複。
+- 驗證：拋棄式複本以原入口 build_locale_matrix_source／load_pinned_locale_matrix_rows／prepare_matrix_runs 實跑，三語各 200/200 可派、brief 驗證與 _writer_prompt 600/600 通過（最大 brief 5217 bytes、prompt 4522 bytes）；release record gate。
+- 證據：`/Volumes/VibeCode/Development/Codex-Worktrees/pantheon-locale-reopen-20261225/.work/locale-bank-batch1`
+
 ## [0.3.1908] - 2026-12-25
 
 - Release tag：`v0.3.1908`
