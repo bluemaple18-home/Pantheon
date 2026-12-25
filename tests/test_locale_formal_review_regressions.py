@@ -100,11 +100,13 @@ def test_publisher_busy_yields_without_claim_or_provider(queued_pair,monkeypatch
     _policy(root,monkeypatch,40,['en','ja'],state);_advance_fixture_main(root)
     paths=list((lane/'outbox').glob('*.json'));frozen={p:p.read_bytes() for p in paths}
     def forbidden(*args):raise AssertionError('Publisher忙碌不得呼叫provider')
+    # 寫手改為有界等待：縮短等待上限，仍須證明等不到就讓路，而非無限排隊。
+    monkeypatch.setattr(publisher,'STATE_LOCK_WAIT_SECONDS',0.5)
     journal=publisher.MutationJournal(root,publisher.run_git)
     with ThreadPoolExecutor(max_workers=1) as pool:
         with journal.state_scope(state):
             future=pool.submit(runner.process_once,lane,generate_json=forbidden,lane='new')
-            try:result=future.result(timeout=2)
+            try:result=future.result(timeout=5)
             except TimeoutError:result={'status':'blocked_waiting_for_lock'}
         future.result(timeout=20)
     assert result['status']=='daily_limit'
