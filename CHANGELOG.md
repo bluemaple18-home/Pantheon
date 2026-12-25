@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1910] - 2026-12-25
+
+- Release tag：`v0.3.1910`
+- 公開文章總數：1357
+- 發布範圍：題庫資料，不含新文章與程式改動。英日韓補完所有剩餘未核准的原生配對題（英 689、日 742、韓 690），沿用 v0.3.1909 產生器與 intent 編輯要求。累計原生配對題：英 889、日 942、韓 890。
+- 驗證：拋棄式複本以原入口實跑，三語 889/889、942/942、890/890 可派，brief 驗證與 _writer_prompt 全數通過（最大 brief 5217 bytes、prompt 4522 bytes）；v0.3.1909 第一批已於正式線派出英文新題 auto-new-v1-20261225-005-01；release record gate。
+- 證據：`/Volumes/VibeCode/Development/Codex-Worktrees/pantheon-locale-reopen-20261225/.work/locale-bank-batch1`
+
 ## [0.3.1909] - 2026-12-25
 
 - Release tag：`v0.3.1909`
