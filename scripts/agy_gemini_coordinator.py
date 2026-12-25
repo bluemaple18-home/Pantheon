@@ -6646,7 +6646,7 @@ def seed_new_matrix_runs(
                     except Exception as error:
                         prepared_inventory[locale] = error
             journal = publisher_journal or publisher.MutationJournal(view, publisher.run_git)
-            with publisher.prepared_state_scope(journal, queue_root, state_root) as admitted:
+            with publisher.prepared_state_scope(journal, queue_root, state_root, blocking=False) as admitted:
                 if not admitted:
                     return {"status": "busy", "created": 0, "created_run_ids": []}
                 journal._acquire_state(blocking=True)

@@ -4068,17 +4068,20 @@ def resolve_locale_policy(
 
 
 @contextmanager
-def prepared_state_scope(journal: MutationJournal, queue_root: Path, state_root: Path) -> Iterator[bool]:
-    """先在鎖外讀完歷史保全，再有界等待取鎖；搶不到或守門員要停線都回 False。
+def prepared_state_scope(
+    journal: MutationJournal, queue_root: Path, state_root: Path, *, blocking: bool | None = None,
+) -> Iterator[bool]:
+    """先在鎖外讀完歷史保全再取鎖；搶不到或守門員要停線都回 False。
 
-    立刻放棄會讓寫手長期排不到鎖；停線讓路須回 False，不可讓呼叫端把佇列工作當失敗結案。
+    預設有界等待，避免寫手長期排不到鎖；補稿須讓發文先走，維持 blocking=False 立即放棄。
+    停線讓路須回 False，不可讓呼叫端把佇列工作當失敗結案。
     """
     if not journal._scope_active:
         from scripts import pantheon_content_release_preservation as preservation
         preservation.prepare_history(queue_root, state_root)
     with ExitStack() as scopes:
         try:
-            admitted = scopes.enter_context(journal.state_scope(state_root))
+            admitted = scopes.enter_context(journal.state_scope(state_root, blocking=blocking))
         except formal_runtime.RuntimeWorkBusy:
             admitted = False
         yield admitted
