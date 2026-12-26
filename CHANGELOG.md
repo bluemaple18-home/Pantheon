@@ -2,6 +2,15 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1985] - 2026-12-26
+
+- Release tag：`v0.3.1985`
+- 公開文章總數：1372
+- 發布範圍：MBTI 64 型人格改為網路流行說法，28 個新題與 36 篇文章補上通用名稱。不含新文章，寫法規範與審稿標準不變。
+- 內容：內容：MBTI 64 型人格改為網路流行說法並附通用名稱
+- 驗證：專項測試、回歸與未修改主線對照、release record gate。
+- 證據：`/Volumes/VibeCode/Development/Codex-Worktrees/pantheon-lock-hold-20261225/.work/releases/20261226-220707-cc-mbti-popular-names-20261226`
+
 ## [0.3.1984] - 2026-12-26
 
 - Release tag：`v0.3.1984`
