@@ -22,7 +22,10 @@ from scripts.gsc_opportunity_brief import choose_single_property
 
 
 DEFAULT_SITEMAP_URL = "https://www.mysticpantheon.com/sitemap.xml"
-DEFAULT_MAX_URLS = 1_900
+# Sitemap 協定單檔上限；只防異常清單，不是每日查詢量。
+DEFAULT_MAX_URLS = 50_000
+# URL Inspection API 每日每個 property 約 2,000 次，留餘裕給失敗重試。
+DEFAULT_DAILY_LIMIT = 1_900
 DEFAULT_INSPECTION_INTERVAL = 0.12
 DEFAULT_WORKERS = 8
 USER_AGENT = "Pantheon-GSC-Monitor/1.0 (+https://www.mysticpantheon.com)"
@@ -362,6 +365,59 @@ def _breadcrumb_url_chains(record: dict[str, Any]) -> list[list[str]]:
     ]
 
 
+def _is_pending(record: dict[str, Any]) -> bool:
+    inspection = record.get("inspection")
+    return isinstance(inspection, dict) and inspection.get("pending") is True
+
+
+def _last_inspected_on(record: dict[str, Any], observation_date: str) -> str:
+    """最後一次成功查詢日；舊快照沒有逐筆日期時，等於該快照日期。"""
+    inspection = record.get("inspection")
+    if not isinstance(inspection, dict) or inspection.get("available") is not True:
+        return ""
+    return str(record.get("inspected_on") or observation_date)
+
+
+def plan_inspection(
+    urls: list[str],
+    previous: dict[str, Any] | None,
+    *,
+    daily_limit: int = DEFAULT_DAILY_LIMIT,
+) -> tuple[list[str], dict[str, dict[str, Any]]]:
+    """每日額度內先查沒有結果的網址，再查最久沒查的；其餘沿用上次結果。"""
+    if daily_limit < 1:
+        raise ValueError("daily_limit 必須大於 0")
+    snapshot = previous or {}
+    observation_date = str(snapshot.get("observation_date") or "")
+    known = {
+        str(record["url"]): {
+            **record,
+            "inspected_on": _last_inspected_on(record, observation_date) or None,
+        }
+        for record in snapshot.get("records") or []
+        if isinstance(record, dict) and record.get("url")
+    }
+
+    def priority(url: str) -> tuple[str, bool, str]:
+        record = known.get(url)
+        if record is None:
+            return "", False, url
+        return record["inspected_on"] or "", _index_bucket(record) == "indexed", url
+
+    ordered = sorted(urls, key=priority)
+    carried = {
+        url: known.get(url)
+        or {
+            "url": url,
+            "inspection": {"available": False, "pending": True},
+            "declared_breadcrumb": {"available": False, "present": None, "breadcrumbs": []},
+            "inspected_on": None,
+        }
+        for url in ordered[daily_limit:]
+    }
+    return sorted(ordered[:daily_limit]), carried
+
+
 def compare_snapshots(
     previous: dict[str, Any] | None,
     current_records: list[dict[str, Any]],
@@ -386,6 +442,9 @@ def compare_snapshots(
     index_changes = []
     breadcrumb_changes = []
     for url in sorted(previous_urls & current_urls):
+        # 上次還沒輪到的網址沒有基準，第一次查到結果不算變化。
+        if _is_pending(previous_records[url]):
+            continue
         before_index = ((previous_records[url].get("inspection") or {}).get("index") or {})
         after_index = ((current_by_url[url].get("inspection") or {}).get("index") or {})
         changed_fields = {
@@ -502,6 +561,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--property")
     parser.add_argument("--sitemap-url", default=DEFAULT_SITEMAP_URL)
     parser.add_argument("--max-urls", type=int, default=DEFAULT_MAX_URLS)
+    parser.add_argument("--daily-limit", type=int, default=DEFAULT_DAILY_LIMIT)
     parser.add_argument("--inspection-interval", type=float, default=DEFAULT_INSPECTION_INTERVAL)
     parser.add_argument("--workers", type=int, default=DEFAULT_WORKERS)
     parser.add_argument("--output-root", type=Path, default=Path(".work/gsc-data/url-inspection"))
@@ -526,14 +586,27 @@ def main(argv: list[str] | None = None) -> int:
     urls = load_sitemap_urls(args.sitemap_url, max_urls=args.max_urls)
     if not urls:
         raise SystemExit("Sitemap 沒有 URL，停止建立空快照")
-    records, warnings = inspect_records(
-        urls,
+    previous = _previous_snapshot(args.output_root, args.observation_date)
+    planned, carried = plan_inspection(urls, previous, daily_limit=args.daily_limit)
+    inspected, warnings = inspect_records(
+        planned,
         property_url=property_url,
         client=client,
         inspection_interval=args.inspection_interval,
         workers=args.workers,
     )
-    previous = _previous_snapshot(args.output_root, args.observation_date)
+    for record in inspected:
+        record["inspected_on"] = _last_inspected_on(record, args.observation_date) or None
+    records = sorted([*inspected, *carried.values()], key=lambda record: str(record["url"]))
+    inspected_dates = [record["inspected_on"] for record in records if record["inspected_on"]]
+    pending = sum(_is_pending(record) for record in records)
+    coverage = {
+        "daily_limit": args.daily_limit,
+        "inspected_today": len(inspected),
+        "carried_over": len(carried) - pending,
+        "pending": pending,
+        "oldest_inspected_on": min(inspected_dates, default=None),
+    }
     changes = compare_snapshots(previous, records)
     classification = classify_records(records)
     changes["classification_changes"] = compare_classifications(previous, classification)
@@ -548,7 +621,8 @@ def main(argv: list[str] | None = None) -> int:
         "observation_date": args.observation_date,
         "observed_at": datetime.now(timezone.utc).isoformat(),
         "url_count": len(urls),
-        "complete": not warnings,
+        "complete": not warnings and not pending,
+        "inspection_coverage": coverage,
         "warnings": warnings,
         "classification": classification,
         "changes": changes,
@@ -563,6 +637,7 @@ def main(argv: list[str] | None = None) -> int:
                 "property": property_url,
                 "observation_date": args.observation_date,
                 "urls": len(urls),
+                "inspection_coverage": coverage,
                 "warnings": len(warnings),
                 "changes": {
                     "baseline": changes["baseline"],

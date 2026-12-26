@@ -1,6 +1,6 @@
 from app.api.routes import router
 from app.core.config import settings
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -549,7 +549,13 @@ def create_app() -> FastAPI:
 
     @app.get("/", include_in_schema=False)
     def home() -> RedirectResponse:
-        return RedirectResponse(url="/articles", status_code=302)
+        return RedirectResponse(url="/articles", status_code=301)
+
+    @app.get("/en", include_in_schema=False)
+    @app.get("/ja", include_in_schema=False)
+    @app.get("/ko", include_in_schema=False)
+    def localized_home(request: Request) -> RedirectResponse:
+        return RedirectResponse(url=f"{request.url.path.rstrip('/')}/articles", status_code=301)
 
     @app.get("/reading", include_in_schema=False)
     @app.get("/index.html", include_in_schema=False)

@@ -46,6 +46,11 @@ Testing 模式簽發的 refresh token 會帶短期到期限制，不適合每日
 - 正式頁面 JSON-LD `BreadcrumbList` 的 `position / name / URL`。
 - 與前一份快照相比的 URL 新增／移除、索引欄位變化與 Breadcrumb URL chain 變化。
 
+URL Inspection API 每日約 2,000 次，低於全站網址數，因此每天最多查 1,900 頁
+（`--daily-limit`）：先查還沒有結果的網址，再查最久沒查的，其餘沿用上次結果。
+每筆 `inspected_on` 是該頁最後成功查詢日；`inspection_coverage` 記錄當天查了幾頁、
+沿用幾頁、還沒輪到幾頁與最舊的查詢日。沿用的結果不會被當成當天的新觀測。
+
 Sitemap 只提供「要檢查哪些已知公開 URL」，不被當作索引成功證據。報表依實際
 URL Inspection 與頁面 JSON-LD 分成：
 

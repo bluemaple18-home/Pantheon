@@ -10,6 +10,7 @@ from scripts.gsc_daily_inspection import (
     inspect_records,
     load_sitemap_urls,
     normalize_inspection,
+    plan_inspection,
     sitemap_urls_from_bytes,
 )
 
@@ -242,3 +243,93 @@ def test_classifies_index_and_breadcrumb_research_groups() -> None:
     assert changes["indexed_gsc_breadcrumb"]["entered"] == [
         "https://www.mysticpantheon.com/indexed-breadcrumb"
     ]
+
+
+def _record(url: str, verdict: str, inspected_on: str | None = None) -> dict[str, object]:
+    record: dict[str, object] = {
+        "url": url,
+        "inspection": {"available": True, "index": {"verdict": verdict}},
+        "declared_breadcrumb": {"available": True, "present": False, "breadcrumbs": []},
+    }
+    if inspected_on is not None:
+        record["inspected_on"] = inspected_on
+    return record
+
+
+def test_plan_prefers_unseen_then_stalest_and_carries_the_rest() -> None:
+    previous = {
+        "observation_date": "2026-12-10",
+        "records": [
+            _record("u/fresh", "PASS", "2026-12-10"),
+            _record("u/legacy", "PASS"),  # 舊格式沒有逐筆日期，視同快照日期。
+            _record("u/stale", "PASS", "2026-12-08"),
+            _record("u/not-indexed", "NEUTRAL", "2026-12-10"),
+            {"url": "u/failed", "inspection": {"available": False}, "inspected_on": None},
+        ],
+    }
+    urls = ["u/failed", "u/fresh", "u/legacy", "u/new", "u/not-indexed", "u/stale"]
+    planned, carried = plan_inspection(urls, previous, daily_limit=4)
+    assert planned == ["u/failed", "u/new", "u/not-indexed", "u/stale"]
+    assert {url: record["inspected_on"] for url, record in carried.items()} == {
+        "u/fresh": "2026-12-10",
+        "u/legacy": "2026-12-10",
+    }
+
+
+def test_daily_rotation_covers_every_url_without_starvation() -> None:
+    urls = [f"u/{index:04d}" for index in range(2_447)]
+    snapshot = None
+    seen: set[str] = set()
+    for day in ("2026-12-26", "2026-12-27", "2026-12-28", "2026-12-29"):
+        planned, carried = plan_inspection(urls, snapshot, daily_limit=1_900)
+        assert len(planned) == 1_900
+        assert set(planned) | set(carried) == set(urls)
+        assert not set(planned) & set(carried)
+        # 即使全部都未收錄，也不能讓同一批每天重查而餓死其他網址。
+        records = [_record(url, "NEUTRAL", day) for url in planned] + list(carried.values())
+        if snapshot is not None:
+            changes = compare_snapshots(snapshot, records)
+            assert changes["urls_added"] == changes["urls_removed"] == []
+            assert changes["index_changes"] == [], "首次查到結果與沿用結果都不算變化"
+        snapshot = {"observation_date": day, "records": records}
+        seen |= set(planned)
+        if day == "2026-12-27":
+            assert seen == set(urls), "兩天內每個網址都要查過"
+
+
+def test_main_writes_rotating_snapshot_with_honest_coverage(tmp_path, monkeypatch, capsys) -> None:
+    from scripts import gsc_daily_inspection as module
+
+    class Client:
+        def __init__(self, _token: str) -> None:
+            self.inspected: list[str] = []
+
+        def list_properties(self) -> list[dict[str, str]]:
+            return [{"siteUrl": "sc-domain:mysticpantheon.com"}]
+
+        def inspect_url(self, _property: str, url: str) -> dict[str, object]:
+            return {"indexStatusResult": {"verdict": "PASS"}}
+
+    monkeypatch.setattr(module, "GscReadonlyClient", Client)
+    monkeypatch.setattr(module, "access_token", lambda: "token")
+    monkeypatch.setattr(module, "load_sitemap_urls", lambda *_args, **_kwargs: ["u/a", "u/b", "u/c"])
+    original = module.inspect_records
+    monkeypatch.setattr(
+        module, "inspect_records",
+        lambda urls, **kwargs: original(urls, **kwargs, request_bytes=lambda _url: b"<html></html>"),
+    )
+    base = ["--property", "sc-domain:mysticpantheon.com", "--output-root", str(tmp_path),
+            "--daily-limit", "2", "--inspection-interval", "0"]
+    coverages = []
+    for day in ("2026-12-26", "2026-12-27"):
+        assert module.main([*base, "--observation-date", day]) == 0
+        snapshot = json.loads((tmp_path / f"{day}.json").read_text())
+        assert snapshot["url_count"] == len(snapshot["records"]) == 3
+        coverages.append((snapshot["complete"], snapshot["inspection_coverage"]))
+    assert coverages == [
+        (False, {"daily_limit": 2, "inspected_today": 2, "carried_over": 0, "pending": 1,
+                 "oldest_inspected_on": "2026-12-26"}),
+        (True, {"daily_limit": 2, "inspected_today": 2, "carried_over": 1, "pending": 0,
+                "oldest_inspected_on": "2026-12-26"}),
+    ]
+    capsys.readouterr()

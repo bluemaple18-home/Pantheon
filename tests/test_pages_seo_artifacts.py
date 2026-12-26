@@ -194,7 +194,6 @@ def test_missing_agent_resources_use_scoped_404():
     assert "找不到這個資源" in markup
     assert 'href="/articles"' in markup
     assert not re.search(r"(?is)<script\b|http-equiv\s*=|window\.location|location\.(?:href|replace|assign)", markup)
-    assert not (SITE / "404.html").exists(), "全站 fallback 應保留"
     for name in ["ard.json", "ai-catalog.json"]:
         assert not (SITE / ".well-known" / name).exists(), "未提供的 manifest 不建立空殼"
 
@@ -219,3 +218,51 @@ def test_native_published_body_survives_pages_projection():
             record["locale"], before.title, before.h1, before.canonicals,
         )
         assert after.canonicals == ["https://www.mysticpantheon.com" + record["path"]]
+
+
+def _pages_target(path):
+    """依 _redirects 先後順序推算網址會落到哪個檔案；找不到檔案回傳 None。"""
+    def existing(target):
+        base = SITE / target.lstrip("/")
+        candidates = [base, base / "index.html"]
+        if not target.endswith("/"):
+            candidates.append(base.with_name(base.name + ".html"))
+        return next((file for file in candidates if file.is_file()), None)
+
+    for line in (SITE / "_redirects").read_text().splitlines():
+        parts = line.split()
+        if len(parts) != 3 or line.startswith("#"):
+            continue
+        source, target, status = parts
+        if source == path:
+            return (int(status), target) if status != "200" else existing(target)
+        if source.endswith("/*") and path.startswith(source[:-1]):
+            return existing(target.replace(":splat", path[len(source) - 1:]))
+    return existing(path)
+
+
+def test_unknown_urls_use_real_404_without_hiding_public_pages():
+    """有 404.html 時 Pages 不再以首頁冒充；正式網址必須全部有實體頁面。"""
+    markup = (SITE / "404.html").read_text()
+    assert '<meta name="robots" content="noindex,follow"' in markup
+    assert not re.search(r"(?is)<script\b|http-equiv\s*=|rel=\"canonical\"", markup)
+    for hub in ["/articles", "/en/articles", "/ja/articles", "/ko/articles"]:
+        assert f'href="{hub}"' in markup
+        assert isinstance(_pages_target(hub), Path)
+    for path in ["/nope", "/articles/tarot/nope", "/en/articles/tarot/nope", "/static/nope.js"]:
+        assert _pages_target(path) is None, path
+
+    ns = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
+    origin = "https://www.mysticpantheon.com"
+    locations = [node.text for node in ET.parse(SITE / "sitemap.xml").findall("s:url/s:loc", ns)]
+    missing = [url for url in locations if not isinstance(_pages_target(url.removeprefix(origin)), Path)]
+    assert locations and missing == []
+
+
+def test_home_and_bare_entry_urls_redirect_permanently_to_hubs():
+    assert _pages_target("/") == (301, "/articles")
+    for path in ["/articles/", "/topics", "/topics/"]:
+        assert _pages_target(path) == (301, "/articles"), path
+    for locale in ["en", "ja", "ko"]:
+        for path in [f"/{locale}", f"/{locale}/"]:
+            assert _pages_target(path) == (301, f"/{locale}/articles"), path

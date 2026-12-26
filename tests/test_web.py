@@ -1401,8 +1401,13 @@ console.log(JSON.stringify(records));
 def test_home_redirects_to_latest_articles() -> None:
     client = TestClient(app)
     response = client.get("/", follow_redirects=False)
-    assert response.status_code == 302
+    assert response.status_code == 301
     assert response.headers["location"] == "/articles"
+    for locale, title in {"en": "Latest Articles", "ja": "最新記事", "ko": "최신 글"}.items():
+        response = client.get(f"/{locale}", follow_redirects=False)
+        assert response.status_code == 301
+        assert response.headers["location"] == f"/{locale}/articles"
+        assert title in client.get(f"/{locale}").text
 
 
 def test_non_article_product_pages_redirect_to_articles() -> None:
@@ -2489,7 +2494,7 @@ for (const [locale, name, path] of [["ko", "최신 글", "/ko/articles"], ["ja",
     assert "export function buildArticleGraph" in article_registry_js
     assert "contains_article" in article_registry_js
     assert "has_tag" in article_registry_js
-    assert "/ /articles 302" in redirects
+    assert "/ /articles 301" in redirects
     assert "/reading /articles 302" in redirects
     assert "/personality /articles 302" in redirects
     assert "/effects-demo /articles 302" in redirects
