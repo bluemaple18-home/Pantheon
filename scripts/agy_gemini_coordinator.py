@@ -6947,6 +6947,12 @@ def seed_legacy_rewrite_runs(
     }
 
 
+def _capacity_stop_yield(active_states: list[dict[str, Any]]) -> dict[str, Any]:
+    """守門員要停線：立刻結束本輪並釋放工作租約，不推進任何 lane。"""
+    return {"status": "busy", "reason": "capacity stop pending", "active": len(active_states),
+            "complete": 0, "failed": 0, "runner": {"status": "idle"}}
+
+
 @formal_runtime.with_runtime_work_lease
 def cycle_once(
     queue_root: Path,
@@ -7003,15 +7009,18 @@ def cycle_once(
             return integrity_block
         new_matrix_summary: dict[str, Any] | None = None
         if new_matrix_sweep:
-            new_matrix_summary = seed_new_matrix_runs(
-                resolved_repo,
-                root,
-                (new_matrix_run_root or resolved_repo / ".work/gsc-copy").resolve(),
-                min_active_runs=new_matrix_min_active_runs,
-                max_new_runs=new_matrix_max_new_runs_per_cycle,
-                max_articles_per_run=new_matrix_max_articles_per_run,
-                **({"locales": new_matrix_locales, "publisher_state_root": publisher_state_root} if new_matrix_locales is not None else {}),
-            )
+            try:
+                new_matrix_summary = seed_new_matrix_runs(
+                    resolved_repo,
+                    root,
+                    (new_matrix_run_root or resolved_repo / ".work/gsc-copy").resolve(),
+                    min_active_runs=new_matrix_min_active_runs,
+                    max_new_runs=new_matrix_max_new_runs_per_cycle,
+                    max_articles_per_run=new_matrix_max_articles_per_run,
+                    **({"locales": new_matrix_locales, "publisher_state_root": publisher_state_root} if new_matrix_locales is not None else {}),
+                )
+            except formal_runtime.RuntimeWorkBusy:
+                return _capacity_stop_yield(active_states)
 
         legacy_summary: dict[str, Any] | None = None
         if legacy_sweep:
@@ -7072,8 +7081,11 @@ def cycle_once(
                     held_reasons[state["run_id"]] = "locale_disabled"
                 elif mode == "create":
                     dispatch_states.append(state)
-            held_reasons.update(publisher.locale_dispatch_holds(
-                resolved_repo, root, publisher_state_root, dispatch_states))
+            try:
+                held_reasons.update(publisher.locale_dispatch_holds(
+                    resolved_repo, root, publisher_state_root, dispatch_states))
+            except formal_runtime.RuntimeWorkBusy:
+                return _capacity_stop_yield(active_states)
             held_run_ids = [state["run_id"] for state in active_states if state["run_id"] in held_reasons]
             active_states = [s for s in active_states if s["run_id"] not in held_run_ids]
         if new_only:

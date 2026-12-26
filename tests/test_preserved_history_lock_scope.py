@@ -367,7 +367,7 @@ def test_verified_history_rejects_any_later_drift(preserved, drift, when):
         with journal.state_scope(state):
             verify(preserved)
     else:
-        preservation.prepare_history(queue, state)
+        preservation.prepare_history(queue, state, lambda: None)
         assert preservation._verified_history()
     drift(preserved[3])
     with journal.state_scope(state):
@@ -407,25 +407,118 @@ def test_harmless_metadata_change_falls_back_to_content(preserved):
         verify(preserved)
 
 
-def test_prepared_scope_reads_before_lock_and_yields_when_busy(preserved, monkeypatch):
-    queue, *_, journal, state = preserved
-    monkeypatch.setattr(publisher, 'STATE_LOCK_WAIT_SECONDS', 0.0)
+@pytest.fixture
+def prepared(preserved, monkeypatch):
+    monkeypatch.setattr(publisher, '_STATE_LOCK_WAIT_SPENT', 0.0)
     monkeypatch.setattr(runtime, '_assert_capacity_stop_not_pending', lambda: None)
-    original, locked = preservation.prepare_history, []
+    original, calls = preservation.prepare_history, []
     def observed(*args):
-        locked.append(journal._locks is not None)
+        calls.append(preserved[-2]._locks is not None)
         return original(*args)
     monkeypatch.setattr(preservation, 'prepare_history', observed)
+    return preserved, calls
+
+
+def test_prepared_scope_reads_before_lock_and_yields_when_busy(prepared, monkeypatch):
+    preserved, calls = prepared
+    queue, *_, journal, state = preserved
+    monkeypatch.setattr(publisher, 'STATE_LOCK_WAIT_SECONDS', 0.0)
     with publisher.prepared_state_scope(journal, queue, state) as admitted:
-        assert admitted and locked == [False]
+        assert admitted and calls == [False]
         rival = publisher.MutationJournal(journal.repo_root, journal.git)
         with publisher.prepared_state_scope(rival, queue, state) as second:
             assert not second
         verify(preserved)
+    assert journal._locks is None and journal._scope_active is False
 
+
+def test_immediate_yield_skips_reading_when_busy(prepared):
+    preserved, calls = prepared
+    queue, *_, journal, state = preserved
+    with journal.state_scope(state) as admitted:
+        assert admitted
+        rival = publisher.MutationJournal(journal.repo_root, journal.git)
+        with publisher.prepared_state_scope(rival, queue, state, blocking=False) as second:
+            assert not second
+    assert calls == []  # 鎖忙時不得先花十幾秒讀歷史保全
+    with publisher.prepared_state_scope(journal, queue, state, blocking=False) as admitted:
+        assert admitted and calls == [False]
+
+
+def test_reading_and_waiting_share_one_process_budget(prepared, monkeypatch):
+    """讀歷史與等鎖合計受限，且整個行程共用；用完只試一次，不逐件再等。"""
+    preserved, _ = prepared
+    queue, *_, journal, state = preserved
+    clock = [100.0]
+    monkeypatch.setattr(publisher.time, 'monotonic', lambda: clock[0])
+    monkeypatch.setattr(publisher.time, 'sleep', lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+    observed = preservation.prepare_history
+    def slow(*args):
+        clock[0] += 14
+        return observed(*args)
+    monkeypatch.setattr(preservation, 'prepare_history', slow)
+    with journal.state_scope(state) as admitted:
+        assert admitted
+        rival = publisher.MutationJournal(journal.repo_root, journal.git)
+        for _ in range(2):
+            with publisher.prepared_state_scope(rival, queue, state) as second:
+                assert not second
+            monkeypatch.setattr(preservation, 'prepare_history', observed)
+    assert clock[0] - 100 <= publisher.STATE_LOCK_WAIT_SECONDS
+
+
+@pytest.mark.parametrize('may_wait', [False, True])
+def test_capacity_stop_is_not_reported_as_busy(prepared, monkeypatch, may_wait):
+    """停線須上拋；寫手單筆入口轉為保留原件，絕不讓 runner 把稿件結案。"""
+    preserved, _ = prepared
+    queue, *_, journal, state = preserved
     def stopping():
         raise runtime.RuntimeWorkBusy('守門員要停線')
     monkeypatch.setattr(runtime, '_assert_capacity_stop_not_pending', stopping)
-    with publisher.prepared_state_scope(journal, queue, state) as admitted:
-        assert not admitted
+    blocking = None if may_wait else False
+    with pytest.raises(runtime.RuntimeWorkBusy):
+        with publisher.prepared_state_scope(journal, queue, state, blocking=blocking):
+            raise AssertionError('停線時不得取得准入')
     assert journal._locks is None and journal._scope_active is False
+    monkeypatch.setattr(publisher, 'resolve_locale_policy', lambda *_: {'daily_total': 1, 'enabled_locales': ('ko',)})
+    token = publisher._DISPATCH_MAY_WAIT.set(may_wait)
+    try:
+        with pytest.raises(publisher.LocaleQuotaFull, match='capacity stop pending'):
+            publisher.assert_locale_dispatch(journal.repo_root, queue, state, {'run_id': 'any'}, publisher_journal=journal)
+    finally:
+        publisher._DISPATCH_MAY_WAIT.reset(token)
+
+
+def test_history_is_prepared_once_per_process_and_checks_stop(preserved, monkeypatch):
+    queue, *_, state = preserved
+    checks = []
+    preservation.prepare_history(queue, state, lambda: checks.append(1))
+    assert checks == [1]
+    preservation.prepare_history(queue, state, lambda: checks.append(1))
+    assert checks == [1]
+
+
+@pytest.mark.parametrize('stage', ['補稿', '派稿檢查'])
+def test_coordinator_ends_cycle_on_capacity_stop(tmp_path, monkeypatch, stage):
+    """守門員要停線時整輪收工，不再推進其他 lane 或呼叫 runner。"""
+    policy = {'daily_total': 1, 'enabled_locales': ('ko',)}
+    monkeypatch.setattr(publisher, 'resolve_locale_policy', lambda *a, **k: policy)
+    monkeypatch.setattr(coordinator, '_validate_formal_runtime', lambda *a, **k: None)
+    monkeypatch.setattr(coordinator, 'seed_new_matrix_runs', lambda *a, **k: {'status': 'idle'})
+    monkeypatch.setattr(publisher, 'legacy_article_ids', lambda *a: set())
+    def stopping(*args, **kwargs):
+        raise runtime.RuntimeWorkBusy('守門員要停線')
+    if stage == '補稿':
+        monkeypatch.setattr(coordinator, 'seed_new_matrix_runs', stopping)
+    else:
+        monkeypatch.setattr(publisher, 'locale_dispatch_holds', stopping)
+    def forbidden(*args, **kwargs):
+        raise AssertionError('停線後不得繼續推進')
+    monkeypatch.setattr(coordinator, '_advance', forbidden)
+    monkeypatch.setattr(coordinator, '_select_lane_states', forbidden)
+    result = coordinator.cycle_once(tmp_path / 'queue', process=forbidden, repo_root=tmp_path,
+                                    publisher_state_root=tmp_path / 'state')
+    assert result['status'] == 'busy' and result['reason'] == 'capacity stop pending'
+    # coordinator.lock 已釋放，下一輪可直接進入。
+    with (tmp_path / 'queue/coordinator.lock').open('a+') as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)

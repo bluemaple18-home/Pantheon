@@ -173,7 +173,7 @@ def historical_proof_scope(journal, locks, repos):
 
 
 # 本行程已完整讀過內容的歷史保全；只存比對值，不落盤、不跨行程。
-_VERIFIED_HISTORY = {'owner': None, 'rows': {}}
+_VERIFIED_HISTORY = {'owner': None, 'rows': {}, 'prepared': False}
 _FINGERPRINT_FIELDS = ('st_dev', 'st_ino', 'st_mode', 'st_uid', 'st_nlink',
                        'st_size', 'st_mtime_ns', 'st_ctime_ns')
 
@@ -190,7 +190,7 @@ def _verified_history():
         return None  # 租約已關閉或漂移：不沿用，回到完整驗證。
     owner = (os.getpid(), root)
     if _VERIFIED_HISTORY['owner'] != owner:
-        _VERIFIED_HISTORY.update(owner=owner, rows={})
+        _VERIFIED_HISTORY.update(owner=owner, rows={}, prepared=False)
     return _VERIFIED_HISTORY['rows']
 
 
@@ -239,22 +239,28 @@ def _unchanged_since_verified(known, row, views):
     return True
 
 
-def prepare_history(queue, state):
+def prepare_history(queue, state, stop_check):
     """取得 publisher 鎖之前先完整讀過歷史保全；鎖內只需證明其後沒有變動。
 
     這裡不下結論：任何異常都留給鎖內原路徑重驗並回報原錯誤。
+    同一行程只做一次；stop_check 在守門員要停線時上拋，不讓長時間讀取拖住停線。
     """
     runtime = _controller().runtime_manifest
     if runtime._WORK_LEASE.get() is None or runtime._WORK_LEASE_ROOT.get() != state:
         return
+    if _verified_history() is None or _VERIFIED_HISTORY['prepared']:
+        return
     views = {}
-    for path in sorted((queue / 'runs').glob('*.json')):
+    for index, path in enumerate(sorted((queue / 'runs').glob('*.json'))):
+        if index % 32 == 0:
+            stop_check()
         try:
             row = json.loads(path.read_bytes())
             if isinstance(row, dict) and row.get('runtime_preservation') is not None:
                 _reserved_registry(path, row, views, historical=True)
         except (OSError, ValueError, TypeError, KeyError, RuntimeError):
             continue
+    _VERIFIED_HISTORY['prepared'] = True
 
 
 def _reserved_registry(path, row, receipt_views=None, *, historical=False, proof_context=None):

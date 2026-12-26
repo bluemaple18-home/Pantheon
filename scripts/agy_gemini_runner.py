@@ -1900,6 +1900,8 @@ def process_once(
             work_scope.enter_context(formal_runtime.runtime_work_lease(
                 Path(os.environ.get("PANTHEON_RUNTIME_PUBLISHER_STATE_ROOT", ""))
             ))
+        if lane is not None and _coordinator_lock_fd is None:
+            work_scope.callback(publisher._DISPATCH_MAY_WAIT.reset, publisher._DISPATCH_MAY_WAIT.set(True))
         service_label = (
             f"com.pantheon.agy-gemini-{lane}"
             if lane is not None

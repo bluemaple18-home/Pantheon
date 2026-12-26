@@ -108,6 +108,15 @@ class _StoppedExactPublication:
 
 
 _STOPPED_EXACT: ContextVar[_StoppedExactPublication | None] = ContextVar("stopped_exact_publish", default=None)
+# 只有寫手自己的一輪可以短暫排隊；協調器握著 coordinator.lock，不得在其中等 publisher 鎖。
+_DISPATCH_MAY_WAIT: ContextVar[bool] = ContextVar("dispatch_may_wait", default=False)
+
+
+def _capacity_stop_check() -> Callable[[], None]:
+    """停線指定發文（--all-stop-receipt）本來就在 STOPPING 下執行，其授權由收據把關，不適用待停機讓路檢查。"""
+    if _STOPPED_EXACT.get() is not None:
+        return lambda: None
+    return formal_runtime._assert_capacity_stop_not_pending
 
 PROJECT_PYTHON_COMMAND = [
     os.environ.get("PANTHEON_RUNTIME_UV_EXECUTABLE", "uv"),
@@ -1129,11 +1138,11 @@ class MutationJournal:
 
     @contextmanager
     def state_scope(
-        self, state_root: Path | None, *, blocking: bool | None = None
+        self, state_root: Path | None, *, blocking: bool | float | None = None
     ) -> Iterator[bool]:
         """同一輪 wrapper/lane 共用實際 fd；scope 結束才釋放 final writer。
 
-        blocking=None（預設）為有界等待，等不到才回 False；True 為無限等待，
+        blocking=None（預設）為有界等待，等不到才回 False；浮點數為自訂等待秒數；True 為無限等待，
         False 維持立即放棄，供必須立刻讓路的准入檢查沿用。
         """
         if self._scope_active:
@@ -1177,25 +1186,19 @@ class MutationJournal:
         self._lock_paths = (key, paths)
         return paths
 
-    def _acquire_state(self, *, blocking: bool | None) -> None:
+    def _acquire_state(self, *, blocking: bool | float | None) -> None:
         if self._locks is not None:
             return
-        if blocking is None:
+        if blocking is None or type(blocking) is float:
             started = time.monotonic()
-            deadline = started + max(
-                0.0, min(STATE_LOCK_WAIT_SECONDS, _state_lock_wait_remaining())
-            )
+            deadline = started + max(0.0, min(
+                STATE_LOCK_WAIT_SECONDS if blocking is None else blocking, _state_lock_wait_remaining(),
+            ))
             # 等待期間仍持有 runtime-work.lock 的 SH，會延後守門員停線／回滾的
             # LOCK_EX（逾時 30 秒）。因此每輪輪詢都重查待停機旗標，一旦 Guard
             # 已持久化停機意圖就立刻放棄等待，讓 RuntimeWorkBusy 上拋至
             # EX_TEMPFAIL 退出並釋放 SH；等待上限亦收斂到遠小於該逾時。
-            # 停線指定發文（--all-stop-receipt）本來就在 STOPPING 下執行，
-            # 其授權由收據把關，不適用待停機讓路檢查。
-            yield_check = (
-                (lambda: None)
-                if _STOPPED_EXACT.get() is not None
-                else formal_runtime._assert_capacity_stop_not_pending
-            )
+            yield_check = _capacity_stop_check()
             self._resolve_lock_paths()
             try:
                 while True:
@@ -4071,25 +4074,34 @@ def resolve_locale_policy(
 def prepared_state_scope(
     journal: MutationJournal, queue_root: Path, state_root: Path, *, blocking: bool | None = None,
 ) -> Iterator[bool]:
-    """先在鎖外讀完歷史保全再取鎖；搶不到或守門員要停線都回 False。
+    """先在鎖外讀完歷史保全再取鎖；搶不到回 False，守門員要停線則上拋 RuntimeWorkBusy。
 
-    預設有界等待，避免寫手長期排不到鎖；補稿須讓發文先走，維持 blocking=False 立即放棄。
-    停線讓路須回 False，不可讓呼叫端把佇列工作當失敗結案。
+    blocking=False 維持立即讓路：鎖正忙時連歷史保全都不讀。
+    預設為有界等待：讀歷史與等鎖合計不超過 STATE_LOCK_WAIT_SECONDS，且整個行程共用，
+    因為期間都持有 runtime-work.lock 的 SH，會延後守門員停線（逾時 30 秒）。
     """
     if not journal._scope_active:
         from scripts import pantheon_content_release_preservation as preservation
-        preservation.prepare_history(queue_root, state_root)
-    with ExitStack() as scopes:
+        if blocking is False:
+            with journal.state_scope(state_root, blocking=False) as free:
+                pass
+            if not free:
+                yield False
+                return
+        started = time.monotonic()
         try:
-            admitted = scopes.enter_context(journal.state_scope(state_root, blocking=blocking))
-        except formal_runtime.RuntimeWorkBusy:
-            admitted = False
+            preservation.prepare_history(queue_root, state_root, _capacity_stop_check())
+        finally:
+            if blocking is None:
+                _state_lock_wait_spend(time.monotonic() - started)
+    wait = max(0.0, STATE_LOCK_WAIT_SECONDS - _STATE_LOCK_WAIT_SPENT) if blocking is None else blocking
+    with journal.state_scope(state_root, blocking=wait) as admitted:
         yield admitted
 
 
 def locale_dispatch_holds(
     repo_root: Path, queue_root: Path, state_root: Path, states: Iterable[dict[str, Any]],
-    *, publisher_journal: MutationJournal | None = None,
+    *, publisher_journal: MutationJournal | None = None, blocking: bool | None = False,
 ) -> dict[str, str]:
     """單一非mutation准入階段共用quota；跨日／跨呼叫重讀，不保留快取。"""
     selected = list(states)
@@ -4098,7 +4110,7 @@ def locale_dispatch_holds(
         return {}
     journal = publisher_journal or MutationJournal(repo_root, run_git)
     holds: dict[str, str] = {}
-    with prepared_state_scope(journal, queue_root, state_root) as admitted:
+    with prepared_state_scope(journal, queue_root, state_root, blocking=blocking) as admitted:
         if not admitted:
             return {state["run_id"]: "publisher busy; retain queued work" for state in selected}
         journal._acquire_state(blocking=False)
@@ -4133,7 +4145,12 @@ def assert_locale_dispatch(
     *, publisher_journal: MutationJournal | None = None,
 ) -> None:
     """原單筆送模入口保持每次重讀，不claim、不失敗、不重派。"""
-    holds = locale_dispatch_holds(repo_root, queue_root, state_root, [state], publisher_journal=publisher_journal)
+    try:
+        holds = locale_dispatch_holds(repo_root, queue_root, state_root, [state], publisher_journal=publisher_journal,
+                                      blocking=None if _DISPATCH_MAY_WAIT.get() else False)
+    except formal_runtime.RuntimeWorkBusy as error:
+        # 守門員要停線：稿件留在佇列，不領件、不結案。
+        raise LocaleQuotaFull("capacity stop pending; retain queued work") from error
     if holds:
         raise LocaleQuotaFull(holds[state["run_id"]])
 
@@ -7824,7 +7841,7 @@ def publish_continuous_tick(
         if last_lane is not None else 0
     )
     from scripts import pantheon_content_release_preservation as preservation
-    preservation.prepare_history(queue_root, state_root)
+    preservation.prepare_history(queue_root, state_root, _capacity_stop_check())
     selected = _select_continuous_run(
         repo_root, queue_root, state_root, start, git, record_attempt=not dry_run,
         **(policy or {}),
