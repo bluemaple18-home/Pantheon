@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1963] - 2026-12-26
+
+- Release tag：`v0.3.1963`
+- 公開文章總數：1358
+- 發布範圍：縮短發文鎖持有時間，不含新文章。歷史保全改在取鎖前完整讀過一次，鎖內與放鎖前只核對檔案是否被動過，有異即退回完整驗證；寫手取鎖改為有界等待（讀歷史加等鎖合計 20 秒），協調器維持立即讓路，守門員停線時一律立即結束本輪。隔離量測派稿檢查持鎖由 35–44 秒降為 6–8 秒。
+- 驗證：歷史保全與停線專項測試；相關回歸的失敗項目與未修改主線一致；三輪獨立審查，末輪 GO；release record gate。
+- 證據：`/Volumes/VibeCode/Development/Codex-Worktrees/pantheon-lock-hold-20261225/.work/lock-hold`
+
 ## [0.3.1962] - 2026-12-26
 
 - Release tag：`v0.3.1962`
