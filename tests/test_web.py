@@ -45,7 +45,7 @@ from scripts.prerender_article_shells import (
 from scripts.update_articles_hub_dates import render_articles_hub_dates
 
 
-ARTICLE_CACHE_TOKEN = "agy-redraft-new-v1-64460fda82e7a3073095a19d"
+ARTICLE_CACHE_TOKEN = "agy-redraft-new-v1-661cc96f90788090fd390a4b"
 
 NATIVE_PUBLIC_ARTICLE_PATHS = [
     "/en/articles/astrology/v2-zodiac-aries-work",
@@ -1351,6 +1351,7 @@ DAILY_PUBLIC_ARTICLE_PATHS = [
     "/articles/astrology/astrology-1427",
     "/articles/personality/personality-5599",
     "/articles/personality/personality-5600",
+    "/articles/personality/personality-5768",
 ]
 
 CODEX_EMERGENCY_PUBLIC_ARTICLE_PATHS = [
