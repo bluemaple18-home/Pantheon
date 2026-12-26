@@ -506,3 +506,28 @@ PANTHEON_PAGES_SITE="$PWD/dist" .tools/pages-uv/bin/uv run --frozen --python 3.1
 產物驗收已接回 `tests/test_pages_seo_artifacts.py`，以上建置草案在生成後以原生pytest核初始全文、og:locale、sitemap／真實日期、中文hreflang及runtime來源不變；未指定產物目錄時僅明示skip，不宣稱通過。Oracle沿已接受公開registry與JS reader，證明HTML忠實呈現讀者內容，不認證翻譯語義或加新寫文品質門檻。語系清空會使驗收失敗；不另存文章數量權威或硬設903下限，合法退稿／刪文仍沿既有流程。
 
 隔離專案 `pantheon-seo-preview-59e8` 已建立，候選59e8f57第三次雲端build產出dist，但讀者期望程序60秒timeout；當時未完成pytest、上傳或公開頁驗收。後續修正沿原批次索引納入來源與ID一致的已發布語系路徑，不增加60秒限制、不略過三語文章；正式狀態仍以案例原件為準。以上設定屬專案層級，本輪只套用隔離專案；原pantheon保持空白命令、輸出 `app/web`、production分支 `main`。
+
+## 程式改版固定流程（不發文章時的上線）
+
+文章由 Publisher 自動發布；只有網站或程式要改版時走這裡。每次都用同一支工具，不複製、不改腳本：
+
+```sh
+P=".venv/bin/python -B scripts/pantheon_site_release.py"
+$P check   --branch <已驗收分支>                      # 唯讀
+$P stop    --branch <已驗收分支> --summary "一句話說明"   # 等服務做完再停，發文自此暫停
+$P prepare                                            # 定版與換版前檢查，尚未上線
+$P apply                                              # 上線；每次只能執行一次
+$P verify                                             # 唯讀讀回
+$P restore                                            # 只限 apply 之前，回到停機前
+```
+
+- 前一版、版號、執行目錄、交易編號都由現場讀出；原件留在 `.work/releases/<時間>-<分支>/`。現役設定也指向這個資料夾，不可清除。
+- `stop` 之前要有 Owner 對這次上線的明確同意；`prepare` 會擋下仍在碰執行目錄的程序。
+
+## 站內連結與集結頁
+
+`scripts/build_pages_seo.py` 每次建站都會執行 `scripts/article_internal_links.py`，新文章自動套用，不登記文章編號：
+
+- 標題寫成「X 是什麼」的文章自動成為 X 的入口；其他文章提到 X 時自動連過去。各語言的標題寫法與詞彙在 `scripts/article_link_terms.py`。
+- 主題頁自動列出全部文章並分組；沒有登記用詞的新主題，直接用主題頁名稱。
+- 單篇資料對不上時只略過該篇並印出原因，不擋發文；`PANTHEON_PAGES_SITE=<產物> pytest tests/test_pages_seo_artifacts.py` 會檢查全站連結、錨點、每篇都已套用且有被集結頁列出。

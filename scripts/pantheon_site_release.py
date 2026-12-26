@@ -146,9 +146,9 @@ def command_check(args: argparse.Namespace) -> None:
     facts, current = survey(args.branch), live()
     print(f"現役：{current['data']['identity']}；要上線：v0.3.{facts['version']}")
     print("\n".join(f"  - {subject}" for subject in facts["commits"]))
-    watching = [item for item in blockers(current) if not any(label in item for label in manifest.SERVICE_LABELS)
-                and "scripts.agy_" not in item and "scripts.pantheon_" not in item]
-    print("擋路的程序：" + ("；".join(watching) if watching else "無"))
+    # 服務執行中時，它們自己的子程序也會列出；停妥後還在的才真的擋路，prepare 會再查一次。
+    watching = blockers(current)
+    print("目前碰到執行目錄的程序：" + ("；".join(watching) if watching else "無"))
     print("服務：" + "、".join(f"{label.removeprefix('com.pantheon.')}{'（執行中）' if pid != '-' else ''}" for label, pid in loaded().items()))
 
 
@@ -341,7 +341,9 @@ def command_verify(args: argparse.Namespace) -> None:
 
 def command_restore(args: argparse.Namespace) -> None:
     folder = release_dir(args.release)
-    need(state_of(folder)["step"] != "applied", "已換版成功，不能用這個方式退回")
+    step = state_of(folder)["step"]
+    need(step in ("stopping", "stopped", "preparing", "prepared"),
+         f"目前步驟是 {step}：換版已開始，請看資料夾內 apply 原件，改用換版工具自己的復原")
     domain = f"gui/{os.getuid()}"
     # 守門員先起，其餘服務才有容量保護。
     for label in (GUARD, *(label for label in manifest.SERVICE_LABELS if label != GUARD)):
