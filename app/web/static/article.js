@@ -204,13 +204,19 @@ function renderArticleChrome(content) {
 
 function renderArticleBody(content, inlineTopicState) {
   if (!dom.articleBody) return;
-  const blocks = content.bodySections.map((section) => {
+  const plannedLinks = Array.isArray(content.inlineLinks) ? content.inlineLinks : null;
+  const blocks = content.bodySections.map((section, sectionIndex) => {
     const block = document.createElement("section");
     const heading = document.createElement("h2");
     heading.textContent = section.heading;
-    block.append(heading, ...section.paragraphs.map((text) => {
+    block.append(heading, ...section.paragraphs.map((text, paragraphIndex) => {
       const paragraph = document.createElement("p");
-      appendInlineTopicLinks(paragraph, text, inlineTopicState);
+      if (plannedLinks) {
+        appendPlannedLinks(paragraph, text, plannedLinks.filter((link) =>
+          link.section === sectionIndex && link.paragraph === paragraphIndex));
+      } else {
+        appendInlineTopicLinks(paragraph, text, inlineTopicState);
+      }
       return paragraph;
     }));
     if (section.links?.length) {
@@ -231,6 +237,24 @@ function renderArticleBody(content, inlineTopicState) {
     return block;
   });
   dom.articleBody.replaceChildren(...blocks);
+}
+
+// 建站時已算好的內文連結；位置對不上就只放文字，不猜。
+function appendPlannedLinks(node, text = "", links) {
+  const source = String(text || "");
+  let cursor = 0;
+  links.forEach((item) => {
+    if (item.start < cursor || !item.text || !source.startsWith(item.text, item.start)) return;
+    if (!/^\/(?!\/)/.test(item.href)) return;
+    node.append(document.createTextNode(source.slice(cursor, item.start)));
+    const link = document.createElement("a");
+    link.className = "article-inline-topic-link";
+    link.href = item.href;
+    link.textContent = item.text;
+    node.append(link);
+    cursor = item.start + item.text.length;
+  });
+  node.append(document.createTextNode(source.slice(cursor)));
 }
 
 function buildInlineTopicState(content) {

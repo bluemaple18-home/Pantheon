@@ -1,0 +1,68 @@
+/* 集結頁分組與入口文章清單；由建站後處理載入。 */
+.article-topic-groups {
+  display: grid;
+  gap: 10px;
+}
+
+.article-topic-group {
+  border: 1px solid var(--article-line);
+  border-radius: 8px;
+  background: var(--article-panel-bg);
+}
+
+.article-topic-group summary {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  padding: 10px 16px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.article-topic-group summary::-webkit-details-marker {
+  display: none;
+}
+
+.article-topic-group summary h3 {
+  margin: 0;
+  color: var(--article-text);
+  font-size: 17px;
+}
+
+.article-topic-group summary span {
+  color: var(--article-accent);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.article-topic-group summary span::after {
+  content: "＋";
+  margin-left: 8px;
+}
+
+.article-topic-group[open] summary span::after {
+  content: "－";
+}
+
+.article-topic-group .article-link-list {
+  padding: 0 16px 10px;
+  column-gap: 24px;
+}
+
+.article-entity-links .article-link-list {
+  column-gap: 24px;
+}
+
+.article-topic-index {
+  display: grid;
+  gap: 12px;
+  margin: 28px 0;
+}
+
+.article-topic-index h2 {
+  margin: 0;
+  font-size: 20px;
+}

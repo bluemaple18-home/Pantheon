@@ -14,6 +14,10 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts.article_internal_links import apply_internal_links  # noqa: E402
 
 
 SITEMAP_NS = "http://www.sitemaps.org/schemas/sitemap/0.9"
@@ -99,6 +103,11 @@ def build(output: Path) -> None:
         subprocess.run([sys.executable, "-B", "scripts/prerender_article_shells.py"],
                        cwd=stage, check=True)
         split_sitemap(stage / "app/web")
+        try:
+            print(f"站內連結：{apply_internal_links(stage / 'app/web')}")
+        except (ValueError, KeyError, TypeError, IndexError, AttributeError) as error:
+            # 連結是加分項；算不出來就照原頁面上線，不能擋住發文。
+            print(f"站內連結略過，沿用原頁面：{type(error).__name__}: {error}", file=sys.stderr)
         output.parent.mkdir(parents=True, exist_ok=True)
         # 同一建置的唯一輸出在完整複製後才交付；單一 writer 不覆蓋既存目錄。
         with tempfile.TemporaryDirectory(prefix=f".{output.name}-", dir=output.parent) as delivery:
