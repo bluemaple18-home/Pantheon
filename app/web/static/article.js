@@ -54,7 +54,7 @@ const content = await loadArticleContent({
   requirePayload: articleHydrationPayloadRequiredV2 && Boolean(hydrationEntry),
   pagesPrerender: dom.pagesPrerender,
   legacy: async (pathname, origin, defaults) => {
-    const { buildArticleContent } = await import("./article-meta.js?v=agy-redraft-new-v1-b320d2dbd4669772d04e4222");
+    const { buildArticleContent } = await import("./article-meta.js?v=agy-redraft-new-v1-64460fda82e7a3073095a19d");
     return buildArticleContent(pathname, origin, defaults);
   },
 });
