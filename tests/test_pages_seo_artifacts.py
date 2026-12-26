@@ -82,8 +82,15 @@ def assert_locale_markup(article, markup):
     assert payload["sourceKind"] == "translation"
     content = payload["content"]
     for field in ("locale", "canonicalPath", "sourcePath", "localeSourcePath", "localeSourceSha256",
-                  "bodySections", "faq", "navigationLinks", "relatedLinks", "languageLinks", "published", "updated"):
+                  "bodySections", "faq", "navigationLinks", "languageLinks", "published", "updated"):
         assert content[field] == article[field], (article["path"], field)
+    # 延伸閱讀由建站後處理重排：只能指向同語言、確實存在的其他文章，且畫面與資料一致。
+    related = [link["href"] for link in content["relatedLinks"]]
+    assert related and len(related) == len(set(related)) and article["path"] not in related
+    prefix = "/" + article["path"].split("/")[1] + "/articles/"
+    assert all(href.startswith(prefix) and (SITE / "seo" / href.strip("/") / "index.html").is_file() for href in related)
+    section = re.search(r"data-article-related>(.*?)</section>", markup, re.S).group(1)
+    assert re.findall(r'href="([^"]+)"', section) == related
     assert re.findall(r'<script type="module" src="([^"]+)" data-pages-prerender>', markup) == [
         "/static/article-hydration-entry-v1.js?v=four-locale-navigation-20261217-1",
     ]

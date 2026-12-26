@@ -56,6 +56,18 @@
   column-gap: 24px;
 }
 
+/* 頁面載入後會切換主題色；清單直接換色，不跟著動畫。 */
+.article-entity-links .article-link-list a,
+.article-topic-group .article-link-list a {
+  transition: none;
+  text-decoration: none;
+}
+
+/* 原本的底線接近背景色，讀者看不出可以點。 */
+.article-inline-topic-link {
+  text-decoration-color: var(--article-accent);
+}
+
 .article-topic-index {
   display: grid;
   gap: 12px;

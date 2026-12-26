@@ -533,9 +533,8 @@ def apply_internal_links(web: Path) -> dict[str, int]:
             section = (f'<section class="article-hub-visible-links ui-panel article-entity-links" aria-label="{esc(heading)}">'
                        f"<h2>{esc(heading)}</h2>{link_list(sorted(listing, key=rank))}</section>")
             markup = insert_before_article_end(markup, section)
-            markup = add_stylesheet(markup)
             totals["entries"] += 1
-        outputs[article.file] = MISSING_DATE.sub("", HIDDEN.sub("", markup))
+        outputs[article.file] = add_stylesheet(MISSING_DATE.sub("", HIDDEN.sub("", markup)))
 
     for key, file in pages.items():
         locale, _ = key
@@ -543,8 +542,8 @@ def apply_internal_links(web: Path) -> dict[str, int]:
         if not match or not members[key]:
             continue
         heading = re.search(r"<h2>.*?</h2>", match[2], re.S)
-        blocks = "".join(group_block(anchor, group_label(anchor, locale, items[0]), items, locale, index == 0)
-                         for index, (anchor, items) in enumerate(groups[key]))
+        blocks = "".join(group_block(anchor, group_label(anchor, locale, items[0]), items, locale, len(groups[key]) <= 3)
+                         for anchor, items in groups[key])
         count = T.UI[locale]["count"].format(n=len(members[key]))
         body = f'{heading[0] if heading else ""}<p>{esc(count)}</p><div class="article-topic-groups">{blocks}</div>'
         markup = markup[:match.start(2)] + body + markup[match.end(2):]
