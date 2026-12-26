@@ -221,6 +221,7 @@ def test_chinese_collections_remain_ssr_after_publication(published_pages, route
     assert json.loads(script_json(markup, "article-jsonld"))["@type"] == "CollectionPage"
     assert 'id="article-hydration"' not in markup
     assert_collection_current_breadcrumb(markup)
-    cards = re.search(r'<section[^>]+data-(?:hub|topic)-visible-links>(.*?)</section>', markup, re.S)
+    slot = "data-article-body" if route.startswith("/topics/") else "data-hub-visible-links"
+    cards = re.search(rf'<section[^>]+{slot}>(.*?)</section>', markup, re.S)
     assert cards and re.search(r'<a href="/articles/[^"]+">', cards[1])
     assert_node_entry(web, route)

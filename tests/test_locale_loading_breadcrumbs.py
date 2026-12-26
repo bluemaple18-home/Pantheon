@@ -181,7 +181,9 @@ def assert_node_entry(site, pathname, mutation=None, previous_site=None, origin=
     ssr["[data-article-body]"] = body
     if 'id="article-hydration"' in markup:
         payload = json.loads(script_json(markup, "article-hydration"))["content"]
-        assert [unescape(value) for value in re.findall(r"<p>(.*?)</p>", body, re.S)] == [
+        # 段落內可有建站時補上的站內連結；去掉連結標籤後，文字仍須逐字相同。
+        assert [unescape(re.sub(r'<a class="article-inline-topic-link" href="/[^"]*">|</a>', "", value))
+                for value in re.findall(r"<p>(.*?)</p>", body, re.S)] == [
             paragraph for section in payload["bodySections"] for paragraph in section["paragraphs"]
         ]
         faq_schema = json.loads(ssr["#faq-jsonld"])
@@ -310,12 +312,14 @@ def test_collections_preserve_cards_body_and_public_hub(pages_site):
         assert json.loads(script_json(markup, "article-jsonld"))["@type"] == "CollectionPage"
         heading = re.search(r'<section[^>]+data-article-body><h2>(.*?)</h2>', markup).group(1)
         assert heading != "文章內容"
-        cards = re.search(r'<section[^>]+data-(?:hub|topic)-visible-links>(.*?)</section>', markup, re.S).group(1)
+        # 主題頁的文章清單改放在內文分組，不再另列重複的一份。
+        slot = "data-hub-visible-links" if page in hubs else "data-article-body"
+        cards = re.search(rf'<section[^>]+{slot}>(.*?)</section>', markup, re.S).group(1)
         assert len(re.findall(r'<a href="/articles/[^"]+">', cards)) >= 1
         if page in hubs:
             assert 'data-article-cta><h2>從哪篇開始？</h2>' in markup
         else:
-            assert len(re.findall(r'<section[^>]+data-article-body>.*?<ul class="article-link-list">', markup, re.S)) == 1
+            assert len(re.findall(r'<section[^>]+data-article-body>.*?<ul class="article-link-list[^"]*">', markup, re.S)) == 1
     index = (pages_site / "articles.html").read_text()
     assert re.findall(r'<script type="module" src="(/static/[^?]+)', index) == ["/static/articles.js"]
     assert 'href="/articles/fortune' in index
