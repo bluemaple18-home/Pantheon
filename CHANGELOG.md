@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1967] - 2026-12-26
+
+- Release tag：`v0.3.1967`
+- 公開文章總數：1359
+- 發布範圍：中文摘要補稿恢復 12/21 前的四段組裝與固定限制句，70–95 字規定不變；每日名額只算已上線與在途文章，退稿與失敗稿只留紀錄；每日總數可用 scripts/set_daily_article_total.py 隨時調整，不必換版，預設仍為 60。不含新文章。
+- 驗證：名額與總數調整專項測試；相關回歸的失敗項目與未修改主線一致；release record gate。
+- 證據：`/Volumes/VibeCode/Development/Codex-Worktrees/pantheon-lock-hold-20261225/.work/zh-repair`
+
 ## [0.3.1966] - 2026-12-26
 
 - Release tag：`v0.3.1966`
