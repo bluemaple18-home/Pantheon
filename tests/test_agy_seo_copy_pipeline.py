@@ -2085,12 +2085,14 @@ def test_create_repair_prompt_includes_measured_targets_for_lite_writer() -> Non
     assert '"body_characters":' in prompt
     assert '"section_count":' in prompt
     assert '"paragraph_characters":' in prompt
-    assert "目標為 85 到 90 個 Unicode 字元" in prompt
+    assert "description 修復目標為 85 到 90 個 Unicode 字元" in prompt
     assert "article-01 本機實測 description 為" in prompt
-    assert "description 必須以繁體中文完整重寫為一個 string" in prompt
-    assert "摘要本身須具體說明情境與適用限制" in prompt
-    assert "不由本機附加固定句或標點" in prompt
-    assert "readerProblem、concreteSituation、observableAction、nextStep" not in prompt
+    assert "讀者困擾、具體情境、可觀察行動、限制或不適用情況" in prompt
+    assert "readerProblem、concreteSituation、observableAction、nextStep" in prompt
+    assert "固定 boundary 句由本機附加" in prompt
+    assert "本文只提供通用理解，不能替個人下結論。" in prompt
+    assert "provider parts 不得自行重複 boundary" in prompt
+    assert "不要只在 prior 內容尾端補短語" in prompt
     assert "answer 修復目標為 35 到 45 個 Unicode 字元" in prompt
     assert "有 active finding 的欄位不得逐字沿用 prior public candidate" in prompt
     assert prompt.rfind("有 active finding 的欄位不得逐字沿用 prior public candidate") > prompt.rfind("逐項遵守 public brief 的 writingPolicy.writingContract。")
@@ -2145,12 +2147,8 @@ def test_create_repair_directives_cover_description_boundary_without_length_find
         repair_contract={"article-01": ("description",)},
     )
 
-    assert "摘要本身須具體說明情境與適用限制" in directives
-    assert "不由本機附加固定句或標點" in directives
-    assert "讀者困擾、具體情境、可觀察行動、下一步" in directives
-    assert "四個要點只供組織內容，不是四個回傳欄位" in directives
     assert "本文只提供通用理解，不能替個人下結論。" in directives
-    assert "限制句由 Writer 寫入完整摘要，不由本機追加" in directives
+    assert "provider parts 不得自行重複 boundary" in directives
 
 
 def test_rewrite_initial_and_repair_prompts_include_generation_contract() -> None:
@@ -2245,7 +2243,7 @@ def test_single_slot_create_repair_schema_requires_contract_fields_and_hydrates(
     ) == candidate
 
 
-def test_legacy_description_repair_parts_still_hydrate_to_canonical_string() -> None:
+def test_description_repair_provider_uses_structured_parts_then_hydrates_to_canonical_string() -> None:
     article = make_deterministic_green_create_article("DESCRIPTION-STRUCTURED-REPAIR")
     candidate = {
         "schema_version": 1,
@@ -2254,6 +2252,9 @@ def test_legacy_description_repair_parts_still_hydrate_to_canonical_string() -> 
         "articles": [article],
     }
     contract = {"article-01": ("description",)}
+    schema = pipeline.external_create_repair_schema(contract)["properties"][
+        "articles"
+    ]["items"]["properties"]["description"]
     parts = make_external_description_repair_parts()
     external = {
         "articles": [
@@ -2264,6 +2265,20 @@ def test_legacy_description_repair_parts_still_hydrate_to_canonical_string() -> 
         ]
     }
 
+    assert schema["type"] == "object"
+    assert schema["additionalProperties"] is False
+    assert schema["required"] == [
+        "readerProblem",
+        "concreteSituation",
+        "observableAction",
+        "nextStep",
+    ]
+    assert set(schema["properties"]) == set(schema["required"])
+    assert gemini_broker._validate_json_schema(
+        external,
+        pipeline.external_create_repair_schema(contract),
+    )
+
     repaired = pipeline.hydrate_create_repair(
         candidate,
         external,
@@ -2271,7 +2286,7 @@ def test_legacy_description_repair_parts_still_hydrate_to_canonical_string() -> 
         enforce_policy=False,
     )
     expected = (
-        "；".join(parts.values())
+        "；".join(parts[field] for field in schema["required"])
         + "。本文只提供通用理解，不能替個人下結論。"
     )
     assert repaired["articles"][0]["description"] == expected
@@ -2360,11 +2375,9 @@ def test_description_repair_reviews_only_complete_in_budget_parts(
                     return {"articles": [make_external_create_article(article)]}
                 properties = schema["properties"]["articles"]["items"]["properties"]
                 assert set(properties) == {"slot", "description"}
-                assert "不由本機附加固定句或標點" in prompt
-                assert properties["description"]["type"] == "string"
+                assert "本機保留完整片段，不會切字" in prompt
                 parts = short_parts if rewrite_succeeds and count == 3 else long_parts
-                description = "；".join(parts.values()) + "。本文只提供通用理解，不能替個人下結論。"
-                return {"articles": [{"slot": "article-01", "description": description}]}
+                return {"articles": [{"slot": "article-01", "description": parts}]}
             assert rewrite_succeeds and self.calls == ["writer"] * 3 + ["reviewer"]
             assert "；".join(short_parts.values()) in prompt
             assert "public deterministic findings:\n[]" in prompt
@@ -3390,7 +3403,12 @@ def test_create_repair_transport_defers_lengths_to_local_hydration_and_gate() ->
             {
                 "slot": "article-01",
                 "title": "太短",
-                "description": "太短",
+                "description": {
+                    "readerProblem": "短",
+                    "concreteSituation": "短",
+                    "observableAction": "短",
+                    "nextStep": "短",
+                },
                 "answer": "超" * 60,
                 "bodySections": repaired_body,
             }
@@ -6774,30 +6792,3 @@ def test_release_gate_response_persist_byte_boundary(tmp_path, delta):
         outbox.atomic_write_json(target, value, max_bytes=limit)
         assert target.stat().st_size == limit+delta
     assert [p.name for p in tmp_path.iterdir()] == [target.name]
-
-
-@pytest.mark.parametrize("locale", ["zh-TW", "en", "ja", "ko"])
-def test_description_repair_all_locales_request_complete_string(locale: str) -> None:
-    schema = pipeline.external_create_repair_schema(
-        {"article-01": ("description",)}, locale=locale,
-    )["properties"]["articles"]["items"]["properties"]["description"]
-    assert schema["type"] == "string"
-
-
-def test_chinese_description_repair_preserves_complete_writer_text() -> None:
-    article = make_deterministic_green_create_article("DESCRIPTION-STRING-REPAIR")
-    prior = {"schema_version": 1, "run_id": "description-string-repair",
-             "mode": "create", "articles": [article]}
-    parts = make_external_description_repair_parts()
-    description = "；".join(parts.values()) + "。本文只提供通用理解，不能替個人下結論。"
-    repaired = pipeline.hydrate_create_repair(
-        prior, {"articles": [{"slot": "article-01", "description": description}]},
-        {"article-01": ("description",)}, enforce_policy=False,
-    )
-    assert repaired["articles"][0]["description"] == description
-    assert not {"description_length", "description_boundary", "description_context_and_limit"} & {
-        item["code"] for item in pipeline.quality_findings(repaired["articles"])
-    }
-    assert {k: v for k, v in repaired["articles"][0].items() if k != "description"} == {
-        k: v for k, v in article.items() if k != "description"
-    }
