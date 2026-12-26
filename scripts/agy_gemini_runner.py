@@ -1958,6 +1958,8 @@ def process_once(
                         except BlockingIOError:
                             return {"status": "busy", "reason": "coordinator_handoff"}
                     translation_content_sha = _validate_translation_dispatch(queue_root, request, lane, translation_content_sha)
+                except publisher.CapacityStopHold as error:
+                    return {"status": "busy", "reason": str(error), "job_id": job_id}
                 except publisher.LocaleQuotaFull as error:
                     held_job_ids.add(job_id)
                     selected = _peek_next_model(queue_root, selected_run_ids, exclude_job_ids=frozenset(held_job_ids))
@@ -2255,7 +2257,8 @@ def process_once(
             if processing_path is not None:
                 _restore_unattempted_claim(queue_root, processing_path)
                 processing_path = None
-            return {"status": "daily_limit", "reason": str(error), "job_id": job_id}
+            return {"status": "busy" if isinstance(error, publisher.CapacityStopHold) else "daily_limit",
+                    "reason": str(error), "job_id": job_id}
         if processing_path is None:
             return {
                 "status": "failed", "error_type": type(error).__name__,
@@ -2460,7 +2463,7 @@ def main() -> int:
             exact_run_ids=args.exact_run_id,
         )
         results.append(result)
-        if result["status"] in {"idle", "failed"}:
+        if result["status"] in {"idle", "failed", "busy"}:
             break
     print(json.dumps({"results": results}, ensure_ascii=False))
     return 1 if any(item["status"] == "failed" for item in results) else 0

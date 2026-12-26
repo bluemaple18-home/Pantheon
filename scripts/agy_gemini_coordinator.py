@@ -3050,6 +3050,8 @@ def _advance(
         state["transport_attempts"] = failed.transport_attempts
         _write_state(queue_root, state)
         return "failed"
+    except publisher.CapacityStopHold:
+        raise  # 停線由 cycle_once 結束整輪；run 狀態原封不動。
     except publisher.LocaleQuotaFull:
         # 暫時未取得送稿准入，沿原任務等待；保留既有 job 與全部重試歷史。
         state["status"] = "active"
@@ -7117,12 +7119,15 @@ def cycle_once(
         cycle_failed = False
         for state in states:
             lane = _lane_for_state(state, legacy_article_ids, root) if lane_mode else None
-            outcome = _advance(
-                root,
-                state,
-                tick,
-                job_queue_root=_lane_queue_root(root, lane) if lane is not None else None,
-            )
+            try:
+                outcome = _advance(
+                    root,
+                    state,
+                    tick,
+                    job_queue_root=_lane_queue_root(root, lane) if lane is not None else None,
+                )
+            except publisher.CapacityStopHold:
+                return _capacity_stop_yield(active_states)
             pending += outcome == "pending"
             completed += outcome == "complete"
             failed += outcome == "failed"

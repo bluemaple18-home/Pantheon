@@ -112,3 +112,22 @@ def test_publisher_busy_yields_without_claim_or_provider(queued_pair,monkeypatch
     assert result['status']=='daily_limit'
     assert {p:p.read_bytes() for p in paths}==frozen
     assert not list((lane/'failed').glob('*.json'))
+
+
+def test_capacity_stop_ends_round_without_trying_next_job(queued_pair,monkeypatch):
+    """守門員要停線：第一筆就收工，不逐筆改試、不領件、不結案、不呼叫 provider。"""
+    from scripts import pantheon_content_runtime_manifest as runtime
+    root,queue,state,runs=queued_pair;lane=queue/'lanes/new'
+    _policy(root,monkeypatch,40,['en','ja'],state);_advance_fixture_main(root)
+    paths=list((lane/'outbox').glob('*.json'));frozen={p:p.read_bytes() for p in paths}
+    assert len(paths)>1
+    def forbidden(*args):raise AssertionError('停線時不得呼叫provider')
+    tried=[]
+    def stopping(*args,**kwargs):
+        tried.append(1);raise runtime.RuntimeWorkBusy('守門員要停線')
+    monkeypatch.setattr(publisher,'locale_dispatch_holds',stopping)
+    result=runner.process_once(lane,generate_json=forbidden,lane='new')
+    assert result['status']=='busy' and 'capacity stop pending' in result['reason'] and tried==[1]
+    assert {p:p.read_bytes() for p in (lane/'outbox').glob('*.json')}==frozen
+    assert not list((lane/'failed').glob('*.json')) and not list((lane/'processing').glob('*.json'))
+    assert publisher._DISPATCH_MAY_WAIT.get() is False

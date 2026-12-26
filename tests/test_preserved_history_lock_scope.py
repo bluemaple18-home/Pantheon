@@ -483,7 +483,7 @@ def test_capacity_stop_is_not_reported_as_busy(prepared, monkeypatch, may_wait):
     monkeypatch.setattr(publisher, 'resolve_locale_policy', lambda *_: {'daily_total': 1, 'enabled_locales': ('ko',)})
     token = publisher._DISPATCH_MAY_WAIT.set(may_wait)
     try:
-        with pytest.raises(publisher.LocaleQuotaFull, match='capacity stop pending'):
+        with pytest.raises(publisher.CapacityStopHold, match='capacity stop pending'):
             publisher.assert_locale_dispatch(journal.repo_root, queue, state, {'run_id': 'any'}, publisher_journal=journal)
     finally:
         publisher._DISPATCH_MAY_WAIT.reset(token)
@@ -493,12 +493,13 @@ def test_history_is_prepared_once_per_process_and_checks_stop(preserved, monkeyp
     queue, *_, state = preserved
     checks = []
     preservation.prepare_history(queue, state, lambda: checks.append(1))
-    assert checks == [1]
+    assert checks == [1] and preservation._VERIFIED_HISTORY['prepared']
+    monkeypatch.setattr(preservation, '_reserved_registry', lambda *a, **k: pytest.fail('同行程不得重讀'))
     preservation.prepare_history(queue, state, lambda: checks.append(1))
-    assert checks == [1]
+    assert checks == [1, 1]  # 已讀過仍要查停線，否則派稿檢查會漏掉中途落盤的停線
 
 
-@pytest.mark.parametrize('stage', ['補稿', '派稿檢查'])
+@pytest.mark.parametrize('stage', ['補稿', '派稿檢查', '推進稿件'])
 def test_coordinator_ends_cycle_on_capacity_stop(tmp_path, monkeypatch, stage):
     """守門員要停線時整輪收工，不再推進其他 lane 或呼叫 runner。"""
     policy = {'daily_total': 1, 'enabled_locales': ('ko',)}
@@ -514,9 +515,26 @@ def test_coordinator_ends_cycle_on_capacity_stop(tmp_path, monkeypatch, stage):
         monkeypatch.setattr(publisher, 'locale_dispatch_holds', stopping)
     def forbidden(*args, **kwargs):
         raise AssertionError('停線後不得繼續推進')
-    monkeypatch.setattr(coordinator, '_advance', forbidden)
-    monkeypatch.setattr(coordinator, '_select_lane_states', forbidden)
-    result = coordinator.cycle_once(tmp_path / 'queue', process=forbidden, repo_root=tmp_path,
+    if stage == '推進稿件':
+        def held(*args, **kwargs):
+            raise publisher.CapacityStopHold('capacity stop pending')
+        run = {'run_id': 'any', 'run_dir': str(tmp_path / 'run'), 'status': 'active'}
+        monkeypatch.setattr(publisher, 'locale_dispatch_holds', lambda *a, **k: {})
+        monkeypatch.setattr(coordinator, '_active_states', lambda *a: [dict(run)])
+        monkeypatch.setattr(coordinator, '_active_run_integrity_block', lambda *a, **k: None)
+        monkeypatch.setattr(coordinator, '_migrate_pending_jobs', lambda *a: None)
+        monkeypatch.setattr(coordinator, 'seed_failed_translation_replacements', lambda *a, **k: None)
+        monkeypatch.setattr(coordinator, '_brief', lambda *a: {'articles': []})
+        monkeypatch.setattr(coordinator, '_lane_for_state', lambda *a: 'new')
+        monkeypatch.setattr(coordinator, '_select_lane_states', lambda states, *a, **k: states)
+        monkeypatch.setattr(coordinator, '_write_state', forbidden)
+        policy['enabled_locales'] = ('ko', 'zh-TW')
+        tick = held
+    else:
+        monkeypatch.setattr(coordinator, '_advance', forbidden)
+        monkeypatch.setattr(coordinator, '_select_lane_states', forbidden)
+        tick = forbidden
+    result = coordinator.cycle_once(tmp_path / 'queue', tick=tick, process=forbidden, repo_root=tmp_path,
                                     publisher_state_root=tmp_path / 'state')
     assert result['status'] == 'busy' and result['reason'] == 'capacity stop pending'
     # coordinator.lock 已釋放，下一輪可直接進入。

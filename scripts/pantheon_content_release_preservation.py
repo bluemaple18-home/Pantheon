@@ -248,11 +248,12 @@ def prepare_history(queue, state, stop_check):
     runtime = _controller().runtime_manifest
     if runtime._WORK_LEASE.get() is None or runtime._WORK_LEASE_ROOT.get() != state:
         return
+    stop_check()
     if _verified_history() is None or _VERIFIED_HISTORY['prepared']:
         return
     views = {}
     for index, path in enumerate(sorted((queue / 'runs').glob('*.json'))):
-        if index % 32 == 0:
+        if index % 32 == 31:
             stop_check()
         try:
             row = json.loads(path.read_bytes())

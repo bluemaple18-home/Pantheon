@@ -1003,6 +1003,10 @@ class LocaleQuotaFull(PublishBlocked):
     """正常日量已滿；不是發布故障或重新派工理由。"""
 
 
+class CapacityStopHold(LocaleQuotaFull):
+    """守門員要停線：稿件留在佇列，不領件、不結案；呼叫端須立刻結束本輪，不得改試下一筆。"""
+
+
 
 class TransactionLifecycleBusy(PublishBlocked):
     """僅代表交易生命週期的非阻塞取鎖競爭。"""
@@ -4149,8 +4153,7 @@ def assert_locale_dispatch(
         holds = locale_dispatch_holds(repo_root, queue_root, state_root, [state], publisher_journal=publisher_journal,
                                       blocking=None if _DISPATCH_MAY_WAIT.get() else False)
     except formal_runtime.RuntimeWorkBusy as error:
-        # 守門員要停線：稿件留在佇列，不領件、不結案。
-        raise LocaleQuotaFull("capacity stop pending; retain queued work") from error
+        raise CapacityStopHold("capacity stop pending; retain queued work") from error
     if holds:
         raise LocaleQuotaFull(holds[state["run_id"]])
 
@@ -7840,8 +7843,6 @@ def publish_continuous_tick(
         (CONTINUOUS_LANES.index(last_lane) + 1) % len(CONTINUOUS_LANES)
         if last_lane is not None else 0
     )
-    from scripts import pantheon_content_release_preservation as preservation
-    preservation.prepare_history(queue_root, state_root, _capacity_stop_check())
     selected = _select_continuous_run(
         repo_root, queue_root, state_root, start, git, record_attempt=not dry_run,
         **(policy or {}),
