@@ -30,10 +30,6 @@ HIDDEN = re.compile(r'\s*<section class="article-prerender-links"[^>]*data-prere
 MISSING_DATE = re.compile(r'\s*<span data-article-date-missing>[^<]*</span>')
 TOPIC_VISIBLE = re.compile(r'(<section class="article-hub-visible-links[^>]*data-topic-visible-links)(?: hidden)?>.*?</section>', re.S)
 SUBTYPE = re.compile(r"(?<![A-Za-z-])([IE][NS][TF][JP])-([AO][HC])(?![A-Za-z-])")
-HUB_TOPICS = {"personality": ("mbti", "personality"), "tarot": ("tarot", "upright", "reversed"),
-              "astro": ("astrology",), "astrology": ("astrology",), "fortune": ("fortune", "ziwei", "bazi")}
-
-
 @dataclass
 class Article:
     path: str
@@ -114,29 +110,68 @@ def title_entities(article: Article, terms: dict[str, re.Pattern[str]]) -> list[
     return ordered
 
 
-def entry_table() -> dict[tuple[str, int], str]:
-    """中文主文編號 → 主題代號；譯文與原文同編號，所以四語共用。"""
-    table = {("astrology", 11 + index): f"sign:{index}" for index in range(12)}
-    table |= {("astrology", number): f"planet:{index}" for index, number in enumerate(T.PLANET_ENTRY)}
-    table |= {("fortune", number): f"star:{index}" for index, number in enumerate(T.STAR_ENTRY)}
-    return table
+def defined_terms(title: str, locale: str) -> list[str]:
+    """標題若是「X 是什麼」這類介紹，回傳 X 的幾種寫法；情境文、配對文回傳空清單。"""
+    for pattern in T.DEFINITION[locale]:
+        match = re.search(pattern, title)
+        if match:
+            term = match["term"].strip(" 「」『』")
+            forms = [term]
+            for affix in T.AFFIX[locale]:
+                forms += [re.sub(affix, "", form).strip(" 「」『』") for form in forms]
+            return [form for form in dict.fromkeys(forms) if form]
+    return []
 
 
 def find_entries(articles: list[Article]) -> dict[tuple[str, str], Article]:
-    """找出每個主題的入口文章；標題對不上主題的一律不採用。"""
-    fixed, entries = entry_table(), {}
-    for article in articles:
-        key = fixed.get((article.category, article.number), "")
-        if key and key not in article.entities:
-            key = ""
-        if article.category == "personality" and 5 <= article.number <= 56 and article.entities:
-            key = article.entities[0]
-        elif article.category == "tarot" and 3 <= article.number <= 80 and len(article.entities) == 1:
-            key = article.entities[0]
-        if key and (article.locale, key) not in entries:
-            entries[article.locale, key] = article
-            article.entry_for = key
+    """找出每個主題的入口文章。只看標題寫法，新發的介紹文章會自動成為入口。"""
+    entries: dict[tuple[str, str], Article] = {}
+    for article in sorted(articles, key=lambda a: (a.locale, a.number == 0, a.number, a.path)):
+        for form in defined_terms(article.title, article.locale):
+            key = next((k for k in article.entities if whole_term(form, k, article.locale)), "")
+            if key:
+                if (article.locale, key) not in entries:
+                    entries[article.locale, key] = article
+                    article.entry_for = key
+                break
     return entries
+
+
+def whole_term(form: str, key: str, locale: str) -> bool:
+    """整個名詞恰好就是這個主題，沒有夾帶其他字。"""
+    kind, _, value = key.partition(":")
+    if kind == "sub":
+        return form == value
+    if kind == "tarot" and value.startswith("major"):
+        forms = T.cells(T.MAJORS, locale)[int(value.split("-")[1])]
+    elif kind in ("planet", "star"):
+        forms = T.cells(T.PLANETS if kind == "planet" else T.STARS, locale)[int(value)]
+    else:
+        return bool(TERMS[locale][key].fullmatch(form))
+    return bool(re.fullmatch("|".join(forms), form))
+
+
+def find_glossary(articles: list[Article]) -> dict[str, list[tuple[re.Pattern[str], Article]]]:
+    """由介紹文章的標題自動建立名詞表；同一名詞有多篇介紹時不猜，改由主題頁承接。"""
+    claims: dict[tuple[str, str], list[Article]] = defaultdict(list)
+    for article in articles:
+        if article.entry_for and not article.entry_for.startswith("planet:"):
+            continue
+        if not article.entry_for and any(k.split(":")[0] in ("mbti", "tarot") for k in article.entities):
+            continue  # 牌義、人格的情境文不是名詞介紹
+        # 行星光是「月亮」兩字太泛，只用完整的「月亮星座」；其餘名詞也接受去掉類別字的寫法。
+        for form in defined_terms(article.title, article.locale)[:1 if article.entry_for else None]:
+            # 主題頁本身就叫這個名字時，由主題頁承接，不和單篇互搶。
+            owned = any(re.fullmatch(words, form) for words in T.TOPIC_TERMS[article.locale].values())
+            if len(form) >= 2 and not owned and not re.search(T.NOT_A_TERM[article.locale], form):
+                claims[article.locale, form].append(article)
+    glossary: dict[str, list[tuple[re.Pattern[str], Article]]] = defaultdict(list)
+    for (locale, form), owners in sorted(claims.items(), key=lambda item: (-len(item[0][1]), item[0])):
+        if len(owners) == 1:
+            body = re.escape(form)
+            pattern = re.compile(rf"\b{body}\b", re.I) if locale == "en" else re.compile(body)
+            glossary[locale].append((pattern, owners[0]))
+    return glossary
 
 
 def group_of(article: Article) -> tuple[int, str]:
@@ -194,7 +229,7 @@ def grouped(articles: list[Article]) -> list[tuple[str, list[Article]]]:
     return [(anchor, sorted(items, key=rank)) for (_, anchor), items in sorted(groups.items(), key=lambda g: g[0])]
 
 
-def choose_inline(article: Article, terms, entries, topic_groups) -> list[dict[str, Any]]:
+def choose_inline(article: Article, terms, entries, topic_groups, glossary, topic_names) -> list[dict[str, Any]]:
     """挑二到四個內文連結：同一去處、同一詞只連一次，且只連第一次出現的位置。"""
     locale, own = article.locale, article.path
     base = prefix(locale)
@@ -204,6 +239,8 @@ def choose_inline(article: Article, terms, entries, topic_groups) -> list[dict[s
         kind, _, value = key.partition(":")
         if kind in ("mbti", "sign"):
             return terms[key]
+        if kind == "sub":
+            return re.compile(rf"(?<![A-Za-z-]){value}(?![A-Za-z-])")
         if kind == "tarot":
             if not value.startswith("major"):
                 return terms[key]
@@ -237,21 +274,19 @@ def choose_inline(article: Article, terms, entries, topic_groups) -> list[dict[s
             continue
         if key.startswith("sub:"):
             if article.category == "personality":
-                wanted.append((1, re.compile(rf"(?<![A-Za-z-]){key[4:]}(?![A-Za-z-])"), entry.path))
+                wanted.append((1, entity_pattern(key, False), entry.path))
         elif key.startswith(family) if family else False:
             pattern = entity_pattern(key, False)
             if pattern:
                 wanted.append((1, pattern, entry.path))
-    paths = {(a_category, a_number): path for (a_locale, a_category, a_number), path in PATHS.items() if a_locale == locale}
-    for category, number, pattern in T.GLOSSARY[locale]:
-        path = paths.get((category, number))
+    for pattern, entry in glossary.get(locale, ()):
         # 專業名詞只在同類文章連；綜合類文章（感情、工作等）可以連到各類入口。
-        if path and path != own and (category == article.category or article.category in GENERAL):
-            wanted.append((2, re.compile(pattern), path))
-    topic_terms = T.TOPIC_TERMS[locale]
+        if entry.path != own and (entry.category == article.category or article.category in GENERAL):
+            wanted.append((2, pattern, entry.path))
     for topic in article.topics:
-        if topic in topic_terms:
-            wanted.append((3 if topic in T.CORE_TOPICS else 4, re.compile(topic_terms[topic]), f"{base}/topics/{topic}"))
+        # 沒登記用詞的新主題，直接用主題頁自己的名稱。
+        words = T.TOPIC_TERMS[locale].get(topic) or re.escape(topic_names[locale, topic])
+        wanted.append((3 if topic in T.CORE_TOPICS else 4, re.compile(words), f"{base}/topics/{topic}"))
 
     paragraphs = [(s, p, text) for s, section in enumerate(article.content["bodySections"])
                   for p, text in enumerate(section["paragraphs"])]
@@ -291,7 +326,7 @@ def choose_inline(article: Article, terms, entries, topic_groups) -> list[dict[s
     return sorted(chosen, key=lambda link: (link["section"], link["paragraph"], link["start"]))
 
 
-PATHS: dict[tuple[str, str, int], str] = {}
+TERMS = {locale: T.compile_terms(locale) for locale in T.LOCALES}
 
 
 def ring_neighbours(articles: list[Article]) -> dict[str, list[Article]]:
@@ -455,13 +490,10 @@ def apply_internal_links(web: Path) -> dict[str, int]:
     """先在記憶體算完全部頁面，最後才寫檔；中途出錯不會留下改一半的網站。"""
     articles = load_articles(web)
     by_path = {article.path: article for article in articles}
-    compiled = {locale: T.compile_terms(locale) for locale in T.LOCALES}
-    PATHS.clear()
     for article in articles:
-        article.entities = title_entities(article, compiled[article.locale])
-        if article.number:
-            PATHS[article.locale, article.category, article.number] = article.path
+        article.entities = title_entities(article, TERMS[article.locale])
     entries = find_entries(articles)
+    glossary = find_glossary(articles)
 
     pages = topic_pages(web)
     members: dict[tuple[str, str], list[Article]] = {}
@@ -483,6 +515,7 @@ def apply_internal_links(web: Path) -> dict[str, int]:
         members[locale, topic] = items
         for article in items:
             article.topics.append(topic)
+    names = {key: topic_name(markup, key[0]) for key, markup in markups.items()}
     groups = {key: grouped(items) for key, items in members.items()}
     anchors = {key: {anchor for anchor, _ in value} for key, value in groups.items()}
 
@@ -492,7 +525,7 @@ def apply_internal_links(web: Path) -> dict[str, int]:
             subtype_pool[locale, key[4:8]].append(entry)
     ring = ring_neighbours(articles)
     outputs: dict[Path, str] = {}
-    totals = {"articles": len(articles), "inline": 0, "related": 0, "topics": 0, "entries": 0, "hubs": 0}
+    totals = {"articles": len(articles), "inline": 0, "related": 0, "topics": 0, "entries": 0, "hubs": 0, "skipped": 0}
 
     mentions: dict[tuple[str, str], list[Article]] = defaultdict(list)
     for article in articles:
@@ -505,14 +538,20 @@ def apply_internal_links(web: Path) -> dict[str, int]:
         if article.category in GENERAL:
             general[article.locale].append(article)
     for article in articles:
-        article.inline = choose_inline(article, compiled[article.locale], entries, anchors)
+        article.inline = choose_inline(article, TERMS[article.locale], entries, anchors, glossary, names)
         suggestions[article.path] = choose_related(article, entries, ring, subtype_pool, by_path, general)
     raise_low_inbound(articles, suggestions, ring)
 
     for article in articles:
         related = suggestions[article.path]
         markup = article.file.read_text(encoding="utf-8")
-        markup = rewrite_body(markup, article)
+        try:
+            markup = rewrite_body(markup, article)
+        except ValueError as error:
+            # 單篇對不上就保留那一篇原頁，不拖累其他文章，也不擋發文。
+            print(f"站內連結略過單篇：{error}")
+            totals["skipped"] += 1
+            continue
         match = RELATED.search(markup)
         if match:
             rows = "".join(f'<li><a href="{esc(r["href"])}">{esc(r["label"])}</a></li>' for r in related)
@@ -553,7 +592,7 @@ def apply_internal_links(web: Path) -> dict[str, int]:
 
     for file, locale, category in hub_pages(web):
         markup = file.read_text(encoding="utf-8")
-        section = hub_section(locale, category, members, groups, entries, markups)
+        section = hub_section(locale, category, members, groups, names)
         anchor = '<section class="content-topic-panel" id="editorial-policy"'
         if section and markup.count(anchor) == 1:
             markup = add_stylesheet(markup.replace(anchor, section + anchor, 1))
@@ -597,7 +636,7 @@ def hub_pages(web: Path) -> list[tuple[Path, str, str]]:
         root = web / "seo" / prefix(locale).strip("/") / "articles"
         if (root / "index.html").exists():
             found.append((root / "index.html", locale, ""))
-        found += [(root / name / "index.html", locale, name) for name in HUB_TOPICS if (root / name / "index.html").exists()]
+        found += [(file, locale, file.parent.name) for file in sorted(root.glob("*/index.html"))]
     return found
 
 
@@ -606,20 +645,25 @@ def topic_name(markup: str, locale: str) -> str:
     return title.replace(" 相關文章", "").replace("相關文章", "") if locale == "zh-Hant" else title.split(":", 1)[-1].strip()
 
 
-def hub_section(locale, category, members, groups, entries, markups) -> str:
-    """首頁列全部主題；分類頁列該類主題，再列各分組入口。"""
+def hub_section(locale, category, members, groups, names) -> str:
+    """首頁列全部主題；分類頁列「過半文章屬於這一類」的主題，再列各分組入口。"""
     base, ui = prefix(locale), T.UI[locale]
-    topics = [t for t in (HUB_TOPICS[category] if category else T.TOPIC_TERMS["zh-Hant"]) if members.get((locale, t))]
+    hub = f"{base}/articles/{category}"
+    topics = [(topic, items) for (item_locale, topic), items in members.items() if item_locale == locale and items
+              and (not category or sum(a.content.get("productHref") == hub for a in items) * 2 > len(items))]
+    topics.sort(key=lambda item: (-len(item[1]), item[0]))
     if not topics:
         return ""
-    chips = [(f"{base}/topics/{t}", f"{topic_name(markups[locale, t], locale)}（{len(members[locale, t])}）" if locale in ("zh-Hant", "ja")
-              else f"{topic_name(markups[locale, t], locale)} ({len(members[locale, t])})") for t in topics]
+    wide = locale in ("zh-Hant", "ja")
+    chips = [(f"{base}/topics/{topic}", f"{names[locale, topic]}" + (f"（{len(items)}）" if wide else f" ({len(items)})"))
+             for topic, items in topics]
     if category:
-        for anchor, items in groups[locale, topics[0]]:
+        for anchor, items in groups[locale, topics[0][0]]:
             if anchor.startswith("general-"):
                 continue
-            entry = next((a for a in items if a.entry_for and group_label(anchor, locale, a) == entity_label(a.entry_for, locale)), None)
-            chips.append((entry.path if entry else f"{base}/topics/{topics[0]}#{anchor}", group_label(anchor, locale, items[0])))
+            label = group_label(anchor, locale, items[0])
+            entry = next((a for a in items if a.entry_for and entity_label(a.entry_for, locale) == label), None)
+            chips.append((entry.path if entry else f"{base}/topics/{topics[0][0]}#{anchor}", label))
     links = "".join(f'<a class="ui-chip" href="{esc(href)}">{esc(label)}</a>' for href, label in chips)
     return (f'<section class="article-topic-index" aria-label="{esc(ui["topics"])}"><h2>{esc(ui["topics"])}</h2>'
             f'<nav class="article-tag-list ui-chip-list" aria-label="{esc(ui["topics"])}">{links}</nav></section>')

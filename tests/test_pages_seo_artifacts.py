@@ -273,3 +273,62 @@ def test_home_and_bare_entry_urls_redirect_permanently_to_hubs():
     for locale in ["en", "ja", "ko"]:
         for path in [f"/{locale}", f"/{locale}/"]:
             assert _pages_target(path) == (301, f"/{locale}/articles"), path
+
+
+def redirect_rules():
+    rows = [line.split() for line in (SITE / "_redirects").read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.startswith("#")]
+    return [(source, target, status) for source, target, status in rows]
+
+
+def served(path, rules):
+    """依 _redirects 順序推算網址最後有沒有實體檔；轉址只跟一次。"""
+    for source, target, status in rules:
+        if source == path or (source.endswith("*") and path.startswith(source[:-1])):
+            target = target.replace(":splat", path[len(source) - 1:]) if source.endswith("*") else target
+            if status.startswith("3"):
+                return served(target, [rule for rule in rules if rule[0] != source])
+            path = target
+            break
+    file = SITE / path.strip("/")
+    for candidate in (file, file / "index.html", file.with_name(file.name + ".html")):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def test_all_internal_links_and_anchors_exist():
+    """全站站內連結與頁內錨點都要有實體；新文章、新主題一併納入，不列名單。"""
+    rules, targets, anchors, missing = redirect_rules(), {}, {}, []
+    for page in SITE.rglob("*.html"):
+        for href in set(re.findall(r'<a\b[^>]*\bhref="(/[^"/][^"]*|/)"', page.read_text(encoding="utf-8"))):
+            path, _, anchor = href.split("?")[0].partition("#")
+            if path not in targets:
+                targets[path] = served(path, rules)
+            file = targets[path]
+            if file is None:
+                missing.append((href, str(page.relative_to(SITE))))
+            elif anchor:
+                if file not in anchors:
+                    anchors[file] = set(re.findall(r'\bid="([^"]+)"', file.read_text(encoding="utf-8")))
+                if anchor not in anchors[file]:
+                    missing.append((href, str(page.relative_to(SITE))))
+    assert not missing, missing[:20]
+
+
+def test_every_article_is_linked_and_listed():
+    """每篇都要套到站內連結處理，並且至少被一個集結頁列出。"""
+    listed = {href for page in SITE.glob("seo/**/topics/*/index.html")
+              for href in re.findall(r'<li><a href="([^"]+)"', page.read_text(encoding="utf-8"))}
+    unprocessed, unlisted = [], []
+    for page in SITE.glob("seo/**/articles/*/*/index.html"):
+        match = re.search(r'id="article-hydration">(.*?)</script>', page.read_text(encoding="utf-8"), re.S)
+        if not match:
+            continue
+        content = json.loads(match.group(1))["content"]
+        if "inlineLinks" not in content:
+            unprocessed.append(content["canonicalPath"])
+        if content["canonicalPath"] not in listed:
+            unlisted.append(content["canonicalPath"])
+    assert not unprocessed, unprocessed[:20]
+    assert not unlisted, unlisted[:20]

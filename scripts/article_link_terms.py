@@ -47,38 +47,27 @@ STARS = {
     "ja": "紫微 天機 太陽 武曲 天同 廉貞 天府 太陰 貪狼 巨門 天相 天梁 七殺 破軍",
     "ko": "자미 천기 태양 무곡 천동 염정 천부 태음 탐랑 거문 천상 천량 칠살 파군",
 }
-# 紫微十四主星、十二宮的主文編號（中文原文，譯文沿用同一編號）。
-STAR_ENTRY = (15, 16, 17, 18, 19, 20, 21, 27, 28, 29, 30, 31, 32, 33)
-PLANET_ENTRY = (2, 3, 5, 6, 7, 8, 9)
-
-# 只有中文有齊全的名詞解釋文章；其他語言有同編號譯文時才會用到。
-GLOSSARY = {
-    "zh-Hant": (
-        ("fortune", 4, "命宮"), ("fortune", 5, "夫妻宮"), ("fortune", 6, "財帛宮"), ("fortune", 7, "福德宮"),
-        ("fortune", 8, "田宅宮"), ("fortune", 9, "事業宮"), ("fortune", 10, "兄弟宮"), ("fortune", 11, "子女宮"),
-        ("fortune", 12, "遷移宮"), ("fortune", 13, "疾厄宮"), ("fortune", 14, "交友宮"), ("fortune", 22, "日主"),
-        ("fortune", 24, "十神"), ("fortune", 25, "大運"), ("fortune", 26, "流年"), ("fortune", 34, "天干"),
-        ("fortune", 35, "地支"), ("fortune", 36, "四柱"), ("fortune", 37, "月令"), ("fortune", 38, "藏干"),
-        ("fortune", 39, "用神"), ("fortune", 43, "納音"), ("fortune", 44, "大限"), ("fortune", 23, "五行"),
-        ("astrology", 2, "上升星座"), ("astrology", 3, "月亮星座"), ("astrology", 5, "金星星座"),
-        ("astrology", 6, "水星星座"), ("astrology", 7, "火星星座"), ("astrology", 10, "宮位"),
-        ("astrology", 23, "相位"), ("astrology", 1, "星盤"),
-        ("personality", 2, "16 型人格|十六型人格"), ("tarot", 2, "逆位"), ("tarot", 1, "塔羅牌"),
-    ),
-    "en": (
-        ("fortune", 11, "Children Palace"), ("fortune", 12, "Relocation Palace"), ("fortune", 25, "[Ll]uck [Cc]ycles?"),
-        ("astrology", 2, "[Aa]scendant|[Rr]ising sign"), ("astrology", 3, "[Mm]oon [Ss]ign"),
-        ("tarot", 1, "[Tt]arot card meanings?"),
-    ),
-    "ja": (
-        ("fortune", 7, "福徳宮"), ("fortune", 39, "用神"), ("fortune", 43, "納音"),
-        ("astrology", 2, "アセンダント"), ("astrology", 3, "月星座"), ("tarot", 1, "タロットカード"),
-    ),
-    "ko": (
-        ("fortune", 7, "복덕궁"), ("fortune", 11, "자녀궁"), ("fortune", 12, "천이궁"), ("fortune", 13, "질액궁"),
-        ("fortune", 14, "교우궁"), ("fortune", 25, "대운"), ("fortune", 26, "세운"),
-        ("astrology", 2, "상승궁"), ("astrology", 3, "달 별자리"), ("tarot", 1, "타로카드"),
-    ),
+# 介紹文章的標題寫法：「X 是什麼」一類。符合的文章自動成為 X 的入口，不登記編號。
+DEFINITION = {
+    "zh-Hant": (r"^(?P<term>[^？?，,：:。]{2,14}?) ?(?:是什麼|意思|代表什麼|怎麼看)(?=[？?：:]|$)",),
+    "en": (r"^What (?:Is|Are|Does) (?:[Tt]he |[Aa]n? )?(?P<term>[^?:]{2,40}?)(?: Mean| Represent)?\?",
+           r"^(?:Understanding )?(?:The )?(?P<term>[^?:]{2,40}?) (?:Tarot (?:Card )?|Card )?Meanings?:",
+           r"^How to Read (?:[Tt]he |[Aa]n? )?(?P<term>[^?:]{2,40}?)[?:]"),
+    "ja": (r"^(?P<term>[^？?、｜：:]{1,20}?)(?:の意味|の基本)?とは", r"^(?P<term>[^？?、｜：:]{1,20}?)の(?:意味|読み方)(?=[：:｜]|$)"),
+    "ko": (r"^(?P<term>[^?:,]{1,20}?)(?:의)? (?:의미|해석)(?:란)?(?=[?:]|$)", r"^(?P<term>[^?:,]{1,20}?)(?:을|를) 읽는 법",
+           r"^(?P<term>[^?:,]{1,20}?)(?:이란|란|은|는) (?:무엇|어떤)", r"^(?P<term>[^?:,]{1,20}?)(?:이란|란)\?"),
+}
+# 帶有情境或兩方比較的標題不是名詞介紹。
+NOT_A_TERM = {
+    "zh-Hant": r"[在和與跟的中]|現在|什麼|怎麼|為什麼", "en": r"\b(?:in|for|and|with|at|during|your|on)\b|\bof (?!Fortune)",
+    "ja": r"[がはをでと]|における|の(?!輪)", "ko": r"(?:에서|가|이|와|과|의|를|을) ",
+}
+# 名詞前後的類別字，去掉後才是名詞本身；例如「八字日主」的「日主」、「太陽牌」的「太陽」。
+AFFIX = {
+    "zh-Hant": (r"^(?:塔羅|八字|紫微斗數|星盤)(?=..)", r"(?:牌|星座|星)$"),
+    "en": (r"^(?:Tarot |Bazi |BaZi )", r" (?:Tarot Card|Tarot|Card|Star|Sign)$"),
+    "ja": (r"^(?:タロットカード|タロット|四柱推命の|紫微斗数の)(?=.)", r"(?:のカード|カード|星座|星)$"),
+    "ko": (r"^(?:타로카드 |타로 |사주 |자미두수 )", r"(?: 타로 카드| 카드| 타로|성| 별자리)$"),
 }
 
 # 主題頁用詞：前五個是專有名詞，其餘是湊不到兩個連結時才用的一般詞。

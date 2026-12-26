@@ -138,13 +138,41 @@ def test_延伸閱讀沒有重複與自己且每篇都有人連(web):
     assert all(inbound.get(a.path, 0) >= 3 for a in links.load_articles(web))
 
 
-def test_內文與資料對不上就整批不寫(web):
+def test_單篇對不上只略過那一篇(web):
     target = web / "seo/articles/personality/personality-0129/index.html"
     target.write_text(target.read_text(encoding="utf-8").replace("<p>😀 INFJ", "<p>改過 INFJ"), encoding="utf-8")
-    before = {f: f.read_bytes() for f in web.rglob("*.html")}
-    with pytest.raises(ValueError, match="內文與資料不一致"):
-        links.apply_internal_links(web)
-    assert before == {f: f.read_bytes() for f in web.rglob("*.html")}
+    before = target.read_bytes()
+    totals = links.apply_internal_links(web)
+    assert totals["skipped"] == 1 and target.read_bytes() == before
+    assert "article-inline-topic-link" in read(web, "/articles/personality/personality-0128")[0]
+
+
+@pytest.mark.parametrize("locale,title,text", [
+    ("zh-Hant", "ESTP-OH 是什麼？新介紹", "ESTP-OH 的內文。"), ("en", "What Is INFJ? A new guide", "INFJ guide."),
+    ("ja", "INFJとは？新しい解説", "INFJの解説。"), ("ko", "INFJ란 무엇인가? 새 안내", "INFJ 안내.")])
+def test_新發的介紹文章不必登記就自動成為入口(web, locale, title, text):
+    path = f"{links.prefix(locale)}/articles/personality/personality-9999"
+    make_article(web, path, title, [text], locale=locale, tags=("mbti",))
+    if locale == "zh-Hant":
+        make_article(web, "/articles/personality/personality-9998", "ESTP和ESTP-OH怎麼相處", ["ESTP-OH 比較外放。"], tags=("mbti",))
+    links.apply_internal_links(web)
+    reader = "/articles/personality/personality-9998" if locale == "zh-Hant" else f"/{locale}/articles/personality/personality-4000"
+    assert path in [link["href"] for link in read(web, reader)[1]["inlineLinks"]]
+
+
+def test_新名詞由介紹文章標題自動建立(web):
+    make_article(web, "/articles/fortune/fortune-9001", "空亡是什麼？八字新名詞", ["空亡的內文。"])
+    make_article(web, "/articles/fortune/fortune-9002", "八字流日怎麼安排", ["看流日時會碰到空亡。"])
+    links.apply_internal_links(web)
+    assert [(l["text"], l["href"]) for l in read(web, "/articles/fortune/fortune-9002")[1]["inlineLinks"]] == [
+        ("空亡", "/articles/fortune/fortune-9001")]
+
+
+def test_程式沒有寫死文章編號():
+    for name in ("article_internal_links.py", "article_link_terms.py"):
+        source = (ROOT / "scripts" / name).read_text(encoding="utf-8")
+        assert not re.search(r"(?:personality|astrology|tarot|fortune|love|career)-\d{4}", source)
+        assert not re.search(r"\.number\s*[<>]=?|[<>]=?\s*article\.number", source)
 
 
 @pytest.mark.parametrize("locale,category,title,expected", [
@@ -158,7 +186,7 @@ def test_內文與資料對不上就整批不寫(web):
 ])
 def test_標題辨識(locale, category, title, expected):
     article = links.Article("/x", Path(), locale, {"title": title}, category, 1)
-    assert expected in links.title_entities(article, terms.compile_terms(locale))
+    assert expected in links.title_entities(article, links.TERMS[locale])
 
 
 def test_八字七殺不當成紫微七殺():
