@@ -5629,7 +5629,7 @@ export const ARTICLE_REGISTRY = [
 
 function withExpansion50DDate(article) {
   const date = article.updated || article.published || article.date || "2026-07-16";
-  return { ...article, published: date, updated: date };
+  return { ...article, published: article.published || date, updated: date };
 }
 
 export function listArticleSectionRecords() {
