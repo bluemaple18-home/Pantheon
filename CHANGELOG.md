@@ -2,6 +2,15 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1984] - 2026-12-26
+
+- Release tag：`v0.3.1984`
+- 公開文章總數：1372
+- 發布範圍：中文 MBTI 64 分支補齊 28 題，並修正 20 篇舊文與測驗不一致的解釋。不含新文章，寫法規範與審稿標準不變。
+- 內容：feat(content): 補齊中文 MBTI 64 分支剩下的 28 題；fix(content): 20 篇 MBTI 64 分支文章改用與測驗相同的解釋；fix(content): 保留原發布日並同步 64 分支文章的靜態頁與網站地圖；chore(content): 接上最新主線後同步靜態頁
+- 驗證：專項測試、回歸與未修改主線對照、release record gate。
+- 證據：`/Volumes/VibeCode/Development/Codex-Worktrees/pantheon-lock-hold-20261225/.work/releases/20261226-203720-cc-mbti-subtype-topics-20261226`
+
 ## [0.3.1983] - 2026-12-26
 
 - Release tag：`v0.3.1983`
