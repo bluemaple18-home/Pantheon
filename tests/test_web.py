@@ -45,7 +45,7 @@ from scripts.prerender_article_shells import (
 from scripts.update_articles_hub_dates import render_articles_hub_dates
 
 
-ARTICLE_CACHE_TOKEN = "agy-auto-new-v1-20261226-034-01"
+ARTICLE_CACHE_TOKEN = "agy-auto-new-v1-20261226-035-01"
 
 NATIVE_PUBLIC_ARTICLE_PATHS = [
     "/en/articles/astrology/v2-zodiac-aries-work",
@@ -139,6 +139,7 @@ NATIVE_PUBLIC_ARTICLE_PATHS = [
     "/ko/articles/personality/v2-mbti-pair-infp-enfj-long-term",
     "/en/articles/personality/v2-mbti-pair-entj-isfp-work",
     "/ja/articles/astrology/zodiac-gemini-group-promises",
+    "/ko/articles/personality/v2-mbti-pair-esfj-esfp-love",
 ]
 
 INITIAL_FIRST_30_ARTICLE_PATHS = [
