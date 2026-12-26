@@ -4026,6 +4026,32 @@ def _continuous_daily_usage(
 
 LOCALE_POLICY_PATH = Path("config/agy_content_locale_policy.json")
 LOCALE_POLICY_ENV = "PANTHEON_CONTENT_LOCALE_POLICY_FILE"
+DAILY_TOTAL_OVERRIDE_NAME = "daily-article-total.json"
+_DAILY_TOTAL_OVERRIDES: dict[Path, int | None] = {}
+
+
+def _runtime_daily_total(actor: Path) -> int | None:
+    """讀正式環境的每日上線篇數調整檔；沒有檔案時沿用版本內設定。
+
+    同一行程只讀一次，避免一輪作業中途改數字造成前後不一致；服務每分鐘重啟，下一輪即生效。
+    """
+    root = os.environ.get("PANTHEON_RUNTIME_PUBLISHER_STATE_ROOT")
+    if (os.environ.get("PANTHEON_FORMAL_RUNTIME") != "1" or not root
+            or Path(os.environ.get("PANTHEON_RUNTIME_ACTOR_ROOT") or "/").resolve() != actor):
+        return None
+    file = Path(root) / DAILY_TOTAL_OVERRIDE_NAME
+    if file not in _DAILY_TOTAL_OVERRIDES:
+        total = None
+        if file.is_symlink() or file.exists():
+            try:
+                value = None if file.is_symlink() else _read_json(file)
+            except (OSError, ValueError) as error:
+                raise PublishBlocked("daily total override is unreadable") from error
+            total = value.get("daily_total") if isinstance(value, dict) and set(value) == {"daily_total"} else None
+            if type(total) is not int or not 0 <= total <= CONTINUOUS_DAILY_MAX_ARTICLES:
+                raise PublishBlocked("daily total override is invalid")
+        _DAILY_TOTAL_OVERRIDES[file] = total
+    return _DAILY_TOTAL_OVERRIDES[file]
 
 
 def resolve_locale_policy(
@@ -4057,6 +4083,8 @@ def resolve_locale_policy(
             raise PublishBlocked("locale policy enabled must be boolean")
         if not enabled:
             value = None
+        elif (override := _runtime_daily_total(actor)) is not None:
+            value["daily_total"] = override
     if explicit:
         if daily_total is None or enabled_locales is None:
             raise PublishBlocked("locale quota requires explicit total and enabled locales")
@@ -4158,17 +4186,6 @@ def assert_locale_dispatch(
         raise LocaleQuotaFull(holds[state["run_id"]])
 
 
-def _taipei_day(value: object) -> str | None:
-    """把含時區的時間轉成台北日期；無法判讀回 None，由呼叫端保守處理。"""
-    try:
-        stamped = datetime.fromisoformat(value) if isinstance(value, str) else None
-    except ValueError:
-        return None
-    if stamped is None or stamped.tzinfo is None:
-        return None
-    return stamped.astimezone(CONTINUOUS_TIMEZONE).date().isoformat()
-
-
 def locale_daily_quota_usage(
     repo_root: Path, queue_root: Path, state_root: Path, day: str, *,
     daily_total: int, enabled_locales: Iterable[str],
@@ -4246,11 +4263,7 @@ def locale_daily_quota_usage(
     eligible_run_ids = set()
     legacy = {locale: set() for locale in known}
     held_legacy = {str(e.get("run_id")) for key in ("translation_deferred_runs", "quarantined_runs", "superseded_runs") for e in ledger[key]}
-    # 退稿日期缺漏或重複時取最晚一筆；無日期者維持占位。
-    held_days: dict[str, str] = {}
-    for entry in ledger["quarantined_runs"]:
-        held_id, held_day = str(entry.get("run_id")), _taipei_day(entry.get("recorded_at"))
-        held_days[held_id] = max(held_days.get(held_id, ""), held_day or "9999-12-31")
+    rejected = {str(e.get("run_id")) for e in ledger["quarantined_runs"]}
     owner_facts, _ = _locale_named_owner_facts(queue_root, state_root, ledger=ledger)
     history_context: dict[str, Any] = {"known_namespaces": {f["namespace"] for f in owner_facts
         if f["valid"] and f["kind"] != "pending_seed"}}
@@ -4319,11 +4332,9 @@ def locale_daily_quota_usage(
         owned_pending[locale].update(identity["article_ids"])
         if locale not in locales:
             continue
-        # 日額只算當天：先前日期已退稿或失敗的工作不會再寫，不得永久占住名額；
-        # 當天的仍占位，避免整批退稿時無上限補寫。重開後離開退稿帳或改回 active 即重新占位。
-        if state["status"] == "complete" and held_days.get(run_id, day) < day:
-            continue
-        if state["status"] == "failed" and (_taipei_day(state.get("updated_at")) or day) < day:
+        # 日額只算真正上線的文章；退稿與失敗只留紀錄，不占名額（題目所有權仍保留在 owned）。
+        # 重開後離開退稿帳或改回 active 即重新占位；每日呼叫總量另由 provider admission cap 限制。
+        if state["status"] == "failed" or (state["status"] == "complete" and run_id in rejected):
             continue
         # 先驗完原件／首次綁定才判已知不可寫；舊無pin工作與redraft保留原占位。
         if binding is not None and not state.get("create_redraft"):

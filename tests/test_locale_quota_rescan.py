@@ -280,43 +280,90 @@ def _set_run(queue, run_id, **fields):
     pipeline.write_json(path, row)
 
 
-def _hold(state, run_id, recorded_at):
-    ledger = publisher._load_ledger(state)
-    ledger["quarantined_runs"].append({"run_id": run_id, "reason": "review rejected",
-        **({"recorded_at": recorded_at} if recorded_at else {})})
-    pipeline.write_json(state / "ledger.json", ledger)
-
-
-def test_rejected_run_only_occupies_quota_on_its_own_day(snapshot_repo, tmp_path, monkeypatch):
-    """退稿只占當天名額；日期不明、跨日後再退與未退稿者都仍占位。"""
+def test_rejected_or_failed_runs_never_occupy_daily_quota(snapshot_repo, tmp_path, monkeypatch):
+    """名額只算已上線與在途；退稿、失敗只留紀錄，重開後才重新占位。"""
     root, queue, state = _full_queue(snapshot_repo, tmp_path, monkeypatch)
+    before = _usage(root, queue, state)
+    assert {l: len(ids) for l, ids in before["in_flight"].items()} == dict.fromkeys(LOCALES, 2)
     _set_run(queue, "en-0", status="complete")
-    def usage(day): return _usage(root, queue, state, day=day)
-    before = usage("2026-12-26")
-    assert len(before["in_flight"]["en"]) == 2
-    # UTC 16:30 已是台北隔日 00:30，須以台北日期為準。
-    _hold(state, "en-0", "2026-12-25T16:30:00+00:00")
-    assert usage("2026-12-26")["in_flight"] == before["in_flight"]
-    after = usage("2026-12-27")
-    assert len(after["in_flight"]["en"]) == 1 and "en-0" not in after["eligible_run_ids"]
-    assert after["in_flight"]["ja"] == before["in_flight"]["ja"]
-    # 題目所有權仍保留，不會因讓出名額而被重複取題。
+    assert len(_usage(root, queue, state)["in_flight"]["en"]) == 2  # 寫完待發仍占位
+    ledger = publisher._load_ledger(state)
+    ledger["quarantined_runs"].append({"run_id": "en-0", "reason": "review rejected"})
+    pipeline.write_json(state / "ledger.json", ledger)
+    _set_run(queue, "ko-0", status="failed", last_job_id="job")
+    after = _usage(root, queue, state)
+    assert {l: len(ids) for l, ids in after["in_flight"].items()} == {"zh-TW": 2, "en": 1, "ja": 2, "ko": 1}
+    assert not {"en-0", "ko-0"} & set(after["eligible_run_ids"])
+    # 題目所有權不變，讓出名額不會造成重複取題。
     assert after["owned_in_flight"] == before["owned_in_flight"]
-    _hold(state, "en-0", "2026-12-27T09:00:00+08:00")
-    assert usage("2026-12-27")["in_flight"] == before["in_flight"]
-    _set_run(queue, "ja-0", status="complete")
-    _hold(state, "ja-0", None)
-    assert usage("2026-12-28")["in_flight"]["ja"] == before["in_flight"]["ja"]
-
-
-def test_failed_run_only_occupies_quota_on_its_own_day(snapshot_repo, tmp_path, monkeypatch):
-    root, queue, state = _full_queue(snapshot_repo, tmp_path, monkeypatch)
-    failed = dict(status="failed", last_job_id="job", updated_at="2026-12-26T20:00:00+08:00")
-    _set_run(queue, "ko-0", **failed)
-    assert len(_usage(root, queue, state, day="2026-12-26")["in_flight"]["ko"]) == 2
-    assert len(_usage(root, queue, state, day="2026-12-27")["in_flight"]["ko"]) == 1
-    # 重開後恢復占位；時間無法判讀時保守占位。
     _set_run(queue, "ko-0", status="active")
-    assert len(_usage(root, queue, state, day="2026-12-27")["in_flight"]["ko"]) == 2
-    _set_run(queue, "ko-0", **{**failed, "updated_at": "unknown"})
-    assert len(_usage(root, queue, state, day="2026-12-27")["in_flight"]["ko"]) == 2
+    assert len(_usage(root, queue, state)["in_flight"]["ko"]) == 2
+
+
+def _formal(monkeypatch, root, state):
+    monkeypatch.setattr(publisher, "_DAILY_TOTAL_OVERRIDES", {})
+    for key, value in {"PANTHEON_FORMAL_RUNTIME": "1", "PANTHEON_RUNTIME_ACTOR_ROOT": str(root),
+            "PANTHEON_RUNTIME_PUBLISHER_STATE_ROOT": str(state)}.items():
+        monkeypatch.setenv(key, value)
+
+
+def test_daily_total_override_applies_next_process_only(snapshot_repo, tmp_path, monkeypatch):
+    import pytest
+    root, queue, state = _full_queue(snapshot_repo, tmp_path, monkeypatch)
+    file = state / publisher.DAILY_TOTAL_OVERRIDE_NAME
+    pipeline.write_json(file, {"daily_total": 80})
+    total = lambda: publisher.resolve_locale_policy(root)["daily_total"]
+    assert total() == 60  # 非正式環境不受影響
+    _formal(monkeypatch, root, state)
+    assert total() == 80
+    pipeline.write_json(file, {"daily_total": 40})
+    assert total() == 80  # 同一輪固定
+    publisher._DAILY_TOTAL_OVERRIDES.clear()
+    assert total() == 40
+    for bad in ({"daily_total": "40"}, {"daily_total": 301}, {"daily_total": True}, {}, {"daily_total": 4, "x": 1}):
+        pipeline.write_json(file, bad)
+        publisher._DAILY_TOTAL_OVERRIDES.clear()
+        with pytest.raises(publisher.PublishBlocked):
+            total()
+    file.unlink()
+    publisher._DAILY_TOTAL_OVERRIDES.clear()
+    assert total() == 60
+
+
+def test_daily_total_override_is_shared_with_transaction_view(snapshot_repo, tmp_path, monkeypatch):
+    """補稿與發布在隔離工作區內重驗總數，須與正式目錄讀到同一個調整值。"""
+    root, queue, state = _full_queue(snapshot_repo, tmp_path, monkeypatch)
+    monkeypatch.delenv("PANTHEON_CONTENT_LOCALE_POLICY_FILE")
+    _formal(monkeypatch, root, state)
+    pipeline.write_json(state / publisher.DAILY_TOTAL_OVERRIDE_NAME, {"daily_total": 80})
+    policy = publisher.resolve_locale_policy(root)
+    assert policy["daily_total"] == 80
+    # 與 _transaction_worktree 相同的對應：工作區設定檔仍是 60，但歸屬正式目錄。
+    view = tmp_path / "view"
+    pipeline.write_json(view / publisher.LOCALE_POLICY_PATH, json.loads((root / publisher.LOCALE_POLICY_PATH).read_text()))
+    token = publisher._TRANSACTION_RUNTIME_AUTHORITY.set((root.resolve(), view.resolve()))
+    try:
+        assert publisher.resolve_locale_policy(view.resolve(), **policy) == policy
+    finally:
+        publisher._TRANSACTION_RUNTIME_AUTHORITY.reset(token)
+
+
+def test_set_daily_article_total_command(tmp_path, monkeypatch, capsys):
+    import plistlib
+    import pytest
+    from scripts import set_daily_article_total as command
+    actor, state = tmp_path / "actor", tmp_path / "state"
+    state.mkdir()
+    pipeline.write_json(actor / publisher.LOCALE_POLICY_PATH,
+        {"enabled": True, "daily_total": 60, "enabled_locales": list(LOCALES)})
+    plist = tmp_path / "service.plist"
+    plist.write_bytes(plistlib.dumps({"EnvironmentVariables": {"PANTHEON_RUNTIME_ACTOR_ROOT": str(actor),
+        "PANTHEON_RUNTIME_PUBLISHER_STATE_ROOT": str(state)}}))
+    monkeypatch.setattr(command, "PLIST", plist)
+    assert command.main([]) == 0 and "60" in capsys.readouterr().out
+    assert command.main(["80"]) == 0 and "60 → 80" in capsys.readouterr().out
+    assert json.loads((state / publisher.DAILY_TOTAL_OVERRIDE_NAME).read_text()) == {"daily_total": 80}
+    for bad in ("62", "304", "-4"):
+        with pytest.raises(SystemExit):
+            command.main([bad])
+    assert [p.name for p in state.iterdir()] == [publisher.DAILY_TOTAL_OVERRIDE_NAME]
