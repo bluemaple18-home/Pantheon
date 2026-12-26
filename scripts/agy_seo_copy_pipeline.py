@@ -1551,11 +1551,13 @@ def _has_boundary_statement(text: str) -> bool:
     return bool(re.search(r"不能|不代表|不適合|不是|無法|並非|不得|僅供|只供|只提供", text))
 
 
-def _has_false_social_origin(text: str) -> bool:
+def _claims_pantheon_origin(text: str) -> bool:
+    """64 型人格是網路流行的延伸分類；只攔「Pantheon 自創」的肯定說法，否定句放行。"""
+    compact = re.sub(r"\s+", "", text)
     return bool(
         re.search(
-            r"網路論壇|網友.{0,8}(?:俗稱|稱為)|社群.{0,8}(?:俗稱|代稱)",
-            text,
+            r"(?<!不是)(?<!並非)(?<!不是由)(?<!並非由)Pantheon(?:的|所|獨有的)?(?:產品分類|產品用語|獨創|自創|首創|獨家)",
+            compact,
         )
     )
 
@@ -1751,11 +1753,8 @@ def quality_findings(
             opening = paragraphs[0][:80] if paragraphs else ""
             if keyword and keyword not in _normalize_keyword(opening):
                 findings.append({"article_id": article_id, "code": "opening_keyword", "message": "正文前 80 字未包含主關鍵字"})
-            if re.fullmatch(r"MBTI-INTP-(?:AH|AC|OH|OC)", article_id):
-                if "Pantheon 64 分支" not in text:
-                    findings.append({"article_id": article_id, "code": "missing_pantheon_context", "message": "INTP 分支文必須說明這是 Pantheon 64 分支內容"})
-                if _has_false_social_origin(text):
-                    findings.append({"article_id": article_id, "code": "false_social_origin", "message": "不得把 Pantheon 64 分支誤寫成網路論壇俗稱"})
+            if re.fullmatch(r"MBTI-[EI][NS][TF][JP]-[AO][HC]", article_id) and _claims_pantheon_origin(text):
+                findings.append({"article_id": article_id, "code": "false_pantheon_origin", "message": "64 型人格是網路流行的延伸分類，不得寫成 Pantheon 自創或產品分類"})
         proposed = article.get("proposed") if isinstance(article.get("proposed"), dict) else None
         if proposed is not None:
             if not description_minimum <= len(str(proposed["description"])) <= description_maximum:
@@ -4436,7 +4435,6 @@ def _create_repair_fields(
         "explicit_limit_or_counterexample": {"bodySections"},
         "missing_counterexample_or_limit": {"bodySections"},
         "missing_boundary": {"description"},
-        "missing_pantheon_context": {"bodySections"},
         "opening_keyword": {"bodySections"},
         "opening_primary_intent": {"bodySections"},
         "observable_action_density": {"bodySections"},
@@ -4468,11 +4466,11 @@ def _create_repair_fields(
     }
     for finding in findings:
         code = str(finding.get("code") or "")
-        if code == "false_social_origin":
+        if code == "false_pantheon_origin":
             matched = {
                 field
                 for field, text in searchable.items()
-                if _has_false_social_origin(text)
+                if _claims_pantheon_origin(text)
             }
         elif code == "article_level_evidence":
             matched = {

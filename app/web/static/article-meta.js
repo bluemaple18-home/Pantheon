@@ -30,10 +30,10 @@ import { INITIAL_31_ARTICLE_BODY_LIBRARY } from "./article-bodies-initial-31.js?
 import { TAROT_COMPLETION_4_ARTICLE_BODY_LIBRARY } from "./article-bodies-tarot-completion-4.js?v=article-content-20260716-1";
 import { TAROT_CARD_FACE_50_LIBRARY } from "./article-card-face-50.js?v=tarot-card-face-20260716-1";
 import { EXPANSION_50_ARTICLE_BODY_LIBRARY } from "./article-expansion-50.js?v=article-expansion-20260716-1";
-import { EXPANSION_50C_MBTI_ARTICLE_BODY_LIBRARY } from "./article-expansion-50c-mbti.js?v=article-expansion-50d-20260716-1";
+import { EXPANSION_50C_MBTI_ARTICLE_BODY_LIBRARY } from "./article-expansion-50c-mbti.js?v=mbti-branch-20261226-2";
 import { EXPANSION_50C_ASTRO_ARTICLE_BODY_LIBRARY } from "./article-expansion-50c-astro.js?v=article-expansion-50d-20260716-1";
 import { EXPANSION_50C_FORTUNE_ARTICLE_BODY_LIBRARY } from "./article-expansion-50c-fortune.js?v=article-expansion-50d-20260716-1";
-import { EXPANSION_50D_MBTI_ARTICLE_BODY_LIBRARY } from "./article-expansion-50d-mbti.js?v=mbti-branch-20261226-1";
+import { EXPANSION_50D_MBTI_ARTICLE_BODY_LIBRARY } from "./article-expansion-50d-mbti.js?v=mbti-branch-20261226-2";
 import { EXPANSION_50D_ASTRO_ARTICLE_BODY_LIBRARY } from "./article-expansion-50d-astro.js?v=article-expansion-50d-20260716-1";
 import { EXPANSION_50D_FORTUNE_ARTICLE_BODY_LIBRARY } from "./article-expansion-50d-fortune.js?v=article-expansion-50d-20260716-1";
 import { EXPANSION_50E_ASTRO_ARTICLE_BODY_LIBRARY } from "./article-expansion-50e-astro.js?v=article-expansion-50e-20260719-1";
@@ -66,9 +66,9 @@ const INTERNAL_DISPLAY_TAGS = new Set([
   "公開文章邊界",
 ]);
 
-import { AGY_PROTOTYPE_V1_01_ARTICLE_BODY_LIBRARY } from "./article-expansion-agy-prototype-v1-01.js?v=mbti-branch-20261226-1";
+import { AGY_PROTOTYPE_V1_01_ARTICLE_BODY_LIBRARY } from "./article-expansion-agy-prototype-v1-01.js?v=mbti-branch-20261226-2";
 
-import { AGY_MATRIX_BACKLOG_V1_01_ARTICLE_BODY_LIBRARY } from "./article-expansion-agy-matrix-backlog-v1-01.js?v=mbti-branch-20261226-1";
+import { AGY_MATRIX_BACKLOG_V1_01_ARTICLE_BODY_LIBRARY } from "./article-expansion-agy-matrix-backlog-v1-01.js?v=mbti-branch-20261226-2";
 
 import { AGY_MATRIX_BACKLOG_V1_RETRY_01_ARTICLE_BODY_LIBRARY } from "./article-expansion-agy-matrix-backlog-v1-retry-01.js?v=agy-matrix-backlog-v1-retry-01";
 

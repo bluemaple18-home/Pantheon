@@ -7,6 +7,8 @@ import subprocess
 
 import scripts.agy_seo_copy_pipeline as pipeline
 
+POPULAR_NAMES = {"A": "果斷", "O": "糾結", "H": "溫暖", "C": "高冷"}
+
 
 def test_published_mbti_branches_use_quiz_definitions() -> None:
     """文章對 64 分支的解釋須與測驗結果同一套名稱，避免同一類型兩種說法。"""
@@ -34,7 +36,11 @@ console.log(JSON.stringify(found));
         opening = "".join("".join(section["paragraphs"]) for section in article["content"]["bodySections"][:1])
         assert labels[first] in opening and labels[second] in opening, article["keyword"]
         text = json.dumps(article["content"], ensure_ascii=False)
-        for stale in ("主動掌舵", "彈性流動", "高焦慮與高防禦", "水平探索"):
+        popular = f"{POPULAR_NAMES[first]} × {POPULAR_NAMES[second]}"
+        assert popular in article["content"]["description"], article["keyword"]
+        assert "64 型人格" in opening and "官方 MBTI" in opening, article["keyword"]
+        assert not pipeline._claims_pantheon_origin(text), article["keyword"]
+        for stale in ("Pantheon 64 分支", "Pantheon 亞型", "主動掌舵", "彈性流動", "高焦慮與高防禦", "水平探索"):
             assert stale not in text, (article["keyword"], stale)
 
 
@@ -64,3 +70,6 @@ def test_mbti_64_branches_are_all_published_or_queued() -> None:
             assert row["title"].startswith(row["primaryKeyword"])
             assert 20 <= len(row["title"]) <= 45
             assert f"{meaning[branch[0]]} × {meaning[branch[1]]}" in row["intent"]
+            assert f"{POPULAR_NAMES[branch[0]]} × {POPULAR_NAMES[branch[1]]}" in row["intent"]
+            assert "網路流行的 64 型人格" in row["intent"]
+            assert not pipeline._claims_pantheon_origin(row["intent"]), keyword

@@ -1,11 +1,6 @@
-// 名稱與說法須和 app/calculators/mbti.py、personality.js 的測驗題一致。
-const branchLabel = {
-  AH: "自穩篤定 × 和諧協調",
-  AC: "自穩篤定 × 冷靜定錨",
-  OH: "波動敏銳 × 和諧協調",
-  OC: "波動敏銳 × 冷靜定錨",
-};
+import { mbtiBranchLabel, mbtiBranchOrigin, mbtiBranchPopularName } from "./article-mbti-branches.js?v=mbti-branch-20261226-2";
 
+// 說法須和 personality.js 的測驗題一致；名稱一律取自 article-mbti-branches.js。
 const branchReaction = {
   AH: "事情有變動時較能先穩住自己，也會留意現場的人能不能各退一步",
   AC: "被質疑時較不急著推翻方向，討論升溫時會先把界線與待處理的事說清楚",
@@ -53,7 +48,8 @@ function makeBody(type, branch, focus, sceneOne, sceneTwo, practice) {
     {
       heading: `${code} 是什麼：先把分支當成偏好語言`,
       paragraphs: [
-        `${code} 可以理解為 ${type} 核心偏好加上「${branchLabel[branch]}」的分支，適合用來觀察你怎麼安排注意力、回應壓力與理解關係。${code} 的分支重點是${branchReaction[branch]}。${profile}所以讀 ${code} 時，先把它當成自我提問的起點，而不是把四個字母和兩個分支字母當成不可改變的身份。`,
+        `${code} 可以理解為 ${type} 核心偏好加上「${mbtiBranchLabel(branch)}」的分支，適合用來觀察你怎麼安排注意力、回應壓力與理解關係。${code} 的分支重點是${branchReaction[branch]}。${profile}所以讀 ${code} 時，先把它當成自我提問的起點，而不是把四個字母和兩個分支字母當成不可改變的身份。`,
+        mbtiBranchOrigin(type, branch),
         `在「${sceneOne}」這個場景裡，你可能會先${type === "ENTJ" ? "整理目標和責任" : type === "ENTP" ? "提出幾種可能方案" : type === "ISFJ" ? "確認每個人的具體需要" : "察覺現場的情緒與期待"}；在「${sceneTwo}」裡，則可能更清楚看見自己對穩定、自由、效率或連結的取捨。這些觀察能補充 ${code} 的描述，不能用來替你替別人下判斷。`,
       ],
     },
@@ -90,18 +86,18 @@ function makeRecord([type, branch, focus, sceneOne, sceneTwo, practice], index) 
     section: "mbti",
     slug,
     primaryKeyword: `${code} 是什麼`,
-    secondaryKeywords: [`${code} 人格`, `${code} 感情`, `${code} 工作`, `${type} 64 分支`],
+    secondaryKeywords: [`${code} 人格`, `${code} 感情`, `${code} 工作`, `${type} 64 型人格`, `${type}-${branch[0]}-${branch[1]}`],
     title: `${code} 是什麼？${focus}怎麼看`,
-    description: `${code} 是 ${type} 的 64 分支文章，從${focus}整理生活觀察；人格偏好不是診斷、能力評分或命運判定。`,
+    description: `${code}（${mbtiBranchPopularName(branch)}）是網路流行的 64 型人格之一。本文從${focus}整理生活觀察；人格偏好不是診斷、能力評分或命運判定。`,
     answer: `${code} 可用來整理 ${type} 在${focus}中的偏好差異，但不能代表一個人的全部，也不能替現實選擇下結論。`,
     tags: [code, type, "16 型人格", "64 分支人格", "感情", "工作", "人際"],
     published: "2026-07-16",
     updated: "2026-12-26",
     faq: [
-      { question: `${code} 是什麼意思？`, answer: `${code} 是 ${type} 與「${branchLabel[branch]}」的分支描述，適合整理偏好，不是固定身份。` },
+      { question: `${code} 是什麼意思？`, answer: `${code} 是 ${type} 與「${mbtiBranchLabel(branch)}」的分支描述，網路上常叫「${mbtiBranchPopularName(branch)}」，適合整理偏好，不是固定身份。` },
       { question: `${code} 在感情裡會怎樣？`, answer: `可以觀察 ${code} 如何表達需求、安排互動與面對衝突，但不能用類型替伴侶下結論。` },
       { question: `${code} 適合什麼工作？`, answer: `可從${focus}思考工作環境，但不能用人格類型替代能力、經驗、薪資與職務條件評估。` },
-      { question: `${code} 是不是能力比較好？`, answer: `不是。64 分支只描述偏好與情境反應，不是能力排行榜，也不代表人格高低。` },
+      { question: `${code} 是不是能力比較好？`, answer: `不是。64 型人格只描述偏好與情境反應，不是能力排行榜，也不代表人格高低。` },
     ],
   };
 }

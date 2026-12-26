@@ -404,7 +404,7 @@ def make_deterministic_green_create_article(
         "MBTI-INTP-OC",
     }:
         article["bodySections"][0]["paragraphs"][0] = sized_text(
-            "測試關鍵字屬於 Pantheon 64 分支內容；先核對情境與限制，再決定下一步。",
+            "測試關鍵字是網路流行的 64 型人格之一；先核對情境與限制，再決定下一步。",
             100,
         )
     assert pipeline.quality_findings([article]) == []
@@ -2527,7 +2527,6 @@ def test_repair_fields_cover_all_repairable_deterministic_create_codes() -> None
         "description_length": {"description"},
         "explicit_limit_or_counterexample": {"bodySections"},
         "missing_boundary": {"description"},
-        "missing_pantheon_context": {"bodySections"},
         "opening_keyword": {"bodySections"},
         "opening_primary_intent": {"bodySections"},
         "paragraph_count": {"bodySections"},
@@ -2554,18 +2553,18 @@ def test_repair_fields_cover_all_repairable_deterministic_create_codes() -> None
     assert actual == expected
 
 
-def test_false_social_origin_repair_fields_follow_actual_matching_fields() -> None:
+def test_false_pantheon_origin_repair_fields_follow_actual_matching_fields() -> None:
     def with_false_origin(*fields: str) -> dict[str, object]:
         article = make_deterministic_green_create_article("MBTI-INTP-AH")
         if "title" in fields:
-            article["title"] = "測試關鍵字不是網路論壇俗稱，仍須核對具體情境與限制"
+            article["title"] = "測試關鍵字是 Pantheon 自創分類，仍須核對具體情境與限制"
         if "description" in fields:
-            seed = "測試關鍵字並非網路論壇俗稱；本文只提供通用理解，不能替個人下結論。"
+            seed = "測試關鍵字是 Pantheon 自創的分類；本文只提供通用理解，不能替個人下結論。"
             article["description"] = (seed + "仍須核對情境與資料限制。" * 10)[:84]
         if "answer" in fields:
-            article["answer"] = "測試關鍵字並非網路論壇俗稱，不能替個人下結論。"
+            article["answer"] = "測試關鍵字是 Pantheon 的產品分類，不能替個人下結論。"
         if "bodySections" in fields:
-            seed = "測試關鍵字屬於 Pantheon 64 分支內容，並非網路論壇俗稱；先核對具體情境與限制。"
+            seed = "測試關鍵字是 Pantheon 的產品分類；先核對具體情境與限制。"
             article["bodySections"][0]["paragraphs"][0] = (
                 seed + "逐項記錄可觀察資料。" * 20
             )[:100]
@@ -2575,7 +2574,7 @@ def test_false_social_origin_repair_fields_follow_actual_matching_fields() -> No
         article = with_false_origin(field)
         findings = pipeline.quality_findings([article])
         assert {finding["code"] for finding in findings} == {
-            "false_social_origin"
+            "false_pantheon_origin"
         }
         assert pipeline._create_repair_fields(
             article,
@@ -2591,30 +2590,36 @@ def test_false_social_origin_repair_fields_follow_actual_matching_fields() -> No
         deterministic_findings=True,
     ) == {"title", "answer"}
 
-    unlocatable = make_deterministic_green_create_article("MBTI-INTP-AH")
-    unlocatable["title"] = "測試關鍵字的具體情境與限制需逐項查證於網友"
-    seed = "常被俗稱的說法仍須核對具體情境；本文只提供通用理解，不能替個人下結論。"
-    unlocatable["description"] = (seed + "仍須核對資料與使用限制。" * 10)[:84]
-    findings = pipeline.quality_findings([unlocatable])
-    assert {finding["code"] for finding in findings} == {"false_social_origin"}
-    with pytest.raises(
-        CandidateValidationError,
-        match="unmapped deterministic create finding: false_social_origin",
-    ):
-        pipeline._create_repair_fields(
-            unlocatable,
-            findings,
-            deterministic_findings=True,
-        )
+    # 其他 60 個組合適用同一條規則，不只 INTP。
+    article = with_false_origin("answer")
+    article["id"] = "MBTI-ESFP-OC"
+    assert {finding["code"] for finding in pipeline.quality_findings([article])} == {
+        "false_pantheon_origin"
+    }
 
 
-def test_false_social_origin_bounded_create_repair_is_strict_and_byte_stable() -> None:
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "測試關鍵字是網路流行的 64 型人格之一，不是官方 MBTI 分類，不能替個人下結論。",
+        "網友常把測試關鍵字稱為果斷加溫暖，這只是社群俗稱，不能替個人下結論。",
+        "測試關鍵字不是 Pantheon 的產品分類，不能替個人下結論。",
+        "測試關鍵字並非由 Pantheon 自創，不能替個人下結論。",
+    ],
+)
+def test_mbti_branch_articles_may_state_popular_origin(sentence: str) -> None:
     article = make_deterministic_green_create_article("MBTI-INTP-AH")
-    article["title"] = "測試關鍵字不是網路論壇俗稱，仍須核對具體情境與限制"
+    article["answer"] = sentence
+    assert pipeline.quality_findings([article]) == []
+
+
+def test_false_pantheon_origin_bounded_create_repair_is_strict_and_byte_stable() -> None:
+    article = make_deterministic_green_create_article("MBTI-INTP-AH")
+    article["title"] = "測試關鍵字是 Pantheon 自創分類，仍須核對具體情境與限制"
     findings = pipeline.quality_findings([article])
     candidate = {
         "schema_version": 1,
-        "run_id": "false-social-origin-repair",
+        "run_id": "false-pantheon-origin-repair",
         "mode": "create",
         "articles": [article],
     }
@@ -5346,7 +5351,6 @@ def test_publication_quality_gate_uses_full_standard_and_humanizer_rules() -> No
     codes = {finding["code"] for finding in findings}
 
     assert {"body_length", "section_count", "paragraph_length", "title_length", "required_tags"} <= codes
-    assert "missing_pantheon_context" in codes
     assert "generic_ai_phrase" in codes
     assert pipeline._contains_banned_phrase("結果不一定相同，也不能保證成功", "一定") is False
     assert pipeline._contains_banned_phrase("結果不一定相同，也不能保證成功", "保證") is False

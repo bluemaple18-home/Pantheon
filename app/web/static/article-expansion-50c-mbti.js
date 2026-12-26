@@ -1,11 +1,8 @@
+import { mbtiBranchLabel, mbtiBranchOrigin, mbtiBranchPopularName } from "./article-mbti-branches.js?v=mbti-branch-20261226-2";
+
 const PUBLISHED_DATE = "2026-07-16";
 
-const BRANCH_LABELS = {
-  AH: "自穩篤定 × 和諧協調",
-  AC: "自穩篤定 × 冷靜定錨",
-  OH: "波動敏銳 × 和諧協調",
-  OC: "波動敏銳 × 冷靜定錨",
-};
+const UPDATED_DATE = "2026-12-26";
 
 const SPECS = [
   {
@@ -236,21 +233,23 @@ const SPECS = [
 
 function buildRecord(spec) {
   const keyword = `${spec.type}-${spec.branch}`;
+  const label = mbtiBranchLabel(spec.branch);
+  const popular = mbtiBranchPopularName(spec.branch);
   return {
     id: `MBTI-BRANCH-${spec.type}-${spec.branch}`,
     serial: spec.serial,
     section: "personality",
     slug: spec.slug,
     primaryKeyword: keyword,
-    secondaryKeywords: [`${keyword} 人格`, `${spec.type} 64 分支人格`, BRANCH_LABELS[spec.branch], `${keyword} 特質`],
+    secondaryKeywords: [`${keyword} 人格`, `${spec.type} 64 型人格`, `${spec.type}-${spec.branch[0]}-${spec.branch[1]}`, label, `${keyword} 特質`],
     title: spec.title,
-    description: `${keyword} 是 Pantheon 64 分支人格中的「${BRANCH_LABELS[spec.branch]}」組合。本文用工作與關係情境說明偏好、壓力訊號和適用邊界。`,
-    answer: `${keyword} 延伸 ${spec.type} 的核心偏好，並加入${BRANCH_LABELS[spec.branch]}的反應傾向；它適合協助自我觀察，不能當成能力或心理狀態的定論。`,
+    description: `${keyword}（${popular}）是網路流行的 64 型人格之一，本站測驗稱為「${label}」。本文用工作與關係情境說明偏好、壓力訊號和適用邊界。`,
+    answer: `${keyword} 延伸 ${spec.type} 的核心偏好，並加入${label}的反應傾向；它適合協助自我觀察，不能當成能力或心理狀態的定論。`,
     tags: ["MBTI", "16 型人格", "64 分支人格", spec.type, keyword, "人格偏好"],
     published: PUBLISHED_DATE,
-    updated: PUBLISHED_DATE,
+    updated: UPDATED_DATE,
     faq: [
-      { question: `${keyword} 的兩個分支字母代表什麼？`, answer: `${spec.branch[0]} 對應${spec.branch[0] === "A" ? "自穩篤定" : "波動敏銳"}，${spec.branch[1]} 對應${spec.branch[1] === "H" ? "和諧協調" : "冷靜定錨"}；兩者描述自評偏好，不是能力分數。` },
+      { question: `${keyword} 的兩個分支字母代表什麼？`, answer: `${spec.branch[0]} 對應${spec.branch[0] === "A" ? "自穩篤定" : "波動敏銳"}，${spec.branch[1]} 對應${spec.branch[1] === "H" ? "和諧協調" : "冷靜定錨"}；網路上常合稱「${popular}」。兩者描述自評偏好，不是能力分數。` },
       { question: `${keyword} 在工作與關係中可能怎麼表現？`, answer: `工作上可觀察${spec.work}；關係中可留意${spec.relation}，仍要以實際行為與情境核對。` },
       { question: `${keyword} 結果會固定不變嗎？`, answer: `不會用一次結果鎖定一生。壓力、角色、經驗與答題狀態都可能影響自評，適合隔一段時間用具體事件重新檢查。` },
     ],
@@ -259,12 +258,13 @@ function buildRecord(spec) {
 
 function buildBody(spec) {
   const keyword = `${spec.type}-${spec.branch}`;
-  const label = BRANCH_LABELS[spec.branch];
+  const label = mbtiBranchLabel(spec.branch);
   return [
     {
       heading: `${keyword} 的核心與分支怎麼一起看？`,
       paragraphs: [
         `${keyword} 是 ${spec.type} 核心偏好加上「${label}」的自評分支。${spec.type} 在這裡指向${spec.core}；分支則補充一個人在不確定、評價或衝突出現時，較常採取哪種穩定方式。${keyword} 的兩個層次要一起讀，才不會把四個核心字母當成完整人物設定。`,
+        mbtiBranchOrigin(spec.type, spec.branch),
         `放到 ${keyword} 身上，分支重點是${spec.branchFocus}。這是 ${keyword} 的傾向描述，不是每個場合都會出現的固定反射。同一位 ${keyword} 在熟悉團隊、陌生場合、睡眠不足或責任升高時，表達強度可能不同；閱讀結果時應回到最近三到六個月的具體事件，而非只挑符合標籤的片段。`,
       ],
     },
