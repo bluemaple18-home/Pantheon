@@ -2,6 +2,14 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.1971] - 2026-12-26
+
+- Release tag：`v0.3.1971`
+- 公開文章總數：1361
+- 發布範圍：首頁永久轉到最新文章頁，/en、/ja、/ko 轉到各自語言的最新文章頁；不存在的網址改回 404，不再以首頁冒充；逐頁收錄檢查改為每日 1,900 頁輪替，網址數超過單日額度也能查完。不含新文章，寫法規範與審稿標準不變。
+- 驗證：建置產物逐一核對全部 sitemap 網址與站內連結；四語首頁、錯誤頁、收錄檢查專項測試；相關回歸的失敗項目與未修改主線一致；release record gate。
+- 證據：`/Volumes/VibeCode/Development/Codex-Worktrees/pantheon-lock-hold-20261225/.work/seo`
+
 ## [0.3.1970] - 2026-12-26
 
 - Release tag：`v0.3.1970`
