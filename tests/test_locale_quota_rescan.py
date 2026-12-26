@@ -271,3 +271,52 @@ def test_completed_unknown_lane_still_reaches_full_validation(snapshot_repo,tmp_
     row.update(status='complete',lane='unknown');pipeline.write_json(file,row)
     with pytest.raises(publisher.PublishBlocked,match='locale quota pending identity'):
         publisher._select_continuous_run(root,queue,state,0,publisher.run_git,record_attempt=False)
+
+
+def _set_run(queue, run_id, **fields):
+    path = coordinator._state_path(run_id, queue)
+    row = json.loads(path.read_text())
+    row.update(fields)
+    pipeline.write_json(path, row)
+
+
+def _hold(state, run_id, recorded_at):
+    ledger = publisher._load_ledger(state)
+    ledger["quarantined_runs"].append({"run_id": run_id, "reason": "review rejected",
+        **({"recorded_at": recorded_at} if recorded_at else {})})
+    pipeline.write_json(state / "ledger.json", ledger)
+
+
+def test_rejected_run_only_occupies_quota_on_its_own_day(snapshot_repo, tmp_path, monkeypatch):
+    """退稿只占當天名額；日期不明、跨日後再退與未退稿者都仍占位。"""
+    root, queue, state = _full_queue(snapshot_repo, tmp_path, monkeypatch)
+    _set_run(queue, "en-0", status="complete")
+    def usage(day): return _usage(root, queue, state, day=day)
+    before = usage("2026-12-26")
+    assert len(before["in_flight"]["en"]) == 2
+    # UTC 16:30 已是台北隔日 00:30，須以台北日期為準。
+    _hold(state, "en-0", "2026-12-25T16:30:00+00:00")
+    assert usage("2026-12-26")["in_flight"] == before["in_flight"]
+    after = usage("2026-12-27")
+    assert len(after["in_flight"]["en"]) == 1 and "en-0" not in after["eligible_run_ids"]
+    assert after["in_flight"]["ja"] == before["in_flight"]["ja"]
+    # 題目所有權仍保留，不會因讓出名額而被重複取題。
+    assert after["owned_in_flight"] == before["owned_in_flight"]
+    _hold(state, "en-0", "2026-12-27T09:00:00+08:00")
+    assert usage("2026-12-27")["in_flight"] == before["in_flight"]
+    _set_run(queue, "ja-0", status="complete")
+    _hold(state, "ja-0", None)
+    assert usage("2026-12-28")["in_flight"]["ja"] == before["in_flight"]["ja"]
+
+
+def test_failed_run_only_occupies_quota_on_its_own_day(snapshot_repo, tmp_path, monkeypatch):
+    root, queue, state = _full_queue(snapshot_repo, tmp_path, monkeypatch)
+    failed = dict(status="failed", last_job_id="job", updated_at="2026-12-26T20:00:00+08:00")
+    _set_run(queue, "ko-0", **failed)
+    assert len(_usage(root, queue, state, day="2026-12-26")["in_flight"]["ko"]) == 2
+    assert len(_usage(root, queue, state, day="2026-12-27")["in_flight"]["ko"]) == 1
+    # 重開後恢復占位；時間無法判讀時保守占位。
+    _set_run(queue, "ko-0", status="active")
+    assert len(_usage(root, queue, state, day="2026-12-27")["in_flight"]["ko"]) == 2
+    _set_run(queue, "ko-0", **{**failed, "updated_at": "unknown"})
+    assert len(_usage(root, queue, state, day="2026-12-27")["in_flight"]["ko"]) == 2
