@@ -99,3 +99,49 @@ def test_版本紀錄自動帶入修改內容(tmp_path, monkeypatch):
     log = (tmp_path / "CHANGELOG.md").read_text()
     assert log.index("[0.3.8]") < log.index("[0.3.7]") and "feat: 甲；fix: 乙" in log and "公開文章總數：12" in log
     assert json.loads((tmp_path / "package.json").read_text())["version"] == "0.3.8"
+
+
+def staged_with_barrier(root):
+    (root / "staged").mkdir()
+    barrier = root / "open.barrier"
+    for label in release.manifest.SERVICE_LABELS:
+        (root / "staged" / f"{label}.plist").write_bytes(
+            plistlib.dumps({"ProgramArguments": ["python", "--barrier", str(barrier), "--", "work"]}))
+    return barrier
+
+
+def test_服務載入但閘門未放行時驗證不通過(folder, monkeypatch):
+    staged_with_barrier(folder)
+    release.save(folder, step="applied", sha="new", version=9)
+    monkeypatch.setattr(release, "live", lambda: {"data": {"actor_head": "new"}, "staged": folder / "staged"})
+    monkeypatch.setattr(release, "loaded", lambda: dict.fromkeys(release.manifest.SERVICE_LABELS, "1"))
+    monkeypatch.setattr(release, "git", lambda *a, **k: "")
+    with pytest.raises(release.Stop, match="等啟動閘門"):
+        release.command_verify(options(folder))
+
+
+@pytest.mark.parametrize("opened", [False, True])
+def test_收尾只讓空等閘門的服務退場(folder, monkeypatch, opened):
+    barrier, stopped, calls = staged_with_barrier(folder), [], []
+    if opened:
+        barrier.touch()
+    release.save(folder, step="applying", sha="new")
+    monkeypatch.setattr(release, "git", lambda *a, **k: "new\trefs/heads/main")
+    monkeypatch.setattr(release, "loaded", lambda: {"com.pantheon.one": "1"})
+    monkeypatch.setattr(release, "run", lambda *a, **k: stopped.append(a))
+    monkeypatch.setattr(release, "promote", lambda *a, **k: calls.append(a[2]) or {"status": "POSTCHECK_PENDING"})
+    release.command_recover(options(folder))
+    assert calls == ["recover"] and len(stopped) == (0 if opened else 1)
+    assert release.state_of(folder)["step"] == "applied"
+    with pytest.raises(release.Stop, match="不需要收尾"):
+        release.command_recover(options(folder))
+
+
+def test_主線不同版時不收尾(folder, monkeypatch):
+    staged_with_barrier(folder)
+    release.save(folder, step="applying", sha="new")
+    monkeypatch.setattr(release, "git", lambda *a, **k: "other\trefs/heads/main")
+    monkeypatch.setattr(release, "run", lambda *a, **k: pytest.fail("不應碰服務"))
+    monkeypatch.setattr(release, "promote", lambda *a, **k: pytest.fail("不應呼叫換版"))
+    with pytest.raises(release.Stop, match="主線不是這一版"):
+        release.command_recover(options(folder))

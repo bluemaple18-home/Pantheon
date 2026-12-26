@@ -4,7 +4,8 @@ check   唯讀：列出會上什麼、版號、有沒有擋路的東西
 stop    等七個服務各自做完手上的工作再停（先備份設定）
 prepare 定版、建新的執行目錄、換版前檢查；不碰正式網站
 apply   推上主線並換版；一次上線只能執行一次
-verify  唯讀：服務、版本、公開網址讀回
+recover apply 推上主線後中斷時，沿用原交易把同一版裝完
+verify  唯讀：服務、啟動閘門、版本、公開網址讀回
 restore 換版沒成功時，回到停機前的設定並重新啟動
 
 前一版、版號、目錄、交易編號全部由現場讀出，不需要每次改腳本。
@@ -85,6 +86,16 @@ def live() -> dict[str, Any]:
 def loaded() -> dict[str, str]:
     rows = (line.split("\t") for line in run("launchctl", "list").splitlines())
     return {row[2]: row[0] for row in rows if len(row) == 3 and row[2] in manifest.SERVICE_LABELS}
+
+
+def barrier_path(staged: Path) -> Path:
+    """啟動閘門：檔案出現前，服務只是載入等待，不會真的工作。"""
+    paths = set()
+    for label in manifest.SERVICE_LABELS:
+        arguments = plistlib.loads((staged / f"{label}.plist").read_bytes())["ProgramArguments"]
+        paths.add(arguments[arguments.index("--barrier") + 1])
+    need(len(paths) == 1, f"七個服務的啟動閘門不同：{sorted(paths)}")
+    return Path(paths.pop())
 
 
 def blockers(current: dict[str, Any]) -> list[str]:
@@ -325,11 +336,26 @@ def command_apply(args: argparse.Namespace) -> None:
     save(folder, step="applied", status=result.get("status"))
 
 
+def command_recover(args: argparse.Namespace) -> None:
+    """apply 在推送後中斷時，沿用原交易把同一版裝完；不重推、不換內容。"""
+    folder = release_dir(args.release)
+    state = state_of(folder)
+    need(state["step"] == "applying", f"目前步驟是 {state['step']}，不需要收尾")
+    if not barrier_path(folder / "staged").exists():
+        need(git("ls-remote", "origin", "refs/heads/main").split()[0] == state["sha"], "主線不是這一版，請先查清楚")
+        # 空等閘門的服務會占住執行鎖，讓收尾拿不到獨佔；閘門未放行即代表沒有真正工作。
+        for label in loaded():
+            run("launchctl", "bootout", f"gui/{os.getuid()}/{label}")
+    result = promote(folder, state, "recover", "request-promotion.json", "--expected-plan-digest", state["digest"])
+    save(folder, step="applied", status=result.get("status"))
+
+
 def command_verify(args: argparse.Namespace) -> None:
     state = state_of(release_dir(args.release))
     current, services = live(), loaded()
     need(current["data"]["actor_head"] == state["sha"], "現役版本不是這次上線的版本")
     need(set(services) == set(manifest.SERVICE_LABELS), f"服務不齊：{sorted(services)}")
+    need(barrier_path(current["staged"]).is_file(), "服務只有載入、還在等啟動閘門，發文沒有恢復；請用 recover 收尾")
     git("fetch", "-q", "origin", "main")
     git("merge-base", "--is-ancestor", state["sha"], "origin/main")
     for path in ("/articles", "/en/articles", "/ja/articles", "/ko/articles", "/topics/mbti", "/sitemap-index.xml"):
@@ -362,7 +388,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     for name, action in (("check", command_check), ("stop", command_stop), ("prepare", command_prepare),
-                         ("apply", command_apply), ("verify", command_verify), ("restore", command_restore)):
+                         ("apply", command_apply), ("recover", command_recover), ("verify", command_verify),
+                         ("restore", command_restore)):
         sub = commands.add_parser(name)
         sub.set_defaults(action=action)
         if name in ("check", "stop"):
