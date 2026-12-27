@@ -25,27 +25,8 @@
     <link rel="preload" as="image" href="/static/pantheon-orb-alpha-poster.webp" type="image/webp" />
     <link rel="stylesheet" href="/static/styles.css?v=mobile-header-20261222-1" />
     <link rel="stylesheet" href="/static/pantheon-refined.css?v=refined-20261227-1" />
-    <script type="application/ld+json">
-      {
-        "@context": "https://schema.org",
-        "@type": "BreadcrumbList",
-        "itemListElement": [
-          {
-            "@type": "ListItem",
-            "position": 1,
-            "name": "Pantheon",
-            "item": "https://www.mysticpantheon.com/articles"
-          },
-          {
-            "@type": "ListItem",
-            "position": 2,
-            "name": "最新文章",
-            "item": "https://www.mysticpantheon.com/articles"
-          }
-        ]
-      }
-    </script>
-    <script type="application/ld+json">
+    <script type="application/ld+json" id="breadcrumb-jsonld">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Pantheon","item":"https://www.mysticpantheon.com/articles"},{"@type":"ListItem","position":2,"name":"最新文章","item":"https://www.mysticpantheon.com/articles"},{"@type":"ListItem","position":3,"name":"命盤文章","item":"https://www.mysticpantheon.com/articles/fortune"}]}</script>
+    <script type="application/ld+json" id="site-entity-jsonld">
       {
         "@context": "https://schema.org",
         "@graph": [
@@ -72,27 +53,8 @@
         ]
       }
     </script>
-    <script type="application/ld+json">
-      {
-        "@context": "https://schema.org",
-        "@type": "CollectionPage",
-        "name": "最新文章",
-        "url": "https://www.mysticpantheon.com/articles",
-        "description": "Pantheon 最新文章，白話整理 MBTI、16 型人格、塔羅牌意思、命盤、八字、紫微斗數、星盤與人生方向問題。",
-        "datePublished": "2026-07-10",
-        "dateModified": "2026-12-27",
-        "author": {
-          "@id": "https://www.mysticpantheon.com/#organization"
-        },
-        "isPartOf": {
-          "@id": "https://www.mysticpantheon.com/#website"
-        },
-        "publisher": {
-          "@id": "https://www.mysticpantheon.com/#organization"
-        }
-      }
-    </script>
-    <script type="application/ld+json">
+    <script type="application/ld+json" id="article-jsonld">{"@context":"https://schema.org","@type":"CollectionPage","name":"命盤文章","description":"Pantheon 命盤文章主頁，整理命盤是什麼、八字、紫微斗數、事業、財富與人生方向主題，公開文章只提供通用知識與閱讀順序。","inLanguage":"zh-Hant","url":"https://www.mysticpantheon.com/articles/fortune","hasPart":[{"@type":"Article","name":"八字十神偏印在感情中的表現怎麼看？從生活線索理解傾向與限制","url":"https://www.mysticpantheon.com/articles/fortune/fortune-0257"},{"@type":"Article","name":"年度事業報告該看什麼？用季度節點整理工作計畫","url":"https://www.mysticpantheon.com/articles/career/career-0012"},{"@type":"Article","name":"為什麼努力工作仍沒有安全感？收入不是唯一變數","url":"https://www.mysticpantheon.com/articles/wealth/wealth-0006"},{"@type":"Article","name":"命盤怎麼看人生階段？用週期回顧，不把時間寫成事件","url":"https://www.mysticpantheon.com/articles/life-direction/life-direction-0005"},{"@type":"Article","name":"八字十神正官在金錢中的表現怎麼看？從生活線索理解傾向與限制","url":"https://www.mysticpantheon.com/articles/fortune/fortune-0255"},{"@type":"Article","name":"工作問題怎麼問塔羅？把預測題改成可行動的問題","url":"https://www.mysticpantheon.com/articles/career/career-0011"},{"@type":"Article","name":"命盤怎麼看資源節奏？把收入、支出與承擔分開","url":"https://www.mysticpantheon.com/articles/wealth/wealth-0004"},{"@type":"Article","name":"塔羅怎麼整理人生方向？先把大問題切成下一步","url":"https://www.mysticpantheon.com/articles/life-direction/life-direction-0003"},{"@type":"Article","name":"八字十神正官在感情中的表現怎麼看？從生活線索理解傾向與限制","url":"https://www.mysticpantheon.com/articles/fortune/fortune-0254"},{"@type":"Article","name":"職涯迷惘時，第一步不是找天職，而是縮小問題","url":"https://www.mysticpantheon.com/articles/career/career-0010"},{"@type":"Article","name":"塔羅可以怎麼整理短期金錢提醒？","url":"https://www.mysticpantheon.com/articles/wealth/wealth-0010"},{"@type":"Article","name":"完整命書和主題小報告差在哪？先看問題範圍","url":"https://www.mysticpantheon.com/articles/life-direction/life-direction-0012"}]}</script>
+    <script type="application/ld+json" id="faq-jsonld">
       {
         "@context": "https://schema.org",
         "@type": "FAQPage",
@@ -123,7 +85,6 @@
     <link rel="alternate" hreflang="es" href="https://www.mysticpantheon.com/es/articles/fortune" />
     <link rel="alternate" hreflang="th" href="https://www.mysticpantheon.com/th/articles/fortune" />
     <link rel="alternate" hreflang="x-default" href="https://www.mysticpantheon.com/articles/fortune" />
-  <script type="application/ld+json" id="article-jsonld">{"@context":"https://schema.org","@type":"CollectionPage","name":"命盤文章","description":"Pantheon 命盤文章主頁，整理命盤是什麼、八字、紫微斗數、事業、財富與人生方向主題，公開文章只提供通用知識與閱讀順序。","inLanguage":"zh-Hant","url":"https://www.mysticpantheon.com/articles/fortune","hasPart":[{"@type":"Article","name":"八字十神偏印在感情中的表現怎麼看？從生活線索理解傾向與限制","url":"https://www.mysticpantheon.com/articles/fortune/fortune-0257"},{"@type":"Article","name":"年度事業報告該看什麼？用季度節點整理工作計畫","url":"https://www.mysticpantheon.com/articles/career/career-0012"},{"@type":"Article","name":"為什麼努力工作仍沒有安全感？收入不是唯一變數","url":"https://www.mysticpantheon.com/articles/wealth/wealth-0006"},{"@type":"Article","name":"命盤怎麼看人生階段？用週期回顧，不把時間寫成事件","url":"https://www.mysticpantheon.com/articles/life-direction/life-direction-0005"},{"@type":"Article","name":"八字十神正官在金錢中的表現怎麼看？從生活線索理解傾向與限制","url":"https://www.mysticpantheon.com/articles/fortune/fortune-0255"},{"@type":"Article","name":"工作問題怎麼問塔羅？把預測題改成可行動的問題","url":"https://www.mysticpantheon.com/articles/career/career-0011"},{"@type":"Article","name":"命盤怎麼看資源節奏？把收入、支出與承擔分開","url":"https://www.mysticpantheon.com/articles/wealth/wealth-0004"},{"@type":"Article","name":"塔羅怎麼整理人生方向？先把大問題切成下一步","url":"https://www.mysticpantheon.com/articles/life-direction/life-direction-0003"},{"@type":"Article","name":"八字十神正官在感情中的表現怎麼看？從生活線索理解傾向與限制","url":"https://www.mysticpantheon.com/articles/fortune/fortune-0254"},{"@type":"Article","name":"職涯迷惘時，第一步不是找天職，而是縮小問題","url":"https://www.mysticpantheon.com/articles/career/career-0010"},{"@type":"Article","name":"塔羅可以怎麼整理短期金錢提醒？","url":"https://www.mysticpantheon.com/articles/wealth/wealth-0010"},{"@type":"Article","name":"完整命書和主題小報告差在哪？先看問題範圍","url":"https://www.mysticpantheon.com/articles/life-direction/life-direction-0012"}]}</script>
 </head>
   <body class="destiny-screen articles-hub-screen" data-product-theme="fortune">
     <main class="app-shell destiny-shell">
@@ -146,7 +107,7 @@
         </nav>
       </header>
 
-      <nav class="articles-hub-breadcrumb ui-breadcrumb" aria-label="麵包屑">
+      <nav class="articles-hub-breadcrumb ui-breadcrumb" aria-label="麵包屑" data-breadcrumb>
         <a href="/articles">Pantheon</a>
         <span aria-hidden="true">/</span>
         <a href="/articles">最新文章</a>
@@ -247,6 +208,7 @@
           </a>
         </nav>
 
+        <section class="content-topic-panel" aria-label="常見問題" data-article-faq><details><summary>Pantheon 文章適合拿來做什麼？</summary><p>Pantheon 文章適合用來快速理解 MBTI、塔羅、命盤、星盤與人生方向主題，並整理可檢查的情境線索。</p></details><details><summary>Pantheon 文章可以取代個人判讀嗎？</summary><p>不可以。公開文章只整理共通知識與使用邊界，個人判讀仍需回到使用者的資料、問題與當下情境。</p></details></section>
         <section class="content-topic-panel" id="editorial-policy" aria-labelledby="editorial-policy-title">
           <span id="about-pantheon">內容信任資訊</span>
           <h2 id="editorial-policy-title">關於 Pantheon 文章</h2>

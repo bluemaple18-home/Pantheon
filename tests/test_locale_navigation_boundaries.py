@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 import pytest
 from fastapi.responses import HTMLResponse
 from scripts import agy_seo_copy_pipeline as pipeline
+from scripts.pantheon_locales import NATIVE_LOCALES, SITE_LOCALES, language_menu_html
 from test_locale_loading_breadcrumbs import pages_site, read_route, script_json, assert_node_entry
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,7 +54,8 @@ def pages_renderer(tmp_path):
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / name, target)
     subprocess.run(["git", "apply", str(ROOT / "config/pages_seo_build.patch")], cwd=tmp_path, check=True, capture_output=True)
-    ns = {"Any": Any, "html": html, "json": json, "re": re, "Path": Path, "urlsplit": urlsplit,
+    ns = {"SITE_LOCALES": SITE_LOCALES, "NATIVE_LOCALES": NATIVE_LOCALES, "language_menu_html": language_menu_html,
+          "Any": Any, "html": html, "json": json, "re": re, "Path": Path, "urlsplit": urlsplit,
           "WEB_DIR": ROOT / "app/web", "SITE_ORIGIN": ORIGIN, "HTMLResponse": HTMLResponse,
           "ARTICLE_PUBLISHED_DATE": "2026-01-01", "ARTICLE_UPDATED_DATE": "2026-01-02", "pipeline": pipeline}
     names = {

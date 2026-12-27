@@ -25,27 +25,8 @@
     <link rel="preload" as="image" href="/static/pantheon-orb-alpha-poster.webp" type="image/webp" />
     <link rel="stylesheet" href="/static/styles.css?v=mobile-header-20261222-1" />
     <link rel="stylesheet" href="/static/pantheon-refined.css?v=refined-20261227-1" />
-    <script type="application/ld+json">
-      {
-        "@context": "https://schema.org",
-        "@type": "BreadcrumbList",
-        "itemListElement": [
-          {
-            "@type": "ListItem",
-            "position": 1,
-            "name": "Pantheon",
-            "item": "https://www.mysticpantheon.com/articles"
-          },
-          {
-            "@type": "ListItem",
-            "position": 2,
-            "name": "最新文章",
-            "item": "https://www.mysticpantheon.com/articles"
-          }
-        ]
-      }
-    </script>
-    <script type="application/ld+json">
+    <script type="application/ld+json" id="breadcrumb-jsonld">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Pantheon","item":"https://www.mysticpantheon.com/ko/articles"},{"@type":"ListItem","position":2,"name":"최신 글","item":"https://www.mysticpantheon.com/ko/articles"},{"@type":"ListItem","position":3,"name":"성격 글","item":"https://www.mysticpantheon.com/ko/articles/personality"}]}</script>
+    <script type="application/ld+json" id="site-entity-jsonld">
       {
         "@context": "https://schema.org",
         "@graph": [
@@ -72,50 +53,7 @@
         ]
       }
     </script>
-    <script type="application/ld+json">
-      {
-        "@context": "https://schema.org",
-        "@type": "CollectionPage",
-        "name": "最新文章",
-        "url": "https://www.mysticpantheon.com/articles",
-        "description": "Pantheon 最新文章，白話整理 MBTI、16 型人格、塔羅牌意思、命盤、八字、紫微斗數、星盤與人生方向問題。",
-        "datePublished": "2026-07-10",
-        "dateModified": "2026-12-27",
-        "author": {
-          "@id": "https://www.mysticpantheon.com/#organization"
-        },
-        "isPartOf": {
-          "@id": "https://www.mysticpantheon.com/#website"
-        },
-        "publisher": {
-          "@id": "https://www.mysticpantheon.com/#organization"
-        }
-      }
-    </script>
-    <script type="application/ld+json">
-      {
-        "@context": "https://schema.org",
-        "@type": "FAQPage",
-        "mainEntity": [
-          {
-            "@type": "Question",
-            "name": "Pantheon 文章適合拿來做什麼？",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Pantheon 文章適合用來快速理解 MBTI、塔羅、命盤、星盤與人生方向主題，並整理可檢查的情境線索。"
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "Pantheon 文章可以取代個人判讀嗎？",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "不可以。公開文章只整理共通知識與使用邊界，個人判讀仍需回到使用者的資料、問題與當下情境。"
-            }
-          }
-        ]
-      }
-    </script>
+    <script type="application/ld+json" id="article-jsonld">{"@context":"https://schema.org","@type":"CollectionPage","name":"성격 글","description":"Pantheon 성격 글 모음입니다. MBTI, 16유형, 대인관계와 자기 이해를 현실 맥락으로 다룹니다.","inLanguage":"ko","url":"https://www.mysticpantheon.com/ko/articles/personality","hasPart":[{"@type":"Article","name":"ISFP ESFP 연애 궁합: 연락 빈도와 원하는 것 맞춰 보기","url":"https://www.mysticpantheon.com/ko/articles/personality/v2-mbti-pair-isfp-esfp-love"},{"@type":"Article","name":"성격 유형별 소통 방식 차이 조율하기: 선호의 낙차 좁히기","url":"https://www.mysticpantheon.com/ko/articles/interpersonal/interpersonal-0007"},{"@type":"Article","name":"ESTJ ESTJ 갈등: 마찰과 화해의 방법","url":"https://www.mysticpantheon.com/ko/articles/personality/v2-mbti-pair-estj-estj-conflict"},{"@type":"Article","name":"ENFJ ESFP 연애 궁합: 잘 맞는지보다 먼저 볼 것","url":"https://www.mysticpantheon.com/ko/articles/personality/v2-mbti-pair-enfj-esfp-love"},{"@type":"Article","name":"ENFJ ISTP 직장 궁합: 마감과 피드백 조율법","url":"https://www.mysticpantheon.com/ko/articles/personality/v2-mbti-pair-enfj-istp-work"},{"@type":"Article","name":"ESFJ ESFP 연애 궁합: 끌리는 방식과 속도 차이 읽기","url":"https://www.mysticpantheon.com/ko/articles/personality/v2-mbti-pair-esfj-esfp-love"},{"@type":"Article","name":"INFP ISTJ 연애 궁합과 소통 방식 차이","url":"https://www.mysticpantheon.com/ko/articles/personality/v2-mbti-pair-infp-istj-love"},{"@type":"Article","name":"INFP ENFJ 장기적인 관계 조율 방법","url":"https://www.mysticpantheon.com/ko/articles/personality/v2-mbti-pair-infp-enfj-long-term"},{"@type":"Article","name":"INFJ ENFJ 친구 궁합: 가까워지는 방식과 거리 두기","url":"https://www.mysticpantheon.com/ko/articles/personality/v2-mbti-pair-infj-enfj-friendship"},{"@type":"Article","name":"INFJ ESFJ 친구 궁합: 가까워지는 방식과 거리 두기","url":"https://www.mysticpantheon.com/ko/articles/personality/v2-mbti-pair-infj-esfj-friendship"},{"@type":"Article","name":"INFJ ISTJ 장기적인 관계: 돈·집안일·일정 조율하기","url":"https://www.mysticpantheon.com/ko/articles/personality/v2-mbti-pair-infj-istj-long-term"},{"@type":"Article","name":"ENTJ ISFP 직장 궁합과 협업 방식","url":"https://www.mysticpantheon.com/ko/articles/personality/v2-mbti-pair-entj-isfp-work"}]}</script>
     <link rel="alternate" hreflang="zh-Hant" href="https://www.mysticpantheon.com/articles/personality" />
     <link rel="alternate" hreflang="en" href="https://www.mysticpantheon.com/en/articles/personality" />
     <link rel="alternate" hreflang="ja" href="https://www.mysticpantheon.com/ja/articles/personality" />
@@ -123,7 +61,6 @@
     <link rel="alternate" hreflang="es" href="https://www.mysticpantheon.com/es/articles/personality" />
     <link rel="alternate" hreflang="th" href="https://www.mysticpantheon.com/th/articles/personality" />
     <link rel="alternate" hreflang="x-default" href="https://www.mysticpantheon.com/articles/personality" />
-  <script type="application/ld+json" id="article-jsonld">{"@context":"https://schema.org","@type":"CollectionPage","name":"성격 글","description":"Pantheon 성격 글 모음입니다. MBTI, 16유형, 대인관계와 자기 이해를 현실 맥락으로 다룹니다.","inLanguage":"ko","url":"https://www.mysticpantheon.com/ko/articles/personality","hasPart":[{"@type":"Article","name":"ISFP ESFP 연애 궁합: 연락 빈도와 원하는 것 맞춰 보기","url":"https://www.mysticpantheon.com/ko/articles/personality/v2-mbti-pair-isfp-esfp-love"},{"@type":"Article","name":"성격 유형별 소통 방식 차이 조율하기: 선호의 낙차 좁히기","url":"https://www.mysticpantheon.com/ko/articles/interpersonal/interpersonal-0007"},{"@type":"Article","name":"ESTJ ESTJ 갈등: 마찰과 화해의 방법","url":"https://www.mysticpantheon.com/ko/articles/personality/v2-mbti-pair-estj-estj-conflict"},{"@type":"Article","name":"ENFJ ESFP 연애 궁합: 잘 맞는지보다 먼저 볼 것","url":"https://www.mysticpantheon.com/ko/articles/personality/v2-mbti-pair-enfj-esfp-love"},{"@type":"Article","name":"ENFJ ISTP 직장 궁합: 마감과 피드백 조율법","url":"https://www.mysticpantheon.com/ko/articles/personality/v2-mbti-pair-enfj-istp-work"},{"@type":"Article","name":"ESFJ ESFP 연애 궁합: 끌리는 방식과 속도 차이 읽기","url":"https://www.mysticpantheon.com/ko/articles/personality/v2-mbti-pair-esfj-esfp-love"},{"@type":"Article","name":"INFP ISTJ 연애 궁합과 소통 방식 차이","url":"https://www.mysticpantheon.com/ko/articles/personality/v2-mbti-pair-infp-istj-love"},{"@type":"Article","name":"INFP ENFJ 장기적인 관계 조율 방법","url":"https://www.mysticpantheon.com/ko/articles/personality/v2-mbti-pair-infp-enfj-long-term"},{"@type":"Article","name":"INFJ ENFJ 친구 궁합: 가까워지는 방식과 거리 두기","url":"https://www.mysticpantheon.com/ko/articles/personality/v2-mbti-pair-infj-enfj-friendship"},{"@type":"Article","name":"INFJ ESFJ 친구 궁합: 가까워지는 방식과 거리 두기","url":"https://www.mysticpantheon.com/ko/articles/personality/v2-mbti-pair-infj-esfj-friendship"},{"@type":"Article","name":"INFJ ISTJ 장기적인 관계: 돈·집안일·일정 조율하기","url":"https://www.mysticpantheon.com/ko/articles/personality/v2-mbti-pair-infj-istj-long-term"},{"@type":"Article","name":"ENTJ ISFP 직장 궁합과 협업 방식","url":"https://www.mysticpantheon.com/ko/articles/personality/v2-mbti-pair-entj-isfp-work"}]}</script>
 </head>
   <body class="destiny-screen articles-hub-screen" data-product-theme="personality">
     <main class="app-shell destiny-shell">
@@ -146,7 +83,7 @@
         </nav>
       </header>
 
-      <nav class="articles-hub-breadcrumb ui-breadcrumb" aria-label="탐색 경로">
+      <nav class="articles-hub-breadcrumb ui-breadcrumb" aria-label="탐색 경로" data-breadcrumb>
         <a href="/ko/articles">Pantheon</a>
         <span aria-hidden="true">/</span>
         <a href="/ko/articles">최신 글</a>

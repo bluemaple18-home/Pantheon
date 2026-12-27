@@ -9,7 +9,7 @@ import pytest
 
 from scripts import agy_seo_copy_pipeline as pipeline
 from scripts.pantheon_locales import NATIVE_LOCALES, SITE_LOCALE_CODES
-from test_locale_loading_breadcrumbs import pages_site, read_route, script_json
+from test_locale_loading_breadcrumbs import pages_site, read_route, script_json, visible_collection_breadcrumbs
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -136,6 +136,20 @@ def test_pages_collections_are_indexable_ssr_with_every_language_control(pages_s
     schema = json.loads(script_json(markup, "article-jsonld"))
     assert schema["@type"] == "CollectionPage"
     assert schema.get("inLanguage") == locale
+    assert schema["url"] == ORIGIN + path
+    documents = [json.loads(body) for body in re.findall(
+        r'<script type="application/ld\+json"[^>]*>(.*?)</script>', markup, re.S)]
+    assert [d for d in documents if d.get("@type") == "CollectionPage"] == [schema]
+    assert not any(d.get("@type") == "FAQPage" for d in documents)
+    crumbs = json.loads(script_json(markup, "breadcrumb-jsonld"))
+    assert [d for d in documents if d.get("@type") == "BreadcrumbList"] == [crumbs]
+    visible = visible_collection_breadcrumbs(markup)
+    assert visible[-1] == (schema["name"], path)
+    assert [url for _, url in visible] == [f"/{locale}/articles"] * 2 + ([path] if category else [])
+    assert crumbs["itemListElement"] == [
+        {"@type": "ListItem", "position": pos, "name": name, "item": ORIGIN + href}
+        for pos, (name, href) in enumerate(visible, 1)
+    ]
 
 
 def test_all_foreign_pages_have_no_source_language_content_links(pages_site):

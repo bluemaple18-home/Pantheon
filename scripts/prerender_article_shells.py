@@ -1165,6 +1165,58 @@ def _hide_empty_hub_sections(page: str, cards: list[dict[str, Any]]) -> str:
     return page.replace('<aside class="content-topic-panel"', '<aside class="content-topic-panel is-empty"', 1)
 
 
+def _render_hub_metadata(page: str, collection: dict[str, Any], home_label: str, aria: str) -> str:
+    """集合頁的可見導覽與結構化資料共用路徑，取代範本中的中文首頁資料。"""
+    locale = collection["inLanguage"]
+    home = SITE_LOCALES[locale]["prefix"] + "/articles"
+    route = collection["url"].removeprefix(SITE_ORIGIN)
+    crumbs = [("Pantheon", home), (home_label, home)]
+    if route != home:
+        crumbs.append((collection["name"], route))
+    breadcrumb = {
+        "@context": "https://schema.org", "@type": "BreadcrumbList",
+        "itemListElement": [
+            {"@type": "ListItem", "position": i, "name": name, "item": SITE_ORIGIN + href}
+            for i, (name, href) in enumerate(crumbs, 1)
+        ],
+    }
+    links = '\n        <span aria-hidden="true">/</span>\n        '.join(
+        f'<a href="{html.escape(href, quote=True)}">{html.escape(name)}</a>' for name, href in crumbs
+    )
+    nav = (f'<nav class="articles-hub-breadcrumb ui-breadcrumb" aria-label="{html.escape(aria, quote=True)}" '
+           f'data-breadcrumb>\n        {links}\n      </nav>')
+
+    def replace_one(pattern: str, replacement: str) -> None:
+        nonlocal page
+        page, count = re.subn(pattern, lambda _: replacement, page, flags=re.S)
+        if count != 1:
+            raise ValueError(f"集合頁範本標記缺失或重複：{route} {pattern}")
+
+    replace_one(r'<nav class="articles-hub-breadcrumb ui-breadcrumb"[^>]*>.*?</nav>', nav)
+    for key, data in (("breadcrumb", breadcrumb), ("article", collection)):
+        tag = f'<script type="application/ld+json" id="{key}-jsonld">'
+        replace_one(re.escape(tag) + r".*?</script>", f"{tag}{_json_script(data)}</script>")
+
+    faq_pattern = r'<script type="application/ld\+json" id="faq-jsonld">(.*?)</script>'
+    if locale != "zh-Hant":
+        # 外語頁沒有對應的可見問答，不發布中文 FAQ。
+        replace_one(r"[ \t]*" + faq_pattern + r"\n?", "")
+    else:
+        matches = re.findall(faq_pattern, page, re.S)
+        if len(matches) != 1:
+            raise ValueError(f"中文集合頁問答缺失或重複：{route}")
+        questions = json.loads(matches[0])["mainEntity"]
+        details = "".join(
+            f'<details><summary>{html.escape(item["name"])}</summary>'
+            f'<p>{html.escape(item["acceptedAnswer"]["text"])}</p></details>'
+            for item in questions
+        )
+        marker = '<section class="content-topic-panel" id="editorial-policy"'
+        replace_one(re.escape(marker), '<section class="content-topic-panel" aria-label="常見問題" '
+                    f'data-article-faq>{details}</section>\n        {marker}')
+    return page
+
+
 def update_locale_articles_hubs() -> list[Path]:
     """為中文以外各語言產生各自的最新文章首頁，維持與中文首頁一致的版面與 12 張卡片。"""
     locale_meta = {locale: {**SITE_LOCALES[locale]["hubs"], **SITE_LOCALES[locale]["home"]} for locale in NATIVE_LOCALES}
@@ -1182,17 +1234,14 @@ def update_locale_articles_hubs() -> list[Path]:
             )
             + "\n        </nav>"
         )
-        collection_ld = json.dumps(
-            {
-                "@context": "https://schema.org",
-                "@type": "CollectionPage",
-                "name": meta["heading"],
-                "description": meta["description"],
-                "inLanguage": locale,
-                "url": f"{SITE_ORIGIN}/{locale}/articles",
-            },
-            ensure_ascii=False,
-        )
+        collection = {
+            "@context": "https://schema.org",
+            "@type": "CollectionPage",
+            "name": meta["heading"],
+            "description": meta["description"],
+            "inLanguage": locale,
+            "url": f"{SITE_ORIGIN}/{locale}/articles",
+        }
         page = template
         page = page.replace('<html lang="zh-Hant">', f'<html lang="{locale}">', 1)
         page = re.sub(r"<title>.*?</title>", f'<title>{html.escape(meta["title"])}</title>', page, count=1, flags=re.S)
@@ -1237,7 +1286,6 @@ def update_locale_articles_hubs() -> list[Path]:
             f'<link rel="canonical" href="{SITE_ORIGIN}/{locale}/articles" />',
             1,
         )
-        page = page.replace("</head>", f'  <script type="application/ld+json" id="article-jsonld">{collection_ld}</script>\n</head>', 1)
         page = re.sub(
             r'<div class="article-language-switcher"[^>]*data-language-switcher>.*?</div>',
             lambda _: switcher_html,
@@ -1253,11 +1301,7 @@ def update_locale_articles_hubs() -> list[Path]:
             count=1,
             flags=re.S,
         )
-        page = page.replace(
-            '<nav class="articles-hub-breadcrumb ui-breadcrumb" aria-label="麵包屑">\n        <a href="/articles">Pantheon</a>\n        <span aria-hidden="true">/</span>\n        <a href="/articles">最新文章</a>\n      </nav>',
-            f'<nav class="articles-hub-breadcrumb ui-breadcrumb" aria-label="{html.escape(meta["breadcrumb_aria"], quote=True)}">\n        <a href="/{locale}/articles">Pantheon</a>\n        <span aria-hidden="true">/</span>\n        <a href="/{locale}/articles">{html.escape(meta["heading"])}</a>\n      </nav>',
-            1,
-        )
+        page = _render_hub_metadata(page, collection, meta["heading"], meta["breadcrumb_aria"])
         page = page.replace(
             '<h2 id="latest-articles-title">最新文章</h2>',
             f'<h2 id="latest-articles-title">{html.escape(meta["heading"])}</h2>',
@@ -1527,19 +1571,15 @@ def update_product_articles_hubs() -> list[Path]:
             )
             cards = cards_by_locale[locale][product]
             has_part = [{"@type": "Article", "name": c["title"], "url": f'{SITE_ORIGIN}{c["path"]}'} for c in cards]
-            collection_ld = json.dumps(
-                {
-                    "@context": "https://schema.org",
-                    "@type": "CollectionPage",
-                    "name": pmeta["heading"],
-                    "description": pmeta["desc"],
-                    "inLanguage": locale,
-                    "url": f"{SITE_ORIGIN}{route}",
-                    "hasPart": has_part,
-                },
-                ensure_ascii=False,
-                separators=(",", ":"),
-            )
+            collection = {
+                "@context": "https://schema.org",
+                "@type": "CollectionPage",
+                "name": pmeta["heading"],
+                "description": pmeta["desc"],
+                "inLanguage": locale,
+                "url": f"{SITE_ORIGIN}{route}",
+                "hasPart": has_part,
+            }
             page = template
             page = page.replace('<html lang="zh-Hant">', f'<html lang="{locale}">', 1)
             page = re.sub(r"<title>.*?</title>", f"<title>{html.escape(page_title)}</title>", page, count=1, flags=re.S)
@@ -1554,21 +1594,10 @@ def update_product_articles_hubs() -> list[Path]:
             for code in SITE_LOCALE_CODES:
                 lprefix = "" if code == "zh-Hant" else f"/{code}"
                 page = page.replace(f'href="{SITE_ORIGIN}{lprefix}/articles"', f'href="{SITE_ORIGIN}{lprefix}/articles/{product}"')
-            page = page.replace("</head>", f'  <script type="application/ld+json" id="article-jsonld">{collection_ld}</script>\n</head>', 1)
             page = re.sub(r'<div class="article-language-switcher"[^>]*data-language-switcher>.*?</div>', lambda _: switcher_html, page, count=1, flags=re.S)
             page = page.replace("<h1>最新文章</h1>", f'<h1>{html.escape(pmeta["heading"])}</h1>', 1)
             page = re.sub(r'<nav class="topbar-actions ui-actions"[^>]*>.*?</nav>', lambda _: nav_html, page, count=1, flags=re.S)
-            page = page.replace(
-                '<nav class="articles-hub-breadcrumb ui-breadcrumb" aria-label="麵包屑">\n        <a href="/articles">Pantheon</a>\n        <span aria-hidden="true">/</span>\n        <a href="/articles">最新文章</a>\n      </nav>',
-                f'<nav class="articles-hub-breadcrumb ui-breadcrumb" aria-label="{html.escape(meta["breadcrumb_aria"], quote=True)}">\n'
-                f'        <a href="{prefix}/articles">Pantheon</a>\n'
-                '        <span aria-hidden="true">/</span>\n'
-                f'        <a href="{prefix}/articles">{html.escape(meta["home_label"])}</a>\n'
-                '        <span aria-hidden="true">/</span>\n'
-                f'        <a href="{route}">{html.escape(pmeta["heading"])}</a>\n'
-                '      </nav>',
-                1,
-            )
+            page = _render_hub_metadata(page, collection, meta["home_label"], meta["breadcrumb_aria"])
             hero_actions_html = (
                 f'<div class="content-hero-actions ui-actions" aria-label="{html.escape(meta["hero_actions_aria"], quote=True)}">\n'
                 + "\n".join(

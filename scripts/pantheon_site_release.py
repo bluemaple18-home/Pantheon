@@ -223,6 +223,13 @@ def rebind(value: Any, mapping: list[tuple[str, str]]) -> Any:
     return value
 
 
+def _restore_publisher_test(payload: dict[str, Any]) -> None:
+    """只移除舊版分類頁的單項排除，保留其他啟動設定。"""
+    env = payload.get("EnvironmentVariables", {})
+    if env.get("PYTEST_ADDOPTS") == "--deselect=tests/test_web.py::test_cloudflare_pages_wildcard_rewrite_uses_prerendered_article_shells":
+        del env["PYTEST_ADDOPTS"]
+
+
 def write_staged(folder: Path, current: dict[str, Any], actor: Path, sha: str, number: int) -> Path:
     """沿用現役排程與參數，只換成新版本；服務類型以新版範本為準。"""
     from scripts import agy_content_publisher as publisher
@@ -246,6 +253,8 @@ def write_staged(folder: Path, current: dict[str, Any], actor: Path, sha: str, n
     for label in manifest.SERVICE_LABELS:
         payload = rebind(plistlib.loads((current["staged"] / f"{label}.plist").read_bytes()), mapping)
         short = label.removeprefix("com.pantheon.")
+        if short == "agy-content-publisher":
+            _restore_publisher_test(payload)
         template = actor / f"ops/launchd/com.pantheon.{'agy-gemini-lane' if short in LANES else short}.plist.example"
         payload["ProcessType"] = plistlib.loads(template.read_bytes())["ProcessType"]
         path = staged / f"{label}.plist"

@@ -25,27 +25,8 @@
     <link rel="preload" as="image" href="/static/pantheon-orb-alpha-poster.webp" type="image/webp" />
     <link rel="stylesheet" href="/static/styles.css?v=mobile-header-20261222-1" />
     <link rel="stylesheet" href="/static/pantheon-refined.css?v=refined-20261227-1" />
-    <script type="application/ld+json">
-      {
-        "@context": "https://schema.org",
-        "@type": "BreadcrumbList",
-        "itemListElement": [
-          {
-            "@type": "ListItem",
-            "position": 1,
-            "name": "Pantheon",
-            "item": "https://www.mysticpantheon.com/articles"
-          },
-          {
-            "@type": "ListItem",
-            "position": 2,
-            "name": "最新文章",
-            "item": "https://www.mysticpantheon.com/articles"
-          }
-        ]
-      }
-    </script>
-    <script type="application/ld+json">
+    <script type="application/ld+json" id="breadcrumb-jsonld">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Pantheon","item":"https://www.mysticpantheon.com/es/articles"},{"@type":"ListItem","position":2,"name":"Últimos artículos","item":"https://www.mysticpantheon.com/es/articles"},{"@type":"ListItem","position":3,"name":"Artículos de astrología","item":"https://www.mysticpantheon.com/es/articles/astro"}]}</script>
+    <script type="application/ld+json" id="site-entity-jsonld">
       {
         "@context": "https://schema.org",
         "@graph": [
@@ -72,50 +53,7 @@
         ]
       }
     </script>
-    <script type="application/ld+json">
-      {
-        "@context": "https://schema.org",
-        "@type": "CollectionPage",
-        "name": "最新文章",
-        "url": "https://www.mysticpantheon.com/articles",
-        "description": "Pantheon 最新文章，白話整理 MBTI、16 型人格、塔羅牌意思、命盤、八字、紫微斗數、星盤與人生方向問題。",
-        "datePublished": "2026-07-10",
-        "dateModified": "2026-12-27",
-        "author": {
-          "@id": "https://www.mysticpantheon.com/#organization"
-        },
-        "isPartOf": {
-          "@id": "https://www.mysticpantheon.com/#website"
-        },
-        "publisher": {
-          "@id": "https://www.mysticpantheon.com/#organization"
-        }
-      }
-    </script>
-    <script type="application/ld+json">
-      {
-        "@context": "https://schema.org",
-        "@type": "FAQPage",
-        "mainEntity": [
-          {
-            "@type": "Question",
-            "name": "Pantheon 文章適合拿來做什麼？",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Pantheon 文章適合用來快速理解 MBTI、塔羅、命盤、星盤與人生方向主題，並整理可檢查的情境線索。"
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "Pantheon 文章可以取代個人判讀嗎？",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "不可以。公開文章只整理共通知識與使用邊界，個人判讀仍需回到使用者的資料、問題與當下情境。"
-            }
-          }
-        ]
-      }
-    </script>
+    <script type="application/ld+json" id="article-jsonld">{"@context":"https://schema.org","@type":"CollectionPage","name":"Artículos de astrología","description":"Artículos de Pantheon sobre astrología: carta astral, ascendente, signo lunar y patrones en las relaciones.","inLanguage":"es","url":"https://www.mysticpantheon.com/es/articles/astro","hasPart":[]}</script>
     <link rel="alternate" hreflang="zh-Hant" href="https://www.mysticpantheon.com/articles/astro" />
     <link rel="alternate" hreflang="en" href="https://www.mysticpantheon.com/en/articles/astro" />
     <link rel="alternate" hreflang="ja" href="https://www.mysticpantheon.com/ja/articles/astro" />
@@ -123,7 +61,6 @@
     <link rel="alternate" hreflang="es" href="https://www.mysticpantheon.com/es/articles/astro" />
     <link rel="alternate" hreflang="th" href="https://www.mysticpantheon.com/th/articles/astro" />
     <link rel="alternate" hreflang="x-default" href="https://www.mysticpantheon.com/articles/astro" />
-  <script type="application/ld+json" id="article-jsonld">{"@context":"https://schema.org","@type":"CollectionPage","name":"Artículos de astrología","description":"Artículos de Pantheon sobre astrología: carta astral, ascendente, signo lunar y patrones en las relaciones.","inLanguage":"es","url":"https://www.mysticpantheon.com/es/articles/astro","hasPart":[]}</script>
 </head>
   <body class="destiny-screen articles-hub-screen" data-product-theme="astro">
     <main class="app-shell destiny-shell">
@@ -146,7 +83,7 @@
         </nav>
       </header>
 
-      <nav class="articles-hub-breadcrumb ui-breadcrumb" aria-label="Ruta de navegación">
+      <nav class="articles-hub-breadcrumb ui-breadcrumb" aria-label="Ruta de navegación" data-breadcrumb>
         <a href="/es/articles">Pantheon</a>
         <span aria-hidden="true">/</span>
         <a href="/es/articles">Últimos artículos</a>

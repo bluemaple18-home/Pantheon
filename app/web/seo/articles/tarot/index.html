@@ -25,27 +25,8 @@
     <link rel="preload" as="image" href="/static/pantheon-orb-alpha-poster.webp" type="image/webp" />
     <link rel="stylesheet" href="/static/styles.css?v=mobile-header-20261222-1" />
     <link rel="stylesheet" href="/static/pantheon-refined.css?v=refined-20261227-1" />
-    <script type="application/ld+json">
-      {
-        "@context": "https://schema.org",
-        "@type": "BreadcrumbList",
-        "itemListElement": [
-          {
-            "@type": "ListItem",
-            "position": 1,
-            "name": "Pantheon",
-            "item": "https://www.mysticpantheon.com/articles"
-          },
-          {
-            "@type": "ListItem",
-            "position": 2,
-            "name": "最新文章",
-            "item": "https://www.mysticpantheon.com/articles"
-          }
-        ]
-      }
-    </script>
-    <script type="application/ld+json">
+    <script type="application/ld+json" id="breadcrumb-jsonld">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Pantheon","item":"https://www.mysticpantheon.com/articles"},{"@type":"ListItem","position":2,"name":"最新文章","item":"https://www.mysticpantheon.com/articles"},{"@type":"ListItem","position":3,"name":"塔羅文章","item":"https://www.mysticpantheon.com/articles/tarot"}]}</script>
+    <script type="application/ld+json" id="site-entity-jsonld">
       {
         "@context": "https://schema.org",
         "@graph": [
@@ -72,27 +53,8 @@
         ]
       }
     </script>
-    <script type="application/ld+json">
-      {
-        "@context": "https://schema.org",
-        "@type": "CollectionPage",
-        "name": "最新文章",
-        "url": "https://www.mysticpantheon.com/articles",
-        "description": "Pantheon 最新文章，白話整理 MBTI、16 型人格、塔羅牌意思、命盤、八字、紫微斗數、星盤與人生方向問題。",
-        "datePublished": "2026-07-10",
-        "dateModified": "2026-12-27",
-        "author": {
-          "@id": "https://www.mysticpantheon.com/#organization"
-        },
-        "isPartOf": {
-          "@id": "https://www.mysticpantheon.com/#website"
-        },
-        "publisher": {
-          "@id": "https://www.mysticpantheon.com/#organization"
-        }
-      }
-    </script>
-    <script type="application/ld+json">
+    <script type="application/ld+json" id="article-jsonld">{"@context":"https://schema.org","@type":"CollectionPage","name":"塔羅文章","description":"Pantheon 塔羅文章主頁，整理塔羅牌意思、正位逆位、感情、工作與人生方向問題，先看牌義再回到具體情境。","inLanguage":"zh-Hant","url":"https://www.mysticpantheon.com/articles/tarot","hasPart":[{"@type":"Article","name":"塔羅錢幣皇后在工作中代表什麼？解析牌義與處境","url":"https://www.mysticpantheon.com/articles/tarot/tarot-3386"},{"@type":"Article","name":"如何分辨感情直覺和焦慮？看訊息來源與身體反應","url":"https://www.mysticpantheon.com/articles/love/love-0011"},{"@type":"Article","name":"塔羅錢幣騎士在感情中代表什麼？先看牌義、處境與不能直接斷定的事","url":"https://www.mysticpantheon.com/articles/tarot/tarot-3382"},{"@type":"Article","name":"感情裡該主動、等待還是放下？用三種成本做選擇","url":"https://www.mysticpantheon.com/articles/love/love-0010"},{"@type":"Article","name":"塔羅錢幣侍者在金錢中代表什麼？先看牌義、處境與使用限制","url":"https://www.mysticpantheon.com/articles/tarot/tarot-3381"},{"@type":"Article","name":"感情塔羅抽到逆位代表不好嗎？先看阻塞、過度與延遲","url":"https://www.mysticpantheon.com/articles/love/love-0009"},{"@type":"Article","name":"塔羅錢幣侍者在人際中代表什麼？先看牌義、處境與不能直接斷定的事","url":"https://www.mysticpantheon.com/articles/tarot/tarot-3380"},{"@type":"Article","name":"為什麼總遇到同一種感情模式？從選擇與界線找線索","url":"https://www.mysticpantheon.com/articles/love/love-0006"},{"@type":"Article","name":"塔羅錢幣十在工作中代表什麼？解析牌義與限制","url":"https://www.mysticpantheon.com/articles/tarot/tarot-3376"},{"@type":"Article","name":"一段關係卡住怎麼辦？先看互動循環，不急著猜結果","url":"https://www.mysticpantheon.com/articles/love/love-0005"},{"@type":"Article","name":"塔羅錢幣九在工作中代表什麼？先看牌義、處境與不能直接斷定的事","url":"https://www.mysticpantheon.com/articles/tarot/tarot-3374"},{"@type":"Article","name":"曖昧很久沒有進展，該繼續還是停下？","url":"https://www.mysticpantheon.com/articles/love/love-0002"}]}</script>
+    <script type="application/ld+json" id="faq-jsonld">
       {
         "@context": "https://schema.org",
         "@type": "FAQPage",
@@ -123,7 +85,6 @@
     <link rel="alternate" hreflang="es" href="https://www.mysticpantheon.com/es/articles/tarot" />
     <link rel="alternate" hreflang="th" href="https://www.mysticpantheon.com/th/articles/tarot" />
     <link rel="alternate" hreflang="x-default" href="https://www.mysticpantheon.com/articles/tarot" />
-  <script type="application/ld+json" id="article-jsonld">{"@context":"https://schema.org","@type":"CollectionPage","name":"塔羅文章","description":"Pantheon 塔羅文章主頁，整理塔羅牌意思、正位逆位、感情、工作與人生方向問題，先看牌義再回到具體情境。","inLanguage":"zh-Hant","url":"https://www.mysticpantheon.com/articles/tarot","hasPart":[{"@type":"Article","name":"塔羅錢幣皇后在工作中代表什麼？解析牌義與處境","url":"https://www.mysticpantheon.com/articles/tarot/tarot-3386"},{"@type":"Article","name":"如何分辨感情直覺和焦慮？看訊息來源與身體反應","url":"https://www.mysticpantheon.com/articles/love/love-0011"},{"@type":"Article","name":"塔羅錢幣騎士在感情中代表什麼？先看牌義、處境與不能直接斷定的事","url":"https://www.mysticpantheon.com/articles/tarot/tarot-3382"},{"@type":"Article","name":"感情裡該主動、等待還是放下？用三種成本做選擇","url":"https://www.mysticpantheon.com/articles/love/love-0010"},{"@type":"Article","name":"塔羅錢幣侍者在金錢中代表什麼？先看牌義、處境與使用限制","url":"https://www.mysticpantheon.com/articles/tarot/tarot-3381"},{"@type":"Article","name":"感情塔羅抽到逆位代表不好嗎？先看阻塞、過度與延遲","url":"https://www.mysticpantheon.com/articles/love/love-0009"},{"@type":"Article","name":"塔羅錢幣侍者在人際中代表什麼？先看牌義、處境與不能直接斷定的事","url":"https://www.mysticpantheon.com/articles/tarot/tarot-3380"},{"@type":"Article","name":"為什麼總遇到同一種感情模式？從選擇與界線找線索","url":"https://www.mysticpantheon.com/articles/love/love-0006"},{"@type":"Article","name":"塔羅錢幣十在工作中代表什麼？解析牌義與限制","url":"https://www.mysticpantheon.com/articles/tarot/tarot-3376"},{"@type":"Article","name":"一段關係卡住怎麼辦？先看互動循環，不急著猜結果","url":"https://www.mysticpantheon.com/articles/love/love-0005"},{"@type":"Article","name":"塔羅錢幣九在工作中代表什麼？先看牌義、處境與不能直接斷定的事","url":"https://www.mysticpantheon.com/articles/tarot/tarot-3374"},{"@type":"Article","name":"曖昧很久沒有進展，該繼續還是停下？","url":"https://www.mysticpantheon.com/articles/love/love-0002"}]}</script>
 </head>
   <body class="destiny-screen articles-hub-screen" data-product-theme="tarot">
     <main class="app-shell destiny-shell">
@@ -146,7 +107,7 @@
         </nav>
       </header>
 
-      <nav class="articles-hub-breadcrumb ui-breadcrumb" aria-label="麵包屑">
+      <nav class="articles-hub-breadcrumb ui-breadcrumb" aria-label="麵包屑" data-breadcrumb>
         <a href="/articles">Pantheon</a>
         <span aria-hidden="true">/</span>
         <a href="/articles">最新文章</a>
@@ -247,6 +208,7 @@
           </a>
         </nav>
 
+        <section class="content-topic-panel" aria-label="常見問題" data-article-faq><details><summary>Pantheon 文章適合拿來做什麼？</summary><p>Pantheon 文章適合用來快速理解 MBTI、塔羅、命盤、星盤與人生方向主題，並整理可檢查的情境線索。</p></details><details><summary>Pantheon 文章可以取代個人判讀嗎？</summary><p>不可以。公開文章只整理共通知識與使用邊界，個人判讀仍需回到使用者的資料、問題與當下情境。</p></details></section>
         <section class="content-topic-panel" id="editorial-policy" aria-labelledby="editorial-policy-title">
           <span id="about-pantheon">內容信任資訊</span>
           <h2 id="editorial-policy-title">關於 Pantheon 文章</h2>

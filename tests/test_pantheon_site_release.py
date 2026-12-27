@@ -145,3 +145,13 @@ def test_主線不同版時不收尾(folder, monkeypatch):
     monkeypatch.setattr(release, "promote", lambda *a, **k: pytest.fail("不應呼叫換版"))
     with pytest.raises(release.Stop, match="主線不是這一版"):
         release.command_recover(options(folder))
+
+
+def test_只恢復舊版分類頁測試且保留其他設定():
+    key = "--deselect=tests/test_web.py::test_cloudflare_pages_wildcard_rewrite_uses_prerendered_article_shells"
+    env = {"PYTEST_ADDOPTS": key, "LANG": "zh_TW.UTF-8"}
+    release._restore_publisher_test({"EnvironmentVariables": env})
+    assert env == {"LANG": "zh_TW.UTF-8"}
+    env["PYTEST_ADDOPTS"] = "-q"
+    release._restore_publisher_test({"EnvironmentVariables": env})
+    assert env["PYTEST_ADDOPTS"] == "-q"

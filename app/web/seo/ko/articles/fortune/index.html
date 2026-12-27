@@ -25,27 +25,8 @@
     <link rel="preload" as="image" href="/static/pantheon-orb-alpha-poster.webp" type="image/webp" />
     <link rel="stylesheet" href="/static/styles.css?v=mobile-header-20261222-1" />
     <link rel="stylesheet" href="/static/pantheon-refined.css?v=refined-20261227-1" />
-    <script type="application/ld+json">
-      {
-        "@context": "https://schema.org",
-        "@type": "BreadcrumbList",
-        "itemListElement": [
-          {
-            "@type": "ListItem",
-            "position": 1,
-            "name": "Pantheon",
-            "item": "https://www.mysticpantheon.com/articles"
-          },
-          {
-            "@type": "ListItem",
-            "position": 2,
-            "name": "最新文章",
-            "item": "https://www.mysticpantheon.com/articles"
-          }
-        ]
-      }
-    </script>
-    <script type="application/ld+json">
+    <script type="application/ld+json" id="breadcrumb-jsonld">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Pantheon","item":"https://www.mysticpantheon.com/ko/articles"},{"@type":"ListItem","position":2,"name":"최신 글","item":"https://www.mysticpantheon.com/ko/articles"},{"@type":"ListItem","position":3,"name":"사주 글","item":"https://www.mysticpantheon.com/ko/articles/fortune"}]}</script>
+    <script type="application/ld+json" id="site-entity-jsonld">
       {
         "@context": "https://schema.org",
         "@graph": [
@@ -72,50 +53,7 @@
         ]
       }
     </script>
-    <script type="application/ld+json">
-      {
-        "@context": "https://schema.org",
-        "@type": "CollectionPage",
-        "name": "最新文章",
-        "url": "https://www.mysticpantheon.com/articles",
-        "description": "Pantheon 最新文章，白話整理 MBTI、16 型人格、塔羅牌意思、命盤、八字、紫微斗數、星盤與人生方向問題。",
-        "datePublished": "2026-07-10",
-        "dateModified": "2026-12-27",
-        "author": {
-          "@id": "https://www.mysticpantheon.com/#organization"
-        },
-        "isPartOf": {
-          "@id": "https://www.mysticpantheon.com/#website"
-        },
-        "publisher": {
-          "@id": "https://www.mysticpantheon.com/#organization"
-        }
-      }
-    </script>
-    <script type="application/ld+json">
-      {
-        "@context": "https://schema.org",
-        "@type": "FAQPage",
-        "mainEntity": [
-          {
-            "@type": "Question",
-            "name": "Pantheon 文章適合拿來做什麼？",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Pantheon 文章適合用來快速理解 MBTI、塔羅、命盤、星盤與人生方向主題，並整理可檢查的情境線索。"
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "Pantheon 文章可以取代個人判讀嗎？",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "不可以。公開文章只整理共通知識與使用邊界，個人判讀仍需回到使用者的資料、問題與當下情境。"
-            }
-          }
-        ]
-      }
-    </script>
+    <script type="application/ld+json" id="article-jsonld">{"@context":"https://schema.org","@type":"CollectionPage","name":"사주 글","description":"Pantheon 사주 글 모음입니다. 명반, 사주, 자미두수, 커리어와 재물 주제를 쉽게 정리했습니다.","inLanguage":"ko","url":"https://www.mysticpantheon.com/ko/articles/fortune","hasPart":[{"@type":"Article","name":"사주 납음이란 무엇인가요? 육십갑자 납음과 사주 읽기의 경계","url":"https://www.mysticpantheon.com/ko/articles/fortune/fortune-0043"},{"@type":"Article","name":"직장 타로 질문법: 예측형 질문을 행동 가능한 질문으로 바꾸기","url":"https://www.mysticpantheon.com/ko/articles/career/career-0011"},{"@type":"Article","name":"사주 자원 흐름 보는 법 : 수입, 지출, 감당 가능 금액 분리하기","url":"https://www.mysticpantheon.com/ko/articles/wealth/wealth-0004"},{"@type":"Article","name":"사주명리 속 용신의 개념과 올바른 일상적 활용법","url":"https://www.mysticpantheon.com/ko/articles/fortune/fortune-0039"},{"@type":"Article","name":"진로가 고민될 때 첫 단계는 천직 찾기가 아닌 문제 범위 좁히기","url":"https://www.mysticpantheon.com/ko/articles/career/career-0010"},{"@type":"Article","name":"파군성이란 무엇인가? 자미두수 속 해체, 갱신, 그리고 재구성","url":"https://www.mysticpantheon.com/ko/articles/fortune/fortune-0033"},{"@type":"Article","name":"사주 명반으로 커리어 흐름과 주기를 읽는 법","url":"https://www.mysticpantheon.com/ko/articles/career/career-0008"},{"@type":"Article","name":"천상성이란? 자미두수의 조화, 규칙, 협력","url":"https://www.mysticpantheon.com/ko/articles/fortune/fortune-0030"},{"@type":"Article","name":"안정, 성장, 자유 중 어떤 가치를 택해야 할까? 무엇을 교환하는지 먼저 비교하기","url":"https://www.mysticpantheon.com/ko/articles/career/career-0006"},{"@type":"Article","name":"거문성이란 무엇인가? 자미두수 속의 표현, 의문과 경계","url":"https://www.mysticpantheon.com/ko/articles/fortune/fortune-0029"},{"@type":"Article","name":"사업운세 보는 법: 이직, 창업, 일에 막혔을 때의 정리 방식","url":"https://www.mysticpantheon.com/ko/articles/career/career-0001"},{"@type":"Article","name":"사주 세운이란 무엇인가? 연도별 간지, 사건 회고와 결정 경계 보는 법","url":"https://www.mysticpantheon.com/ko/articles/fortune/fortune-0026"}]}</script>
     <link rel="alternate" hreflang="zh-Hant" href="https://www.mysticpantheon.com/articles/fortune" />
     <link rel="alternate" hreflang="en" href="https://www.mysticpantheon.com/en/articles/fortune" />
     <link rel="alternate" hreflang="ja" href="https://www.mysticpantheon.com/ja/articles/fortune" />
@@ -123,7 +61,6 @@
     <link rel="alternate" hreflang="es" href="https://www.mysticpantheon.com/es/articles/fortune" />
     <link rel="alternate" hreflang="th" href="https://www.mysticpantheon.com/th/articles/fortune" />
     <link rel="alternate" hreflang="x-default" href="https://www.mysticpantheon.com/articles/fortune" />
-  <script type="application/ld+json" id="article-jsonld">{"@context":"https://schema.org","@type":"CollectionPage","name":"사주 글","description":"Pantheon 사주 글 모음입니다. 명반, 사주, 자미두수, 커리어와 재물 주제를 쉽게 정리했습니다.","inLanguage":"ko","url":"https://www.mysticpantheon.com/ko/articles/fortune","hasPart":[{"@type":"Article","name":"사주 납음이란 무엇인가요? 육십갑자 납음과 사주 읽기의 경계","url":"https://www.mysticpantheon.com/ko/articles/fortune/fortune-0043"},{"@type":"Article","name":"직장 타로 질문법: 예측형 질문을 행동 가능한 질문으로 바꾸기","url":"https://www.mysticpantheon.com/ko/articles/career/career-0011"},{"@type":"Article","name":"사주 자원 흐름 보는 법 : 수입, 지출, 감당 가능 금액 분리하기","url":"https://www.mysticpantheon.com/ko/articles/wealth/wealth-0004"},{"@type":"Article","name":"사주명리 속 용신의 개념과 올바른 일상적 활용법","url":"https://www.mysticpantheon.com/ko/articles/fortune/fortune-0039"},{"@type":"Article","name":"진로가 고민될 때 첫 단계는 천직 찾기가 아닌 문제 범위 좁히기","url":"https://www.mysticpantheon.com/ko/articles/career/career-0010"},{"@type":"Article","name":"파군성이란 무엇인가? 자미두수 속 해체, 갱신, 그리고 재구성","url":"https://www.mysticpantheon.com/ko/articles/fortune/fortune-0033"},{"@type":"Article","name":"사주 명반으로 커리어 흐름과 주기를 읽는 법","url":"https://www.mysticpantheon.com/ko/articles/career/career-0008"},{"@type":"Article","name":"천상성이란? 자미두수의 조화, 규칙, 협력","url":"https://www.mysticpantheon.com/ko/articles/fortune/fortune-0030"},{"@type":"Article","name":"안정, 성장, 자유 중 어떤 가치를 택해야 할까? 무엇을 교환하는지 먼저 비교하기","url":"https://www.mysticpantheon.com/ko/articles/career/career-0006"},{"@type":"Article","name":"거문성이란 무엇인가? 자미두수 속의 표현, 의문과 경계","url":"https://www.mysticpantheon.com/ko/articles/fortune/fortune-0029"},{"@type":"Article","name":"사업운세 보는 법: 이직, 창업, 일에 막혔을 때의 정리 방식","url":"https://www.mysticpantheon.com/ko/articles/career/career-0001"},{"@type":"Article","name":"사주 세운이란 무엇인가? 연도별 간지, 사건 회고와 결정 경계 보는 법","url":"https://www.mysticpantheon.com/ko/articles/fortune/fortune-0026"}]}</script>
 </head>
   <body class="destiny-screen articles-hub-screen" data-product-theme="fortune">
     <main class="app-shell destiny-shell">
@@ -146,7 +83,7 @@
         </nav>
       </header>
 
-      <nav class="articles-hub-breadcrumb ui-breadcrumb" aria-label="탐색 경로">
+      <nav class="articles-hub-breadcrumb ui-breadcrumb" aria-label="탐색 경로" data-breadcrumb>
         <a href="/ko/articles">Pantheon</a>
         <span aria-hidden="true">/</span>
         <a href="/ko/articles">최신 글</a>

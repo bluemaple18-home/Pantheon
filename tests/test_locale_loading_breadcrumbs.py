@@ -83,6 +83,8 @@ const document = {
   createElement: (tag) => new Element(tag),
   createTextNode: (textContent) => ({ textContent }),
 };
+const productTheme = html.match(/<body[^>]*data-product-theme="([^"]+)"/)?.[1];
+if (productTheme) document.body.dataset.productTheme = productTheme;
 const frame = vm.createContext({
   URL, document,
   window: { location: { pathname, origin }, matchMedia: () => ({ matches: false }) },
@@ -144,7 +146,10 @@ for (const [, src] of scripts) {
     }
   }
 }
-if (!mutation) assert.equal(modules.size, envelope ? 4 : 0);
+if (!mutation && html.includes("articles-hub-screen")) {
+  assert.deepEqual([...modules.keys()].map(key => new URL(key).pathname).sort(),
+    ["/static/articles.js", "/static/pantheon-logo.js", "/static/pantheon-motion-visual.js"]);
+} else if (!mutation) assert.equal(modules.size, envelope ? 4 : 0);
 
 """
 
@@ -310,16 +315,19 @@ def test_collections_preserve_cards_body_and_public_hub(pages_site):
         pathname = "/" + str(page.relative_to(pages_site / "seo").parent)
         assert_node_entry(pages_site, pathname)
         assert json.loads(script_json(markup, "article-jsonld"))["@type"] == "CollectionPage"
-        heading = re.search(r'<section[^>]+data-article-body><h2>(.*?)</h2>', markup).group(1)
-        assert heading != "文章內容"
-        # 主題頁的文章清單改放在內文分組，不再另列重複的一份。
-        slot = "data-hub-visible-links" if page in hubs else "data-article-body"
-        cards = re.search(rf'<section[^>]+{slot}>(.*?)</section>', markup, re.S).group(1)
-        assert len(re.findall(r'<a href="/articles/[^"]+">', cards)) >= 1
+        body = re.search(r'<section[^>]+data-article-body>(.*?)</section>', markup, re.S).group(1)
+        heading = re.search(r'<h2[^>]*>(.*?)</h2>', body).group(1)
+        assert heading and heading != "文章內容"
         if page in hubs:
-            assert 'data-article-cta><h2>從哪篇開始？</h2>' in markup
+            # 分類頁採首頁卡片版型，逐張核對連結與清單資料。
+            cards = re.findall(r'<a class="home-article-card" href="(/articles/[^"]+)"', body)
+            parts = json.loads(script_json(markup, "article-jsonld"))["hasPart"]
+            assert len(cards) == len(set(cards)) == 12
+            assert [ORIGIN + path for path in cards] == [part["url"] for part in parts]
+            assert 'class="content-hero-actions ui-actions"' in markup
         else:
-            assert len(re.findall(r'<section[^>]+data-article-body>.*?<ul class="article-link-list[^"]*">', markup, re.S)) == 1
+            assert re.search(r'<a href="/articles/[^"]+">', body)
+            assert len(re.findall(r'<ul class="article-link-list[^"]*">', body)) == 1
     index = (pages_site / "articles.html").read_text()
     assert re.findall(r'<script type="module" src="(/static/[^?]+)', index) == ["/static/articles.js"]
     assert 'href="/articles/fortune' in index
@@ -346,7 +354,7 @@ def assert_collection_current_breadcrumb(markup):
 
 
 def reader_projection(script, data):
-    baseline = Path(os.environ.get("PANTHEON_PAGES_BASELINE_SITE", Path(__file__).resolve().parents[1] / "app/web"))
+    baseline = Path(__file__).resolve().parents[1] / "app/web"
     result = subprocess.run(
         ["node", "--input-type=module", "-e", script, str(baseline.resolve())],
         input=json.dumps(data), capture_output=True, text=True, check=True, timeout=30,
@@ -378,6 +386,13 @@ console.log(JSON.stringify(Object.fromEntries(routes.map(route => {
         markup = page.read_text()
         content = reader[route]
         visible = assert_collection_current_breadcrumb(markup)
+        if kind == "hub":
+            product = route.rsplit("/", 1)[1]
+            assert f'<body class="destiny-screen articles-hub-screen" data-product-theme="{product}">' in markup
+            assert visible[2:] == [(content["title"], route)]
+            assert f'<h1>{content["title"]}</h1>' in markup
+            assert f'<h2 id="latest-articles-title">{content["title"]}</h2>' in markup
+            continue
         if content["slug"]:
             assert visible[2:] == [(content["productCrumbLabel"], content["productHref"]), (content["title"], None)], route
         else:
