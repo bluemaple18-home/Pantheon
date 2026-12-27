@@ -380,7 +380,7 @@ def command_stop(args: argparse.Namespace) -> None:
 
 def stop(folder: Path, state: dict[str, Any], timeout: int) -> None:
     as_rehearsed(state)
-    refresh_copy(Path(state["rehearsal"]["copy"]), Path(live()["promotion"]["source_repo"]))  # 先補一次，停機後要補的更少
+    refresh_copy(Path(state["rehearsal"]["copy"]), Path(live()["promotion"]["source_repo"]))  # 來源庫補不了差異的話，要在停機前就知道
     backup = folder / "plists-before"
     backup.mkdir(exist_ok=True)
     for label in manifest.SERVICE_LABELS:
