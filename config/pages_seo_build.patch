@@ -72,7 +72,7 @@
          flags=re.S,
 --- a/scripts/prerender_article_shells.py
 +++ b/scripts/prerender_article_shells.py
-@@ -13,7 +13,7 @@
+@@ -14,7 +14,7 @@
  REPO_ROOT = Path(__file__).resolve().parents[1]
  sys.path.insert(0, str(REPO_ROOT))
  
@@ -81,7 +81,7 @@
  from scripts import pantheon_content_runtime_manifest as formal_runtime
  from scripts import agy_seo_copy_pipeline as pipeline  # noqa: E402
  from scripts.agy_seo_copy_pipeline import citability_description  # noqa: E402
-@@ -25,6 +25,13 @@
+@@ -26,6 +26,13 @@
  SITEMAP_PATH = WEB_DIR / "sitemap.xml"
  ARTICLE_PRERENDER_REWRITE = "/articles/* /seo/articles/:splat/ 200"
  TOPIC_PRERENDER_REWRITE = "/topics/* /seo/topics/:splat/ 200"
@@ -95,7 +95,7 @@
  PRODUCT_HUBS = {
      "fortune": {
          "title": "命盤文章",
-@@ -49,6 +56,7 @@
+@@ -50,6 +57,7 @@
      script = """
  import { listArticleRecords, getArticlePath, getArticleSectionRecord, getProductThemeRecord } from './app/web/static/article-registry.js';
  import { createArticleContentBatch } from './app/web/static/article-meta.js';
@@ -103,7 +103,7 @@
  import { listArticleLocaleRecords } from './app/web/static/article-locales.js';
  import { projectArticleHubCards } from './app/web/static/articles.js';
  const buildArticleContent = createArticleContentBatch();
-@@ -88,12 +96,25 @@
+@@ -89,12 +97,25 @@
      contentType: 'Article',
      published: article.published || '',
      updated: article.updated || '',
@@ -130,7 +130,7 @@
      ...(hubCards.has(record.canonicalPath) ? { hubCard: hubCards.get(record.canonicalPath) } : {}),
      ...record, id: record.articleId, path: record.canonicalPath, legacyPaths: [],
      answer: content.answer, faq: content.faq, bodySections: content.bodySections,
-@@ -266,7 +287,11 @@
+@@ -267,7 +288,11 @@
              {
                  **({"hubCard": record["hubCard"]} if "hubCard" in record else {}),
                  **({"locale": record["locale"], "origin": "native", "htmlLang": record["htmlLang"],
@@ -143,7 +143,7 @@
                  "route": route,
                  "legacy_routes": [legacy for legacy in record["legacyPaths"] if legacy != route],
                  "target": target_for_route(route),
-@@ -292,10 +317,86 @@
+@@ -293,10 +318,86 @@
              }
          )
      for article in articles:
@@ -231,7 +231,7 @@
  def build_prerender_hubs(articles: list[dict[str, str]]) -> list[dict[str, str]]:
      articles = [article for article in articles if article.get("locale", "zh-Hant") == "zh-Hant"]
      hubs = []
-@@ -356,7 +457,10 @@
+@@ -357,7 +458,10 @@
  PRERENDER_ARTICLES = build_prerender_articles()
  PRERENDER_HUBS = build_prerender_hubs(PRERENDER_ARTICLES)
  PRERENDER_TOPICS = build_prerender_topics()
@@ -243,7 +243,7 @@
  PRERENDER_ROUTES = {page["route"]: page["target"] for page in PRERENDER_PAGES}
  LEGACY_REDIRECTS_START = "# BEGIN GENERATED LEGACY ARTICLE REDIRECTS"
  LEGACY_REDIRECTS_END = "# END GENERATED LEGACY ARTICLE REDIRECTS"
-@@ -424,13 +528,11 @@
+@@ -425,13 +529,11 @@
              (line.startswith("/articles/") and " /seo/articles/" in line)
              or (line.startswith("/topics/") and " /seo/topics/" in line)
              or line in {ARTICLE_PRERENDER_REWRITE, TOPIC_PRERENDER_REWRITE}
@@ -259,7 +259,7 @@
      # 各語言短網址（/en 等）依語言清單補齊，新語言不必手動加。
      home_sources = {f"/{locale}{tail}" for locale in NATIVE_LOCALES for tail in ("", "/")}
      filtered = [line for line in filtered if (line.split(maxsplit=1) or [""])[0] not in home_sources]
-@@ -446,6 +548,7 @@
+@@ -447,6 +549,7 @@
          # 會讓後段文章落入 noindex fallback；兩條 splat 規則可涵蓋全部預渲染頁。
          ARTICLE_PRERENDER_REWRITE,
          TOPIC_PRERENDER_REWRITE,
@@ -267,7 +267,7 @@
      ]
      next_lines = filtered[:insert_at] + generated + filtered[insert_at:]
      REDIRECTS_PATH.write_text("\n".join(next_lines) + "\n", encoding="utf-8")
-@@ -456,10 +559,11 @@
+@@ -457,10 +560,11 @@
          "/articles",
          *(page["route"] for page in PRERENDER_HUBS),
          *(page["route"] for page in PRERENDER_ARTICLES),
@@ -280,7 +280,7 @@
      lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
      for route in unique_routes:
          lines.extend(["  <url>", f"    <loc>{SITE_ORIGIN}{route}</loc>"])
-@@ -488,22 +592,17 @@
+@@ -490,22 +594,17 @@
      return updated
  
  
@@ -313,7 +313,7 @@
      answer_markup = (
          '<section class="article-answer-summary ui-panel" aria-label="重點答案" data-answer-summary>'
          "<h2>重點答案</h2>"
-@@ -518,6 +617,8 @@
+@@ -520,6 +619,8 @@
              f"<p>{html.escape(str(paragraph), quote=False)}</p>"
              for paragraph in section["paragraphs"]
          )
@@ -322,7 +322,7 @@
      body_markup = (
          '<section class="article-body" aria-label="文章內容" data-article-body>'
          f"{''.join(body_rows)}"
-@@ -536,9 +637,99 @@
+@@ -538,9 +639,99 @@
          "<h2>常見問題</h2>"
          f"{''.join(faq_rows)}"
          "</section>"
@@ -423,7 +423,7 @@
      main_jsonld: dict[str, Any] = {
          "@context": "https://schema.org",
          "@type": "Article",
-@@ -621,7 +812,8 @@
+@@ -623,7 +814,8 @@
              markup,
              count=1,
          )
@@ -433,7 +433,7 @@
  
  
  def prerender_artifact_findings(
-@@ -906,7 +1098,7 @@
+@@ -908,7 +1100,7 @@
                      codes = ",".join(sorted({str(finding["code"]) for finding in findings}))
                      raise ValueError(f"policy v2 prerender acceptance blocked {page['id']}: {codes}")
          else:

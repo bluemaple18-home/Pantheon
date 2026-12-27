@@ -16,8 +16,6 @@ ROOT = Path(__file__).resolve().parents[1]
 ORIGIN = "https://www.mysticpantheon.com"
 LOCALES = SITE_LOCALE_CODES
 NATIVE_PATTERN = "|".join(NATIVE_LOCALES)
-# 已有上線文章的語言，直接由登錄資料判斷，不另列名單。
-PUBLISHED = {"zh-Hant"} | {code for code in NATIVE_LOCALES if pipeline._registry_inventory(ROOT, locale=code)}
 PRODUCTS = ("", "/fortune", "/personality", "/tarot", "/astro")
 
 
@@ -39,7 +37,8 @@ const missing = locales.slice(1).map(locale => {
   const article = listArticleRecords().find(article => !getArticleLocaleRecord(article.id, locale));
   return {locale, source: getArticlePath(article), result: build('/'+locale+getArticlePath(article), 'https://www.mysticpantheon.com')};
 });
-console.log(JSON.stringify({collections, articles, native, missing}));
+const published = [...listArticleRecords().map(getArticlePath), ...listArticleLocaleRecords().map(record => record.canonicalPath)];
+console.log(JSON.stringify({collections, articles, native, missing, published}));
 """
     return json.loads(pipeline._run_registry_node_script(ROOT, script).stdout)
 
@@ -54,8 +53,8 @@ def test_every_locale_collections_have_real_content_and_own_locale(views):
         assert content["canonicalUrl"] == ORIGIN + content["canonicalPath"]
         links = [link for section in content["bodySections"] for link in section.get("links", [])]
         links += (content.get("hubVisibleLinks") or {}).get("links", [])
-        # 剛開站、還沒有文章的語言允許分類頁暫時沒有連結；已有文章的語言一定要有。
-        if locale in PUBLISHED:
+        # 剛開站的語言允許還沒有文章的分類暫時沒有連結；有文章的分類一定要列出來。
+        if any(path.startswith(content["canonicalPath"] + "/") for path in views["published"] if path):
             assert links, content["canonicalPath"]
         for link in links:
             assert link["href"].startswith(prefix + "/articles/"), link
@@ -119,7 +118,9 @@ def test_pages_collections_are_indexable_ssr_with_every_language_control(pages_s
     markup = read_route(pages_site, path)
     assert f'<html lang="{locale}">' in markup
     assert f'<link rel="canonical" href="{ORIGIN}{path}"' in markup
-    assert "noindex" not in markup
+    # 還沒有任何文章的分類頁先不給搜尋引擎收錄，有文章後自動解除。
+    filled = not category or 'class="home-article-card"' in markup
+    assert ("noindex" in markup) is not filled
     assert 'http-equiv="refresh"' not in markup
     assert 'data-language-switcher' in markup
     assert set(re.findall(r'data-locale="([^"]+)"', markup)) == set(LOCALES)
@@ -193,7 +194,9 @@ console.log(JSON.stringify(Object.keys(SITE_LOCALES).map(locale => build((locale
     assert len(topics[0]['bodySections'][0]['links']) == 24
     for content in topics:
         assert content['sourcePath'] == '/topics/astrology'
-        assert {link['locale'] for link in content['languageLinks']} == set(LOCALES)
+        # 該語言還沒有這個主題的文章時，不列出空的主題頁。
+        assert {link['locale'] for link in content['languageLinks']} == {'zh-Hant', *(
+            page['locale'] for page in topics if page['bodySections'][0].get('links'))}
         for link in content['languageLinks']:
             prefix = '' if link['locale'] == 'zh-Hant' else '/' + link['locale']
             assert link['href'] == prefix + '/topics/astrology'

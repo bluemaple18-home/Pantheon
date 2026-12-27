@@ -1,5 +1,6 @@
 import argparse
 from collections import Counter
+import functools
 import hashlib
 import html
 from pathlib import Path
@@ -468,7 +469,8 @@ def update_sitemap() -> None:
         lines.append("  </url>")
     for locale_hub in (
         *(f"/{loc}/articles" for loc in NATIVE_LOCALES),
-        *(f"/{loc}/articles/{prod}" for loc in NATIVE_LOCALES for prod in ("fortune", "personality", "tarot", "astro")),
+        # 還沒有文章的分類頁先不進網站地圖，第一篇上線後自動補上。
+        *(f"/{loc}/articles/{prod}" for loc in NATIVE_LOCALES for prod, cards in _product_hub_cards_by_locale()[loc].items() if cards),
     ):
         if locale_hub not in unique_routes:
             lines.extend(["  <url>", f"    <loc>{SITE_ORIGIN}{locale_hub}</loc>", "  </url>"])
@@ -1379,6 +1381,7 @@ def update_locale_articles_hubs() -> list[Path]:
     return written
 
 
+@functools.lru_cache(maxsize=1)
 def _product_hub_cards_by_locale() -> dict[str, dict[str, list[dict[str, Any]]]]:
     """依 (locale, product) 各自挑選最新 12 篇本地化文章卡片。"""
     script = """
@@ -1655,6 +1658,8 @@ def update_product_articles_hubs() -> list[Path]:
             cards_block = _render_hub_cards_html(cards)
             page = re.sub(pattern, lambda _: cards_block, page, count=1, flags=re.S)
             page = _hide_empty_hub_sections(page, cards)
+            if not cards:
+                page = re.sub(r'<meta name="robots" content="[^"]*" />', '<meta name="robots" content="noindex,follow" />', page, count=1)
             page = page.replace('<body class="destiny-screen articles-hub-screen">',
                                 f'<body class="destiny-screen articles-hub-screen" data-product-theme="{product}">', 1)
             target = WEB_DIR / "seo" / (f"{locale}/articles/{product}/index.html" if locale != "zh-Hant" else f"articles/{product}/index.html")

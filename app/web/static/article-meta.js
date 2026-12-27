@@ -3863,7 +3863,7 @@ function buildLocaleCollection(route, locale, origin, defaults, context) {
     section: route.topic ? "topics" : product, productCrumb: route.topic ? "topics" : product,
     productCrumbLabel: title, slug: "", serial: "", author: ui.authorName,
     published: "", updated: entries.map(({ article }) => article.updated || "").sort().at(-1) || "",
-    sectionDescription: copy.summary, productTheme: product || "latest", productThemeLabel: title,
+    sectionDescription: copy.summary, productTheme: product || (route.topic ? dominantProductTheme(entries.map(({ article }) => article)) : "latest"), productThemeLabel: title,
     productThemeGlyph: ui.articleGlyph, productThemeDescription: copy.summary, intent: "",
     keywords: ["Pantheon", title], tags: [], displayTags: [], displayTagLinks: [],
     navigationLinks: [], relatedLinks: [], hubVisibleLinks: null, cta: null,
@@ -4246,6 +4246,13 @@ function buildDescription(route, article, section, intent, productTheme) {
   return "Pantheon 最新文章，整理命盤、人格、塔羅、星座與人生方向主題。";
 }
 
+// 主題頁沿用收錄文章最多的那個產品的配色與圖樣，不逐一指定。
+function dominantProductTheme(articles) {
+  const counts = new Map();
+  articles.forEach((article) => counts.set(article.product, (counts.get(article.product) || 0) + 1));
+  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] || "latest";
+}
+
 function buildTopicContent(route, topic, origin, defaults = {}) {
   const safeTopic = topic || {
     slug: route.topic,
@@ -4274,7 +4281,7 @@ function buildTopicContent(route, topic, origin, defaults = {}) {
     updated,
     published: defaults.published || DEFAULT_ARTICLE_PUBLISHED_DATE,
     sectionDescription: `整理所有提到「${safeTopic.label}」的公開文章。`,
-    productTheme: "latest",
+    productTheme: dominantProductTheme(articles),
     productThemeLabel: "主題",
     productThemeGlyph: "#",
     productThemeDescription: "同一主題的文章列表。",
@@ -4328,6 +4335,8 @@ function buildTopicRelatedLinks(topic, articles) {
 
 function buildSectionDescription(route, section, intent, productTheme) {
   if (route.intent) return `${intent?.label || route.intentLabel}文章會整理搜尋者真正想解決的問題，再連回對應產品線文章與主題文章。`;
+  // 分類介紹只放在分類頁；文章頁已有重點答案，不重複「文章列表」字樣。
+  if (route.product && route.slug) return "";
   if (route.product && section?.description) return section.description;
   if (route.product) return `${productTheme.label}文章列表，整理基礎概念、常見問題與延伸閱讀。`;
   return "最新文章集中整理命盤、人格、塔羅、星座與人生方向主題。";
