@@ -11,7 +11,7 @@ import {
   listTopicRecords,
   listArticlesForTopic,
   listPublicTagLabelsForArticle,
-} from "./article-registry.js?v=agy-auto-new-v1-20261227-131-01";
+} from "./article-registry.js?v=agy-auto-new-v1-20261227-134-01";
 import {
   ARTICLE_COLLECTION_MESSAGES,
   ARTICLE_LOCALE_CONFIG,
@@ -24,7 +24,7 @@ import {
   listArticleLocaleRecords,
   localizedArticlePath,
   parseArticleLocalePath,
-} from "./article-locales.js?v=agy-auto-new-v1-20261227-131-01";
+} from "./article-locales.js?v=agy-auto-new-v1-20261227-134-01";
 import { SECOND_BATCH_ARTICLE_BODY_LIBRARY } from "./article-bodies-second-batch.js?v=article-content-20260714-1";
 import { NEXT_30_ARTICLE_BODY_LIBRARY } from "./article-bodies-next-30.js?v=article-content-20260714-1";
 import { SCALE_44_ARTICLE_BODY_LIBRARY } from "./article-bodies-scale-44.js?v=article-content-20260714-2";
@@ -2355,7 +2355,10 @@ import { AGY_AUTO_NEW_V1_20261227_125_01_ARTICLE_BODY_LIBRARY } from "./article-
 
 import { AGY_AUTO_NEW_V1_20261227_130_01_ARTICLE_BODY_LIBRARY } from "./article-expansion-agy-auto-new-v1-20261227-130-01.js?v=agy-auto-new-v1-20261227-130-01";
 
+import { AGY_AUTO_NEW_V1_20261227_134_01_ARTICLE_BODY_LIBRARY } from "./article-expansion-agy-auto-new-v1-20261227-134-01.js?v=agy-auto-new-v1-20261227-134-01";
+
 const ARTICLE_BODY_LIBRARY = {
+  ...AGY_AUTO_NEW_V1_20261227_134_01_ARTICLE_BODY_LIBRARY,
   ...AGY_AUTO_NEW_V1_20261227_130_01_ARTICLE_BODY_LIBRARY,
   ...AGY_AUTO_NEW_V1_20261227_125_01_ARTICLE_BODY_LIBRARY,
   ...AGY_AUTO_NEW_V1_20261227_116_01_ARTICLE_BODY_LIBRARY,
