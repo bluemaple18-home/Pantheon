@@ -2,6 +2,15 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.2033] - 2026-12-27
+
+- Release tag：`v0.3.2033`
+- 公開文章總數：1376
+- 發布範圍：修正六語站內連結、摘要、訂閱和分類檢查，核對復原的歷史檔案與原始收據。不含新文章，寫法規範與審稿標準不變。
+- 內容：修正母語首篇的站內連結與 RSS 發文檢查，逐筆核對實際網址；讓所有母語摘要依現行發文規則核對語言，保留中文長度限制；中文分類只比對中文文章，核對四頁共 48 張卡片的連結語言；限定已驗證的 1583e 歷史復原證明，核對原收據與逐檔編號，保留現行交易的身分檢查
+- 驗證：專項測試、回歸與未修改主線對照、release record gate。
+- 證據：`/Volumes/VibeCode/Development/Codex-Worktrees/pantheon-lock-hold-20261225/.work/releases/20261227-155608-codex-pantheon-native-publish-checks-20261227`
+
 ## [0.3.2032] - 2026-12-27
 
 - Release tag：`v0.3.2032`
