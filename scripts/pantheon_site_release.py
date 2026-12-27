@@ -1,12 +1,13 @@
 """程式改版的固定上線流程；不負責發文章，文章照常由 Publisher 發布。
 
-check   唯讀：列出會上什麼、版號、有沒有擋路的東西
-stop    等七個服務各自做完手上的工作再停（先備份設定）
-prepare 定版、建新的執行目錄、換版前檢查；不碰正式網站
-apply   推上主線並換版；一次上線只能執行一次
-recover apply 推上主線後中斷時，沿用原交易把同一版裝完
-verify  唯讀：服務、啟動閘門、版本、公開網址讀回
-restore 換版沒成功時，回到停機前的設定並重新啟動
+check    唯讀：列出會上什麼、版號、有沒有擋路的東西
+rehearse 不停發文：先備好新的執行目錄、跑完整檢查、每種語言各試發一篇
+stop     演練通過才准停；等七個服務各自做完手上的工作再停（先備份設定）
+prepare  定版、把演練後新發的文章補進新目錄、換版前檢查；不碰正式網站
+apply    推上主線並換版；一次上線只能執行一次
+recover  apply 推上主線後中斷時，沿用原交易把同一版裝完
+verify   唯讀：服務、啟動閘門、版本、公開網址讀回
+restore  換版沒成功時，回到停機前的設定並重新啟動
 
 前一版、版號、目錄、交易編號全部由現場讀出，不需要每次改腳本。
 換版本身沿用 scripts.pantheon_content_runtime_promotion，不另做一套。
@@ -14,7 +15,10 @@ restore 換版沒成功時，回到停機前的設定並重新啟動
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import datetime
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -24,7 +28,7 @@ import shutil
 import subprocess
 import sys
 import time
-from typing import Any
+from typing import Any, Callable, Iterator
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -38,6 +42,12 @@ AGENTS = Path.home() / "Library/LaunchAgents"
 GUARD = "com.pantheon.content-capacity-guard"
 CODE_PATHS = ("scripts", "ops", "config")
 SITE = "https://www.mysticpantheon.com"
+COPY_NAME = "pantheon-release-next.noindex"  # 演練時備好的下一版執行目錄；定版時改成正式名稱
+REHEARSAL_HOURS = 6
+REHEARSAL_WORKERS = 2  # 12-27 實測：外接碟被測試占滿時，寫稿的一次查詢會從幾秒拖到四分鐘
+YIELD = ("taskpolicy", "-d", "utility", "nice", "-n", "10")  # 演練一律讓路給正在進行的發文
+FSCK_SECONDS = 240  # 與換版工具的上限相同；發文中都來得及，停機後外接碟空出來只會更快
+CONTENT_COMMIT = "chore(content): publish "
 LANES = ("agy-gemini-new", "agy-gemini-rewrite", "agy-gemini-i18n-new", "agy-gemini-i18n-rewrite")
 
 
@@ -45,14 +55,14 @@ class Stop(Exception):
     """條件不符就停，不硬做。"""
 
 
-def run(*args: str, cwd: Path = ROOT, check: bool = True, **kwargs: Any) -> str:
-    result = subprocess.run(args, cwd=cwd, text=True, capture_output=True, **kwargs)
+def run(*args: str, cwd: Path | None = None, check: bool = True, **kwargs: Any) -> str:
+    result = subprocess.run(args, cwd=cwd or ROOT, text=True, capture_output=True, **kwargs)
     if check and result.returncode:
         raise Stop(f"指令失敗：{' '.join(args[:4])}…\n{(result.stderr or result.stdout)[-600:]}")
     return result.stdout.strip()
 
 
-def git(*args: str, cwd: Path = ROOT, check: bool = True) -> str:
+def git(*args: str, cwd: Path | None = None, check: bool = True) -> str:
     return run("git", *args, cwd=cwd, check=check)
 
 
@@ -164,17 +174,164 @@ def command_check(args: argparse.Namespace) -> None:
     print("服務：" + "、".join(f"{label.removeprefix('com.pantheon.')}{'（執行中）' if pid != '-' else ''}" for label, pid in loaded().items()))
 
 
-def command_stop(args: argparse.Namespace) -> None:
-    survey(args.branch)
-    current = live()
+@contextmanager
+def only_one(copy: Path) -> Iterator[None]:
+    """備用目錄同一時間只給一個流程用。"""
+    with open(copy.with_suffix(".lock"), "w") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Stop("另一個換版流程正在使用備用目錄，等它做完再試") from None
+        yield
+
+
+def refresh_copy(copy: Path, source: Path, remote: str) -> None:
+    """沒有備用目錄就完整複製一次，之後只補差異；不觸發 Git 背景整理，檢查過的檔案才不會又變。"""
+    if not copy.exists():
+        partial = copy.with_suffix(".partial.noindex")
+        if partial.exists():  # 上次複製中斷的殘留，只有本工具會建立這個名稱
+            shutil.rmtree(partial)
+        run(*YIELD, "git", "clone", "-q", "--no-checkout", str(source), str(partial), cwd=Path.home())
+        git("remote", "set-url", "origin", remote, cwd=partial)
+        partial.rename(copy)
+    git("-c", "gc.auto=0", "-c", "maintenance.auto=false", "fetch", "-q", "--prune", "--tags", "--force", str(source),
+        "+refs/heads/*:refs/remotes/origin/*", cwd=copy)
+
+
+def trial_environment(current: dict[str, Any], scratch: Path) -> dict[str, str]:
+    """沿用發文服務的工具位置，但不帶正式資料位置；暫存一律放外接碟。"""
+    service = plistlib.loads((AGENTS / "com.pantheon.agy-content-publisher.plist").read_bytes())["EnvironmentVariables"]
+    kept = {key: value for key, value in service.items() if not key.startswith(("PANTHEON_", "AGY_"))}
+    base = {key: value for key, value in os.environ.items() if not key.startswith(("PANTHEON_", "AGY_", "PYTEST_"))}
+    return base | kept | {"PANTHEON_RUNTIME_UV_EXECUTABLE": current["data"]["uv_executable"], "TMPDIR": str(scratch),
+                          "PYTHONDONTWRITEBYTECODE": "1"}
+
+
+def rehearsal_checks(current: dict[str, Any], trial: Path, scratch: Path, logs: Path,
+                     copy: Path) -> dict[str, Callable[[], None]]:
+    """停機後才會做、或發文當下才會做的事，全部先做一遍。"""
+    environment = trial_environment(current, scratch)
+    python = (*YIELD, current["data"]["uv_executable"], "run", "--frozen", "python", "-B")
+
+    def logged(name: str, *command: str, **extra: str) -> None:
+        with open(logs / f"{name}.log", "a") as handle:
+            code = subprocess.run((*python, *command), cwd=trial, env=environment | extra, stdout=handle,
+                                  stderr=subprocess.STDOUT, text=True).returncode
+        need(code == 0, f"原因見 {logs / f'{name}.log'}")
+
+    def site() -> None:
+        logged("site", "scripts/build_pages_seo.py", "--output-dir", str(scratch / "site"))
+        logged("site", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_pages_seo_artifacts.py",
+               PANTHEON_PAGES_SITE=str(scratch / "site"))
+
+    def publish(locale: str) -> None:
+        logged(f"publish-{locale}", "-m", "pytest", "-q", "-p", "no:cacheprovider", f"--basetemp={scratch / locale}",
+               f"tests/test_locale_matrix_native_vertical.py::test_native_create_writer_reviewer_publisher_and_locale_render[{locale}]")
+
+    def gate() -> None:
+        logged("gate", "-c", "from pathlib import Path; from scripts.agy_content_publisher import _run_release_tests; "
+               "_run_release_tests(Path.cwd())")
+
+    def history() -> None:
+        # 在途稿件與歷史收據的核對只讀不寫；發文剛好在收尾時會暫時不符，隔一會再看。
+        code = ("import json, sys; from pathlib import Path; from types import SimpleNamespace as N; "
+                "from scripts.pantheon_content_release_preservation import inventory; "
+                "a = json.loads(sys.argv[1]); inventory(N(source_repo=Path(a['source']), transaction_root=Path(a['transaction'])), a['data'])")
+        payload = json.dumps({"source": current["promotion"]["source_repo"], "data": current["data"],
+                              "transaction": str(Path(current["promotion"]["transaction_root"]).parent / "release-rehearsal")})
+        for attempt in range(3):
+            try:
+                return logged("history", "-c", code, payload)
+            except Stop:
+                if attempt == 2:
+                    raise
+                time.sleep(60)
+
+    def copied() -> None:
+        refresh_copy(copy, Path(current["promotion"]["source_repo"]), current["promotion"]["expected_remote"])
+        git("checkout", "-q", "--detach", "refs/remotes/origin/main", cwd=copy)  # 先放好上一版的檔案，定版時只換差異
+        need(not git("status", "--porcelain", "--untracked-files=all", cwd=copy), f"備用目錄有多餘的檔案：{copy}")
+        started = time.monotonic()
+        run(*YIELD, "git", "fsck", "--full", "--no-reflogs", cwd=copy)
+        seconds = round(time.monotonic() - started)
+        need(seconds <= FSCK_SECONDS, f"完整性檢查要 {seconds} 秒，停機後可能逾時；等外接碟空閒再演練")
+
+    return {"備好新目錄": copied, "發文前檢查": gate, "網站建置與連結": site, "歷史稿件核對": history,
+            **{f"試發 {locale}": lambda locale=locale: publish(locale) for locale in NATIVE_LOCALES}}
+
+
+def discard(folder: Path) -> None:
+    """清掉演練用的試驗目錄與暫存；紀錄留著。"""
+    if (folder / "trial.noindex").exists():
+        git("worktree", "remove", "--force", str(folder / "trial.noindex"), check=False)
+    shutil.rmtree(folder / "scratch.noindex", ignore_errors=True)
+
+
+def command_rehearse(args: argparse.Namespace) -> None:
+    """發文照常進行；全部通過才會留下可以停機的紀錄。"""
+    facts, current = survey(args.branch), live()
     slug = re.sub(r"[^a-z0-9]+", "-", args.branch.lower()).strip("-")
     folder = ROOT / ".work/releases" / f"{datetime.now():%Y%m%d-%H%M%S}-{slug}"
-    backup = folder / "plists-before"
-    backup.mkdir(parents=True)
+    logs, scratch, trial = folder / "rehearsal", folder / "scratch.noindex", folder / "trial.noindex"
+    copy = Path(current["data"]["actor_root"]).parent / COPY_NAME
+    for path in (logs, scratch):
+        path.mkdir(parents=True)
     folder.chmod(0o700)
+    save(folder, branch=args.branch, summary=args.summary, step="rehearsing")
+    failed, seconds = {}, {}
+
+    def timed(name: str, action: Callable[[], None]) -> None:
+        started = time.monotonic()
+        try:
+            action()
+        except Exception as reason:  # 一次列出全部問題，不要修一個才看到下一個
+            failed[name] = str(reason)
+        seconds[name] = round(time.monotonic() - started)
+        print(f"{datetime.now():%H:%M:%S} {'未通過' if name in failed else '通過'} {name}（{seconds[name]} 秒）", flush=True)
+
+    with only_one(copy):
+        for old in folder.parent.iterdir():  # 上次演練被強制中斷時留下的暫存
+            if old != folder:
+                discard(old)
+        try:
+            git("worktree", "add", "-q", "--detach", str(trial), facts["base"])
+            git("cherry-pick", f"{facts['fork']}..{facts['branch_sha']}", cwd=trial)
+            run(current["data"]["uv_executable"], "sync", "--frozen", "-q", cwd=trial, env=trial_environment(current, scratch))
+            checks = rehearsal_checks(current, trial, scratch, logs, copy)
+            with ThreadPoolExecutor(REHEARSAL_WORKERS) as pool:
+                list(pool.map(lambda item: timed(*item), checks.items()))
+        finally:
+            discard(folder)
+            save(folder, step="rehearsal_failed")
+    need(not failed, "演練沒過，發文沒有受影響：\n" + "\n".join(f"- {name}：{reason}" for name, reason in failed.items()))
+    save(folder, step="rehearsed", rehearsal={"at": time.time(), "base": facts["base"], "branch_sha": facts["branch_sha"],
+                                              "copy": str(copy), "seconds": seconds})
+    print(f"演練通過，可以停機換版：{folder}")
+
+
+def rehearsed(folder: Path) -> dict[str, Any]:
+    """停機的門檻：同一份內容、近期、而且之後主線只多了新文章。"""
+    state = state_of(folder)
+    need(state["step"] == "rehearsed", f"目前步驟是 {state['step']}；要先演練通過才能停機")
+    proof, facts = state["rehearsal"], survey(state["branch"])
+    need(facts["branch_sha"] == proof["branch_sha"], "演練後又改了內容，請重新演練")
+    need(time.time() - proof["at"] < REHEARSAL_HOURS * 3600, f"演練已超過 {REHEARSAL_HOURS} 小時，請重新演練")
+    need(Path(proof["copy"]).is_dir(), "備好的新目錄不見了或已被別次換版用掉，請重新演練")
+    later = git("log", "--format=%s", f"{proof['base']}..{facts['base']}").splitlines()
+    others = [subject for subject in later if not subject.startswith(CONTENT_COMMIT)]
+    need(not others, "演練後主線多了文章以外的修改，請重新演練：" + "；".join(others[:3]))
+    return state
+
+
+def command_stop(args: argparse.Namespace) -> None:
+    folder = release_dir(args.release)
+    rehearsed(folder)
+    live()
+    backup = folder / "plists-before"
+    backup.mkdir()
     for label in manifest.SERVICE_LABELS:
         shutil.copy2(AGENTS / f"{label}.plist", backup)
-    save(folder, branch=args.branch, summary=args.summary, step="stopping")
+    save(folder, step="stopping")
     domain, deadline = f"gui/{os.getuid()}", time.monotonic() + args.timeout
     # 守門員最後停：前面還在收尾時仍要有人看容量。
     for group in ([label for label in manifest.SERVICE_LABELS if label != GUARD], [GUARD]):
@@ -313,9 +470,12 @@ def command_prepare(args: argparse.Namespace) -> None:
     if Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")) != source:
         git("push", "-q", str(source), f"refs/tags/v0.3.{facts['version']}")
     git("push", "-q", "-f", str(source), f"{sha}:refs/heads/main")
-    git("clone", "-q", "--no-checkout", str(source), str(actor), cwd=Path.home())
-    git("remote", "set-url", "origin", remote, cwd=actor)
-    git("checkout", "-q", "--detach", sha, cwd=actor)
+    copy = Path(state["rehearsal"]["copy"])
+    with only_one(copy):
+        refresh_copy(copy, source, remote)  # 演練時已備好，這裡只補之後新發的文章
+        git("checkout", "-q", "--detach", sha, cwd=copy)
+        git("branch", "-q", "-f", "main", sha, cwd=copy)
+        copy.rename(actor)
 
     target = write_staged(folder, current, actor, sha, facts["version"])
     promotion = current["promotion"] | {
@@ -378,6 +538,7 @@ def command_verify(args: argparse.Namespace) -> None:
 def command_restore(args: argparse.Namespace) -> None:
     folder = release_dir(args.release)
     step = state_of(folder)["step"]
+    need(step not in ("rehearsing", "rehearsal_failed", "rehearsed"), "還沒停機，發文照常，不需要恢復")
     need(step in ("stopping", "stopped", "preparing", "prepared"),
          f"目前步驟是 {step}：換版已開始，請看資料夾內 apply 原件，改用換版工具自己的復原")
     domain = f"gui/{os.getuid()}"
@@ -397,17 +558,18 @@ def command_restore(args: argparse.Namespace) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name, action in (("check", command_check), ("stop", command_stop), ("prepare", command_prepare),
+    for name, action in (("check", command_check), ("rehearse", command_rehearse), ("stop", command_stop), ("prepare", command_prepare),
                          ("apply", command_apply), ("recover", command_recover), ("verify", command_verify),
                          ("restore", command_restore)):
         sub = commands.add_parser(name)
         sub.set_defaults(action=action)
-        if name in ("check", "stop"):
+        if name in ("check", "rehearse"):
             sub.add_argument("--branch", required=True, help="已驗收、要上線的分支")
         else:
             sub.add_argument("--release", help="上線資料夾；預設為最近一次")
-        if name == "stop":
+        if name == "rehearse":
             sub.add_argument("--summary", required=True, help="一句話說明這次改了什麼，會寫進版本紀錄")
+        if name == "stop":
             sub.add_argument("--timeout", type=int, default=1500)
     args = parser.parse_args(argv)
     try:

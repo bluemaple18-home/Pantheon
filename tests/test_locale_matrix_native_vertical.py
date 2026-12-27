@@ -275,7 +275,7 @@ def test_native_create_writer_reviewer_publisher_and_locale_render(
                 _event("deterministic_rejection", findings=json.loads(artifact.read_text()))
         assert status == "complete"
         assert provider_roles == ["writer", "reviewer"]
-        result = publisher.publish_ready_runs(root, queue, state_root, push=False, run_tests=(locale == "en"),
+        result = publisher.publish_ready_runs(root, queue, state_root, push=False, run_tests=True,
                                                release_gate=False)
         _event("publisher", status=result["status"], published=result.get("published"), external_push=False,
                quarantine=publisher._load_ledger(state_root)["quarantined_runs"])

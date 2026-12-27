@@ -513,8 +513,9 @@ PANTHEON_PAGES_SITE="$PWD/dist" .tools/pages-uv/bin/uv run --frozen --python 3.1
 
 ```sh
 P=".venv/bin/python -B scripts/pantheon_site_release.py"
-$P check   --branch <已驗收分支>                      # 唯讀
-$P stop    --branch <已驗收分支> --summary "一句話說明"   # 等服務做完再停，發文自此暫停
+$P check    --branch <已驗收分支>                       # 唯讀
+$P rehearse --branch <已驗收分支> --summary "一句話說明"    # 不停發文；全部通過才准停機
+$P stop                                               # 等服務做完再停，發文自此暫停
 $P prepare                                            # 定版與換版前檢查，尚未上線
 $P apply                                              # 上線；每次只能執行一次
 $P verify                                             # 唯讀讀回
@@ -522,6 +523,10 @@ $P restore                                            # 只限 apply 之前，�
 ```
 
 - 前一版、版號、執行目錄、交易編號都由現場讀出；原件留在 `.work/releases/<時間>-<分支>/`。現役設定也指向這個資料夾，不可清除。
+- `rehearse` 在發文照常時先做完會失敗、會花時間的事：複製整個網站、完整性檢查、發文前檢查、建站與連結檢查、歷史稿件核對、
+  各母語各試發一篇（試發用本機假資料，不碰正式資料、不呼叫模型、不推送）。一次列出全部問題，修好再演練；讀寫採低優先，不與發文搶外接碟。
+- `stop` 只認最近一次通過的演練：內容沒再改、未超過 6 小時、之後主線只多了新文章。任何一項不符就要重新演練，不提供略過選項。
+- 停機後不再複製整個網站，只補演練之後新發的文章；完整歷史由 `plan` 讀一次並封存檔案指紋，`prepare`、`apply` 比對指紋，`recover` 仍完整重讀。
 - `stop` 之前要有 Owner 對這次上線的明確同意；`prepare` 會擋下仍在碰執行目錄的程序。
 
 ## 站內連結與集結頁

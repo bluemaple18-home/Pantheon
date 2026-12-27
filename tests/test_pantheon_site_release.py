@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 import plistlib
 import subprocess
+import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -155,3 +157,194 @@ def test_只恢復舊版分類頁測試且保留其他設定():
     env["PYTEST_ADDOPTS"] = "-q"
     release._restore_publisher_test({"EnvironmentVariables": env})
     assert env["PYTEST_ADDOPTS"] == "-q"
+
+
+def sh(cwd, *command):
+    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *command], cwd=cwd,
+                          check=True, capture_output=True, text=True).stdout.strip()
+
+
+@pytest.fixture
+def site(tmp_path, monkeypatch):
+    """真的 Git：遠端、淺層檔庫（與正式相同）、工作目錄、要上線的分支；只有服務與換版工具是假的。"""
+    for key, value in {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid", "GIT_COMMITTER_NAME": "t",
+                       "GIT_COMMITTER_EMAIL": "t@example.invalid", "GIT_CONFIG_GLOBAL": "/dev/null"}.items():
+        monkeypatch.setenv(key, value)
+    remote, writer, source, root = (tmp_path / name for name in ("remote.git", "writer", "source.git", "root"))
+    sh(tmp_path, "init", "-q", "--bare", "-b", "main", str(remote))
+    sh(tmp_path, "clone", "-q", str(remote), str(writer))
+    sh(writer, "checkout", "-q", "-B", "main")
+    (writer / "scripts").mkdir()
+    (writer / "scripts/check_release_record.py").write_text("print('PASS')\n")
+    (writer / ".gitignore").write_text(".work\n")
+    (writer / "pyproject.toml").write_text('version = "0.3.7"\n')
+    (writer / "package.json").write_text('{"version": "0.3.7"}\n')
+    (writer / "CHANGELOG.md").write_text("## [0.3.7] - x\n\n- 公開文章總數：12\n")
+    for number in range(3):
+        (writer / "article.txt").write_text(str(number))
+        sh(writer, "add", ".")
+        sh(writer, "commit", "-qm", f"chore(content): publish {number}")
+    sh(writer, "push", "-q", "origin", "main")
+    sh(tmp_path, "clone", "-q", "--bare", "--depth", "2", f"file://{remote}", str(source))
+    sh(source, "config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")
+    sh(source, "fetch", "-q", "origin")
+    sh(source, "worktree", "add", "-q", "-b", "feature", str(root), "origin/main")
+    (root / "page.txt").write_text("新首頁")
+    sh(root, "add", ".")
+    sh(root, "commit", "-qm", "feat: 新首頁")
+
+    actors, agents, staged = tmp_path / "actors", tmp_path / "agents", tmp_path / "staged"
+    for path in (actors, agents, staged):
+        path.mkdir()
+    for label in release.manifest.SERVICE_LABELS:
+        (agents / f"{label}.plist").write_bytes(plistlib.dumps({"EnvironmentVariables": {"PATH": "/usr/bin:/bin"}}))
+    current = {"manifest": staged / "formal-manifest.json", "staged": staged, "quiesce": {},
+               "data": {"actor_root": str(actors / "pantheon-release-v7-actor"), "uv_executable": "/usr/bin/true",
+                        "python_executable": "python"},
+               "promotion": {"source_repo": str(source), "expected_remote": str(remote), "staged_plists": [],
+                             "transaction_root": str(tmp_path / "transactions/release-v7")}}
+    calls = []
+    monkeypatch.setattr(release, "ROOT", root)
+    monkeypatch.setattr(release, "AGENTS", agents)
+    monkeypatch.setattr(release, "live", lambda: current)
+    monkeypatch.setattr(release, "loaded", dict)
+    monkeypatch.setattr(release, "blockers", lambda current: [])
+    monkeypatch.setattr(release, "write_staged", lambda *a: staged / "new.json")
+    monkeypatch.setattr(release, "promote", lambda folder, state, action, *a: calls.append(action) or {"plan_digest": "d"})
+    everything = release.rehearsal_checks
+    checks = {}  # 網站與發文檢查另有專屬測試；這裡只真的做備妥新目錄這一項
+    monkeypatch.setattr(release, "rehearsal_checks",
+                        lambda *a: {"備好新目錄": everything(*a)["備好新目錄"], **checks})
+
+    def article(subject="chore(content): publish 新文章", path="article.txt"):
+        sh(writer, "pull", "-q", "origin", "main")
+        (writer / path).write_text(subject)
+        sh(writer, "add", ".")
+        sh(writer, "commit", "-qm", subject)
+        sh(writer, "push", "-q", "origin", "main")
+
+    return SimpleNamespace(root=root, source=source, remote=remote, actors=actors, checks=checks, calls=calls, article=article,
+                           copy=actors / release.COPY_NAME)
+
+
+def rehearse(branch="feature"):
+    release.command_rehearse(argparse.Namespace(branch=branch, summary="換首頁"))
+    return release.release_dir(None)
+
+
+def stop(folder):
+    release.command_stop(argparse.Namespace(release=str(folder), timeout=5))
+
+
+def test_演練到定版只補新文章且新目錄與重新複製一致(site, tmp_path, monkeypatch):
+    before = sh(site.root, "rev-parse", "HEAD")
+    site.article("chore(content): publish 分支切出後才發的文章")
+    folder = rehearse()
+    assert sh(site.root, "rev-parse", "HEAD") == before and not (folder / "trial.noindex").exists()
+    assert not (folder / "scratch.noindex").exists() and site.calls == []
+    site.article()
+    stop(folder)
+    seen = []
+    original = release.git
+    monkeypatch.setattr(release, "git", lambda *a, **k: seen.append(a) or original(*a, **k))
+    release.command_prepare(options(folder))
+    state = release.state_of(folder)
+    actor = Path(state["actor"])
+    assert state["step"] == "prepared" and site.calls == ["quiesce", "plan", "prepare"]
+    assert not any("clone" in command for command in seen), "停機後不應再複製整個網站"
+    assert (actor / "article.txt").read_text() == "chore(content): publish 新文章" and (actor / "page.txt").exists()
+    assert not site.copy.exists() and sh(actor, "status", "--porcelain") == ""
+    fresh = tmp_path / "fresh"
+    sh(tmp_path, "clone", "-q", "--no-checkout", str(site.source), str(fresh))
+    refs = ("for-each-ref", "--format=%(refname) %(objectname)", "refs/heads", "refs/remotes", "refs/tags")
+    same = {line for line in sh(fresh, *refs).splitlines() if "origin/HEAD" not in line}
+    assert {line for line in sh(actor, *refs).splitlines() if "origin/HEAD" not in line} == same
+    assert sh(actor, "rev-parse", "HEAD") == sh(actor, "rev-parse", "main") == state["sha"]
+    assert sh(actor, "config", "remote.origin.url") == str(site.remote)
+    assert not (actor / ".git/objects/info/alternates").exists()
+
+
+def test_演練沒過就停不了發文且一次列出全部問題(site, monkeypatch):
+    def broken(reason):
+        raise release.Stop(reason)
+
+    site.checks.update({"甲": lambda: broken("連結錯"), "乙": lambda: None, "丙": lambda: broken("摘要錯")})
+    with pytest.raises(release.Stop, match="發文沒有受影響") as failure:
+        rehearse()
+    assert "甲：連結錯" in str(failure.value) and "丙：摘要錯" in str(failure.value) and "乙" not in str(failure.value)
+    folder = release.release_dir(None)
+    assert release.state_of(folder)["step"] == "rehearsal_failed" and not (folder / "trial.noindex").exists()
+    monkeypatch.setattr(release, "loaded", lambda: pytest.fail("不應碰服務"))
+    with pytest.raises(release.Stop, match="要先演練通過"):
+        stop(folder)
+    with pytest.raises(release.Stop, match="還沒停機"):
+        release.command_restore(options(folder))
+
+
+def changed(site):
+    (site.root / "page.txt").write_text("又改")
+    sh(site.root, "commit", "-qam", "feat: 又改")
+
+
+def other_release(site):
+    site.article("chore(release): 別人的改版", "page2.txt")
+
+
+def too_old(site):
+    folder = release.release_dir(None)
+    proof = release.state_of(folder)["rehearsal"]
+    release.save(folder, rehearsal=proof | {"at": time.time() - release.REHEARSAL_HOURS * 3600 - 1})
+
+
+def used(site):
+    site.copy.rename(site.actors / "別次換版用掉")
+
+
+@pytest.mark.parametrize("event,reason", [(changed, "又改了內容"), (other_release, "文章以外的修改"),
+                                          (too_old, "已超過"), (used, "不見了")])
+def test_演練後情況變了就不准停機(site, monkeypatch, event, reason):
+    folder = rehearse()
+    event(site)
+    monkeypatch.setattr(release, "loaded", lambda: pytest.fail("不應碰服務"))
+    with pytest.raises(release.Stop, match=reason):
+        stop(folder)
+    assert release.state_of(folder)["step"] == "rehearsed" and not (folder / "plists-before").exists()
+
+
+def test_兩個換版流程不能同時用備用目錄(site):
+    with release.only_one(site.copy), pytest.raises(release.Stop, match="另一個換版流程"):
+        rehearse()
+
+
+def test_上次複製中斷的殘留不會被當成備好的目錄(site):
+    partial = site.copy.with_suffix(".partial.noindex")
+    partial.mkdir()
+    (partial / "半成品").touch()
+    rehearse()
+    assert not partial.exists() and not (site.copy / "半成品").exists() and (site.copy / "article.txt").exists()
+
+
+def test_上次演練被強制中斷的暫存會在下次清掉且紀錄保留(site):
+    old = site.root / ".work/releases/20260101-000000-old"
+    (old / "scratch.noindex").mkdir(parents=True)
+    sh(site.root, "worktree", "add", "-q", "--detach", str(old / "trial.noindex"), "HEAD")
+    release.save(old, step="rehearsing")
+    rehearse()
+    assert not (old / "trial.noindex").exists() and not (old / "scratch.noindex").exists()
+    assert release.state_of(old)["step"] == "rehearsing"
+
+
+def test_演練涵蓋每種語言與停機後才會遇到的檢查(tmp_path):
+    current = {"data": {"uv_executable": "uv"}, "promotion": {}}
+    (tmp_path / "agents").mkdir()
+    (tmp_path / "agents/com.pantheon.agy-content-publisher.plist").write_bytes(plistlib.dumps(
+        {"EnvironmentVariables": {"PATH": "/svc", "PANTHEON_RUNTIME_QUEUE_ROOT": "/正式"}}))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(release, "AGENTS", tmp_path / "agents")
+        patch.setenv("PANTHEON_RUNTIME_PUBLISHER_STATE_ROOT", "/正式")
+        names = set(release.rehearsal_checks(current, tmp_path, tmp_path, tmp_path, tmp_path))
+        environment = release.trial_environment(current, tmp_path)
+    assert {f"試發 {locale}" for locale in release.NATIVE_LOCALES} <= names
+    assert {"備好新目錄", "發文前檢查", "網站建置與連結", "歷史稿件核對"} <= names
+    assert environment["PATH"] == "/svc" and environment["TMPDIR"] == str(tmp_path)
+    assert "/正式" not in environment.values(), "試發不得碰正式資料"
