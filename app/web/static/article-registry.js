@@ -2685,6 +2685,8 @@ import { AGY_AUTO_NEW_V1_20261227_050_01_ARTICLE_RECORDS } from "./article-expan
 
 import { AGY_AUTO_NEW_V1_20261227_068_01_ARTICLE_RECORDS } from "./article-expansion-agy-auto-new-v1-20261227-068-01.js?v=agy-auto-new-v1-20261227-068-01";
 
+import { AGY_AUTO_NEW_V1_20261227_097_01_ARTICLE_RECORDS } from "./article-expansion-agy-auto-new-v1-20261227-097-01.js?v=agy-auto-new-v1-20261227-097-01";
+
 export const ARTICLE_REGISTRY = [
   {
     id: "MBTI-BASE-01",
@@ -5637,6 +5639,7 @@ export const ARTICLE_REGISTRY = [
   ...AGY_AUTO_NEW_V1_20261227_045_01_ARTICLE_RECORDS,
   ...AGY_AUTO_NEW_V1_20261227_050_01_ARTICLE_RECORDS,
   ...AGY_AUTO_NEW_V1_20261227_068_01_ARTICLE_RECORDS,
+  ...AGY_AUTO_NEW_V1_20261227_097_01_ARTICLE_RECORDS,
 ];
 
 function withExpansion50DDate(article) {
