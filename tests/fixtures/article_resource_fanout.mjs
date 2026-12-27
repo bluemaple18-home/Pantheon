@@ -149,12 +149,14 @@ class Element {
   replaceChildren(...items) { this.children = items; }
   insertBefore(item) { this.children.push(item); }
   setAttribute(key, value) { this[key] = value; }
+  getAttribute(key) { return this[key] ?? null; }
 }
-async function render(content, payload, pathname = content?.canonicalPath || pair[0], hydrationEntry = false) {
+async function render(content, payload, pathname = content?.canonicalPath || pair[0], hydrationEntry = false, cover = null) {
   const nodes = new Map();
   const redirects = [];
   const document = { body: new Element("body"), head: new Element("head"), documentElement: new Element("html"),
     querySelector(selector) {
+      if (selector === "img.article-cover") return cover;
       if (selector === "#article-hydration") return payload === undefined ? null : { textContent: payload };
       if (!nodes.has(selector)) {
         const node = new Element();
@@ -185,6 +187,15 @@ for (const pathname of pair) {
   const content = expected[pathname];
   const baseline = await render(content);
   const hydrated = await render(content, envelope(pathname, content));
+  const articleImage = (page) => JSON.parse(page.result.nodes.find(([selector]) => selector === "#article-jsonld")[1].textContent).image;
+  assert.equal(articleImage(hydrated), origin + "/static/pantheon-orb-alpha-poster.webp");
+  const cover = Object.assign(new Element("img"), {
+    src: "/static/article-covers/example.webp", width: "1280", height: "720", alt: "文章封面",
+  });
+  const covered = await render(content, envelope(pathname, content), pathname, false, cover);
+  assert.deepEqual(articleImage(covered), {
+    "@type": "ImageObject", url: origin + cover.src, width: 1280, height: 720, caption: cover.alt,
+  });
   assert.equal(baseline.dynamics, 1); assert.equal(hydrated.dynamics, 0);
   assert.equal(hydrated.modules, 3);
   assert.deepEqual(hydrated.result, baseline.result, "原 Chrome/nav/tag/FAQ/SEO/hreflang 不變");

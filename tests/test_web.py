@@ -4610,6 +4610,8 @@ def _fanout_article(path=FANOUT_PATHS[0]):
 
 @pytest.fixture
 def _fanout_renderer(monkeypatch):
+    from app.article_covers import cover_image, render_cover
+
     calls = []
     index = {p: _fanout_metadata(p) for p in FANOUT_PATHS}
 
@@ -4620,7 +4622,8 @@ def _fanout_renderer(monkeypatch):
         return SimpleNamespace(stdout=json.dumps(index))
 
     monkeypatch.setattr(pipeline, "_run_registry_node_script", run)
-    ns = {"lru_cache": lru_cache, "Path": Path, "json": json, "html": html, "re": re,
+    ns = {"cover_image": cover_image, "render_cover": render_cover,
+          "lru_cache": lru_cache, "Path": Path, "json": json, "html": html, "re": re,
           "Any": Any, "urlsplit": __import__("urllib.parse", fromlist=["urlsplit"]).urlsplit,
           "WEB_DIR": FANOUT_ROOT / "app/web", "SITE_ORIGIN": FANOUT_ORIGIN,
           "ARTICLE_PUBLISHED_DATE": "2026-07-10", "ARTICLE_UPDATED_DATE": "2026-07-12",
@@ -4720,6 +4723,7 @@ def test_article_fanout_metadata_cache_is_bound_to_source_root(_fanout_renderer,
 def test_article_fanout_original_generator_single_article_seam(_fanout_renderer):
     ns, calls, _ = _fanout_renderer
     gen = {"Any": Any, "html": html, "json": json, "re": re, "pipeline": pipeline,
+           "cover_image": ns["cover_image"],
            "SITE_ORIGIN": FANOUT_ORIGIN, "render_article_shell_from_meta": ns["render_article_shell_from_meta"]}
     _fanout_load_functions("scripts/prerender_article_shells.py", ["_json_script", "_replace_section", "render_article_specific_shell"], gen)
     for path in FANOUT_PATHS:
