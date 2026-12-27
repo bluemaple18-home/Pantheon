@@ -186,13 +186,21 @@ def only_one(copy: Path) -> Iterator[None]:
 
 
 def refresh_copy(copy: Path, source: Path, remote: str) -> None:
-    """沒有備用目錄就完整複製一次，之後只補差異；不觸發 Git 背景整理，檢查過的檔案才不會又變。"""
+    """沒有備用目錄就先建一份，之後只補差異；不觸發 Git 背景整理，檢查過的檔案才不會又變。
+
+    歷史用檔案系統的瞬間複本（各自獨立，不是連結）：git clone 遇到淺層來源會把整份歷史重新打包，搶走發文的外接碟。
+    """
     if not copy.exists():
         partial = copy.with_suffix(".partial.noindex")
         if partial.exists():  # 上次複製中斷的殘留，只有本工具會建立這個名稱
             shutil.rmtree(partial)
-        run(*YIELD, "git", "clone", "-q", "--no-checkout", str(source), str(partial), cwd=Path.home())
-        git("remote", "set-url", "origin", remote, cwd=partial)
+        run("git", "init", "-q", "-b", "main", str(partial), cwd=Path.home())
+        git("remote", "add", "origin", remote, cwd=partial)
+        objects, shallow = (Path(git("rev-parse", "--path-format=absolute", "--git-path", name, cwd=source))
+                            for name in ("objects", "shallow"))
+        run("cp", "-cR", f"{objects}/", str(partial / ".git/objects"))
+        if shallow.exists():
+            shutil.copy2(shallow, partial / ".git/shallow")
         partial.rename(copy)
     git("-c", "gc.auto=0", "-c", "maintenance.auto=false", "fetch", "-q", "--prune", "--tags", "--force", str(source),
         "+refs/heads/*:refs/remotes/origin/*", cwd=copy)

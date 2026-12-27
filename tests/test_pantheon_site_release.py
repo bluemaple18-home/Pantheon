@@ -245,13 +245,13 @@ def test_演練到定版只補新文章且新目錄與重新複製一致(site, t
     site.article()
     stop(folder)
     seen = []
-    original = release.git
-    monkeypatch.setattr(release, "git", lambda *a, **k: seen.append(a) or original(*a, **k))
+    original = release.run
+    monkeypatch.setattr(release, "run", lambda *a, **k: seen.append(a) or original(*a, **k))
     release.command_prepare(options(folder))
     state = release.state_of(folder)
     actor = Path(state["actor"])
     assert state["step"] == "prepared" and site.calls == ["quiesce", "plan", "prepare"]
-    assert not any("clone" in command for command in seen), "停機後不應再複製整個網站"
+    assert not any({"cp", "clone", "init"} & set(command) for command in seen), "停機後不應再複製整個網站"
     assert (actor / "article.txt").read_text() == "chore(content): publish 新文章" and (actor / "page.txt").exists()
     assert not site.copy.exists() and sh(actor, "status", "--porcelain") == ""
     fresh = tmp_path / "fresh"
@@ -322,6 +322,15 @@ def test_上次複製中斷的殘留不會被當成備好的目錄(site):
     (partial / "半成品").touch()
     rehearse()
     assert not partial.exists() and not (site.copy / "半成品").exists() and (site.copy / "article.txt").exists()
+
+
+def test_備好的歷史是獨立檔案不和來源共用(site):
+    rehearse()
+    ours = {path.name: path.stat().st_ino for path in (site.copy / ".git/objects").rglob("*") if path.is_file()}
+    source = {path.name: path.stat().st_ino for path in (site.source / "objects").rglob("*") if path.is_file()}
+    assert set(source) <= set(ours) and not set(source.values()) & set(ours.values())
+    assert (site.copy / ".git/shallow").read_text() == (site.source / "shallow").read_text()
+    assert sh(site.copy, "remote", "get-url", "origin") == str(site.remote)
 
 
 def test_上次演練被強制中斷的暫存會在下次清掉且紀錄保留(site):
