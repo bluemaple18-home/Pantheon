@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import xml.etree.ElementTree as ET
 
 import pytest
 
@@ -30,7 +31,7 @@ from main import (
     article_updated_date,
 )
 from scripts.competitor_seo_tool import endpoint_label
-from scripts.pantheon_locales import SITE_LOCALES, language_menu_html
+from scripts.pantheon_locales import NATIVE_LOCALES, SITE_LOCALES, language_menu_html
 from scripts.prerender_article_shells import (
     ARTICLE_PRERENDER_REWRITE,
     LEGACY_REDIRECTS,
@@ -2188,9 +2189,11 @@ def test_prerender_articles_have_non_visible_internal_link_clusters() -> None:
         links = article["internal_links"]
         article_links = [link for link in links if link["href"] in valid_article_routes]
         same_category_links = [link for link in article_links if link["href"].split("/")[2] == category]
-        if route.startswith(("/en/", "/ja/", "/ko/")):
-            prefix = "/" + route.strip("/").split("/")[0] + "/articles"
-            assert len(links) >= 2
+        locale = route.strip("/").split("/", 1)[0]
+        if locale in NATIVE_LOCALES:
+            prefix = f"/{locale}/articles"
+            # 每個語言的第一篇也必須連回自己的首頁和分類頁。
+            assert {prefix, f"{prefix}/{article['product_hub']}"} <= {link["href"] for link in links}, route
             assert all(link["href"] == prefix or link["href"].startswith(prefix + "/") for link in links)
             assert all(link["href"] in valid_article_routes or link["href"] in {prefix, prefix + "/" + article["product_hub"]} for link in links)
             continue
@@ -4232,7 +4235,7 @@ def test_foundation_ai_and_feed_endpoints_are_served() -> None:
     feed = client.get("/feed/")
     feed_xml = client.get("/feed.xml")
     feed_file = Path("app/web/feed.xml").read_text()
-    feed_links = re.findall(r"<link>(https://www\.mysticpantheon\.com/(?:en/|ja/|ko/)?articles/[^<]+)</link>", feed_file)
+    feed_links = [item.findtext("link") for item in ET.fromstring(feed_file).findall("./channel/item")]
     expected_feed_links = [f"https://www.mysticpantheon.com{article['route']}" for article in PRERENDER_ARTICLES]
 
     assert llms.status_code == 200
