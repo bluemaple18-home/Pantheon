@@ -112,6 +112,11 @@ def barrier_path(staged: Path) -> Path:
     return Path(paths.pop())
 
 
+def working() -> bool:
+    """七個服務都在，而且啟動閘門已放行；只有載入時服務不會真的工作。"""
+    return set(loaded()) == set(manifest.SERVICE_LABELS) and barrier_path(live()["staged"]).is_file()
+
+
 def blockers(current: dict[str, Any]) -> list[str]:
     """服務停妥後，還有誰在碰執行目錄；換版工具會把這些算成沒停乾淨。"""
     roots = [current["data"]["actor_root"], str(Path(current["data"]["queue_root"]).parent)]
@@ -190,7 +195,7 @@ def only_one(copy: Path, release: Path | None = None) -> Iterator[None]:
         handle.seek(0)
         owner = Path(handle.read() or "/")
         if owner != release and (owner / "state.json").exists():
-            need(state_of(owner)["step"] not in UNFINISHED or set(loaded()) == set(manifest.SERVICE_LABELS),
+            need(state_of(owner)["step"] not in UNFINISHED or working(),
                  f"另一個換版已停機、還沒做完，先完成或恢復它：{owner}")
         if release and owner != release:
             handle.truncate(0)
@@ -201,10 +206,16 @@ def only_one(copy: Path, release: Path | None = None) -> Iterator[None]:
 
 @contextmanager
 def my_turn(value: str | None) -> Iterator[tuple[Path, dict[str, Any]]]:
-    """先拿到鎖才讀目前步驟，兩邊同時操作時不會各自以為輪到自己。"""
+    """先拿到鎖才讀目前步驟，兩邊同時操作時不會各自以為輪到自己。
+
+    本工具被強制終止後，它啟動的換版程序和推送仍可能在跑，那時鎖已放開，要另外確認。
+    """
     folder = release_dir(value)
     with only_one(Path(state_of(folder)["copy"]), folder):
-        yield folder, state_of(folder)
+        state = state_of(folder)
+        running = run("pgrep", "-f", f"{folder}/request-|refs/tags/v0.3.{state.get('version')}:", check=False)
+        need(not running, f"上一步的換版程序還在執行（{running.split()}），等它結束再試")
+        yield folder, state
 
 
 def build_copy(copy: Path, source: Path, remote: str) -> None:
@@ -601,12 +612,7 @@ def command_verify(args: argparse.Namespace) -> None:
 
 def not_yet_pushed(folder: Path, state: dict[str, Any]) -> bool:
     """apply 在推送前就失敗：主線、標籤、現場設定都沒變，等於還沒換版，可以恢復舊服務。"""
-    if state["step"] != "applying":
-        return False
-    # 換版程序和它送出的推送是兩個獨立程序，任一個還在就不能當作沒推。
-    if run("pgrep", "-f", f"{folder / 'request-promotion.json'}|refs/tags/v0.3.{state['version']}:", check=False):
-        return False
-    return (git("ls-remote", "origin", "refs/heads/main", f"refs/tags/v0.3.{state['version']}").split()
+    return (state["step"] == "applying" and git("ls-remote", "origin", "refs/heads/main", f"refs/tags/v0.3.{state['version']}").split()
             == [state["base"], "refs/heads/main"] and not barrier_path(folder / "staged").exists()
             and all((folder / "plists-before" / f"{label}.plist").read_bytes() == (AGENTS / f"{label}.plist").read_bytes()
                     for label in manifest.SERVICE_LABELS))

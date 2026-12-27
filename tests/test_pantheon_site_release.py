@@ -47,7 +47,7 @@ def test_主線變動時不換版(folder, monkeypatch):
 @pytest.mark.parametrize("step", ["applied", "restored"])
 def test_換版開始後不能用停機前設定覆蓋(folder, monkeypatch, step):
     release.save(folder, step=step)
-    monkeypatch.setattr(release, "run", lambda *a, **k: pytest.fail("不應碰服務"))
+    monkeypatch.setattr(release, "run", lambda *a, **k: "" if a[0] == "pgrep" else pytest.fail("不應碰服務"))
     with pytest.raises(release.Stop):
         release.command_restore(options(folder))
 
@@ -89,7 +89,7 @@ def test_換版在推送前失敗才能恢復舊服務(folder, tmp_path, monkeyp
         release.command_restore(options(folder))
         assert len(started) == 7 and release.state_of(folder)["step"] == "restored"
     else:
-        with pytest.raises(release.Stop, match="換版已開始"):
+        with pytest.raises(release.Stop, match="換版已開始|還在執行"):
             release.command_restore(options(folder))
         assert not started and release.state_of(folder)["step"] == "applying"
 
@@ -173,7 +173,7 @@ def test_收尾只讓空等閘門的服務退場(folder, monkeypatch, opened):
     release.save(folder, step="applying", sha="new")
     monkeypatch.setattr(release, "git", lambda *a, **k: "new\trefs/heads/main")
     monkeypatch.setattr(release, "loaded", lambda: {"com.pantheon.one": "1"})
-    monkeypatch.setattr(release, "run", lambda *a, **k: stopped.append(a))
+    monkeypatch.setattr(release, "run", lambda *a, **k: "" if a[0] == "pgrep" else stopped.append(a))
     monkeypatch.setattr(release, "promote", lambda *a, **k: calls.append(a[2]) or {"status": "POSTCHECK_PENDING"})
     release.command_recover(options(folder))
     assert calls == ["recover"] and len(stopped) == (0 if opened else 1)
@@ -186,7 +186,7 @@ def test_主線不同版時不收尾(folder, monkeypatch):
     staged_with_barrier(folder)
     release.save(folder, step="applying", sha="new")
     monkeypatch.setattr(release, "git", lambda *a, **k: "other\trefs/heads/main")
-    monkeypatch.setattr(release, "run", lambda *a, **k: pytest.fail("不應碰服務"))
+    monkeypatch.setattr(release, "run", lambda *a, **k: "" if a[0] == "pgrep" else pytest.fail("不應碰服務"))
     monkeypatch.setattr(release, "promote", lambda *a, **k: pytest.fail("不應呼叫換版"))
     with pytest.raises(release.Stop, match="主線不是這一版"):
         release.command_recover(options(folder))
@@ -404,7 +404,23 @@ def test_別的步驟還在跑時上線收尾恢復都不能動(site, monkeypatc
     assert release.state_of(folder)["step"] == "applying"
 
 
-def test_上線中斷會擋住別次演練_服務都回來就不再擋(site, monkeypatch):
+def test_換版程序還活著時不能收尾或恢復(site, monkeypatch):
+    folder = rehearse()
+    release.save(folder, step="applying", version=8)
+    monkeypatch.setattr(release, "promote", lambda *a: pytest.fail("不應換版"))
+    monkeypatch.setattr(release, "loaded", lambda: pytest.fail("不應碰服務"))
+    for argument in (f"{folder}/request-promotion.json", "refs/tags/v0.3.8:refs/tags/v0.3.8"):
+        child = subprocess.Popen(["python3", "-c", "import time; time.sleep(30)", argument])
+        try:
+            for command in (release.command_recover, release.command_restore):
+                with pytest.raises(release.Stop, match="還在執行"):
+                    command(options(folder))
+        finally:
+            child.kill()
+            child.wait()
+
+
+def test_上線中斷會擋住別次演練_服務真的在工作才不再擋(site, tmp_path, monkeypatch):
     folder = rehearse()
     stop(folder)
     release.save(folder, step="applying")
@@ -412,6 +428,13 @@ def test_上線中斷會擋住別次演練_服務都回來就不再擋(site, mon
     with pytest.raises(release.Stop, match="另一個換版已停機"):
         rehearse()
     monkeypatch.setattr(release, "loaded", lambda: dict.fromkeys(release.manifest.SERVICE_LABELS, "-"))
+    (tmp_path / "gate").mkdir()
+    barrier = staged_with_barrier(tmp_path / "gate")
+    current = release.live() | {"staged": tmp_path / "gate/staged"}
+    monkeypatch.setattr(release, "live", lambda: current)
+    with pytest.raises(release.Stop, match="另一個換版已停機"):
+        rehearse()  # 都載入了，但還在等啟動閘門
+    barrier.touch()
     rehearse()
 
 
