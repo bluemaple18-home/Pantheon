@@ -327,7 +327,9 @@ def test_collections_preserve_cards_body_and_public_hub(pages_site):
             assert 'class="content-hero-actions ui-actions"' in markup
         else:
             assert re.search(r'<a href="/articles/[^"]+">', body)
-            assert len(re.findall(r'<ul class="article-link-list[^"]*">', body)) == 1
+            # 一個正文區塊可依主題分成多份文章清單。
+            assert len(re.findall(r'<section[^>]+data-article-body>', markup)) == 1
+            assert re.search(r'<ul class="article-link-list[^"]*">', body)
     index = (pages_site / "articles.html").read_text()
     assert re.findall(r'<script type="module" src="(/static/[^?]+)', index) == ["/static/articles.js"]
     assert 'href="/articles/fortune' in index

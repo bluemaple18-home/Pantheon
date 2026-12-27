@@ -559,7 +559,7 @@ body.article-screen .article-footer-nav a:hover { color: var(--rf-gold-bright); 
   body.articles-hub-screen .content-first-home { gap: 56px; padding-top: 0; }
   body.articles-hub-screen .content-hero { grid-template-columns: minmax(0, 1fr); gap: 12px; min-height: 0; }
   body.articles-hub-screen .content-hero > .content-topic-panel { display: contents; }
-  body.articles-hub-screen .content-hero [data-pantheon-motion-visual] { order: -1; width: 100%; max-width: 420px; margin: 0 auto; aspect-ratio: 1 / 0.82; }
+  body.articles-hub-screen .content-hero [data-pantheon-motion-visual] { order: -1; width: 100%; max-width: 420px; margin: 0 auto; aspect-ratio: 1 / 0.82; overflow-x: clip; overflow-clip-margin: 20px; }
   body.articles-hub-screen .content-hero > .content-topic-panel > span { margin-top: 24px; }
   body.articles-hub-screen .content-hero > .content-topic-panel nav { grid-template-columns: minmax(0, 1fr); }
   .pantheon-orb { width: 118%; }
