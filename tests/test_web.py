@@ -1878,12 +1878,18 @@ def test_cloudflare_pages_wildcard_rewrite_uses_prerendered_product_hubs() -> No
         assert '"@type":"CollectionPage"' in html
         assert '"hasPart":[' in html
         assert html.count('class="home-article-card"') == 12
+        card_routes = re.findall(r'<a class="home-article-card"[^>]* href="([^"]+)"', html)
+        assert len(card_routes) == 12 and all(path.startswith("/articles/") for path in card_routes), route
         assert 'data-prerender-internal-links' in html
         assert '<section class="article-prerender-links" aria-label="文章內鏈" hidden' in html
 
     tarot_html = Path("app/web/seo/articles/tarot/index.html").read_text()
     assert tarot_html.count('class="home-article-card"') == 12
-    tarot_routes = [article["route"] for article in PRERENDER_ARTICLES if article["product_hub"] == "tarot"]
+    # 中文分類頁的首尾文章只取自中文清單，外語文章另有各自的分類頁。
+    tarot_routes = [
+        article["route"] for article in PRERENDER_ARTICLES
+        if article["product_hub"] == "tarot" and article["route"].startswith("/articles/")
+    ]
     assert f'href="{tarot_routes[0]}"' in tarot_html
     assert f'href="{tarot_routes[-1]}"' in tarot_html
     assert 'href="/articles/love/love-0012"' in tarot_html
