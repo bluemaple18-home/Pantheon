@@ -2470,8 +2470,28 @@ def _pg_window_pair(request, old, new):
                 "attended capacity window manifest authority differs")
 
 
-def _pg_spec(request: PublisherGuardRequest, commands, *, receipt=None, restoring=False) -> dict[str, Any]:
-    """所有封印均唯讀；不建立 txnroot、barrier 或 readiness。"""
+def _pg_git_files(actor: Path) -> dict[str, Any]:
+    """新目錄 Git 資料的檔案指紋；plan 讀完整份歷史後封存，後續步驟據此證明檔案沒有變。"""
+    root, rows = actor / ".git", []
+    for name in ("HEAD", "index", "packed-refs", "shallow", "objects", "refs"):
+        top = root / name
+        if not os.path.lexists(top):
+            continue
+        for path in [top, *sorted(top.rglob("*"))] if top.is_dir() and not top.is_symlink() else [top]:
+            info = path.lstat()
+            if stat.S_ISDIR(info.st_mode):
+                continue
+            _pg_require(stat.S_ISREG(info.st_mode), "actor git data must be regular files")
+            rows.append([str(path.relative_to(root)), info.st_dev, info.st_ino, info.st_size,
+                         info.st_mtime_ns, info.st_ctime_ns])
+    return {"count": len(rows), "digest": _json_digest({"files": rows})}
+
+
+def _pg_spec(request: PublisherGuardRequest, commands, *, receipt=None, restoring=False, integrity_sealed=False) -> dict[str, Any]:
+    """所有封印均唯讀；不建立 txnroot、barrier 或 readiness。
+
+    integrity_sealed 只給緊接著比對封存 plan 的步驟：同一份 Git 檔案已在 plan 完整讀過，不再重讀。
+    """
     activation = _pg_activation()
     _pg_require(type(request.controlled_quiesce) is bool, "controlled_quiesce must be an explicit boolean")
     _pg_require(type(request.capacity_stop_handoff) is bool, "capacity_stop_handoff must be an explicit boolean")
@@ -2558,7 +2578,10 @@ def _pg_spec(request: PublisherGuardRequest, commands, *, receipt=None, restorin
     for module_name, digest in helpers.items():
         _pg_require(file_sha256(actor / "scripts" / (module_name.rsplit(".", 1)[-1] + ".py")) == digest,
                     "actor activation helper version mismatch")
-    _pg_git(commands, actor, "fsck", "--full", "--no-reflogs")
+    git_files = _pg_git_files(actor)
+    if not integrity_sealed:
+        _pg_git(commands, actor, "fsck", "--full", "--no-reflogs")
+        _pg_require(_pg_git_files(actor) == git_files, "actor git data changed during integrity check")
     _pg_require(_pg_git(commands, request.source_repo, "config", "--get", "remote.origin.url")
                 == request.expected_remote, "source origin mismatch")
     _pg_require(_pg_git(commands, request.source_repo, "rev-parse", request.target_sha + "^{commit}")
@@ -2649,7 +2672,7 @@ def _pg_spec(request: PublisherGuardRequest, commands, *, receipt=None, restorin
         "capacity_receipt": capacity_identity,
         "old_manifest": activation.capture_file_identity(request.old_manifest_path),
         "manifest": activation.capture_file_identity(request.new_manifest_path),
-        "manifest_digest": new["manifest_digest"], "actor_root": str(actor),
+        "manifest_digest": new["manifest_digest"], "actor_root": str(actor), "actor_git_files": git_files,
         "state_root": str(state), "ready_root": str(ready_root), "barrier": str(barrier),
         "shutdown_lease": activation.capture_file_identity(state / "runtime-work.lock"),
         **({"release": release} if release is not None else {}),
@@ -3809,8 +3832,12 @@ def _pg_rebound_producer_environment(current, target, previous, following):
 
 def plan_publisher_guard(request: PublisherGuardRequest, *, runner=None) -> dict[str, Any]:
     """預設唯讀；封印實際入口、controller 與全部 staged authority。"""
+    return _pg_plan(request, runner=runner)
+
+
+def _pg_plan(request: PublisherGuardRequest, *, runner=None, integrity_sealed=False) -> dict[str, Any]:
     commands = _PublisherGuardCommands(request, runner=runner)
-    plan = _pg_spec(request, commands)
+    plan = _pg_spec(request, commands, integrity_sealed=integrity_sealed)
     if request.controlled_quiesce:
         _pg_require(plan["quiesce"] == _pg_q_proof(request, commands), "quiesce plan authority mismatch")
     _pg_require(_pg_remote(request, commands, expected_release=plan.get("release"))["status"] == "OLD",
@@ -3882,7 +3909,8 @@ def plan_publisher_guard(request: PublisherGuardRequest, *, runner=None) -> dict
 def _pg_prepare(request: PublisherGuardRequest, *, expected_plan_digest: str, runner=None):
     """任何 source 推送前封存恢復資料及 explicit push_source；prepare 本身不推送。"""
     activation = _pg_activation()
-    result = plan_publisher_guard(request, runner=runner)
+    # 摘要含 Git 檔案指紋；與 plan 相同才算沿用那次完整性檢查。
+    result = _pg_plan(request, runner=runner, integrity_sealed=True)
     _pg_require(result["plan_digest"] == expected_plan_digest, "expected plan digest mismatch")
     if request.controlled_quiesce:
         receipt = activation.load_action_receipt(_pg_receipt_path(request))
@@ -4794,7 +4822,7 @@ def _pg_run_locked(request, *, expected_plan_digest, runner, recovering):
             restoring = recovering and published and request.attended_capacity_window is not None
             static = _pg_spec(request, commands,
                               receipt=receipt if request.capacity_stop_handoff or _pg_preservation_required(request) else None,
-                              restoring=restoring)
+                              restoring=restoring, integrity_sealed=not recovering)
             sealed = {key: value for key, value in receipt["plan"].items()
                       if key not in {"old_plists", "initial_services", "previous_authorities", "previous_disabled", "startup_semantics"}}
             _pg_require(static == sealed, "sealed actor/manifest/controller/input drift")

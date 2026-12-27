@@ -1008,6 +1008,46 @@ class PublisherGuardControllerUnit(unittest.TestCase):
                             if argv[-3:] != ["fsck", "--full", "--no-reflogs"]))
         self.assertEqual(self.runner.mutations(), [])
 
+    def _integrity_checks(self):
+        return sum(argv[-3:] == ["fsck", "--full", "--no-reflogs"] for argv in self.runner.commands)
+
+    def test_full_history_is_read_once_then_only_compared(self):
+        (self.actor / ".git/objects/pack").mkdir(parents=True)
+        (self.actor / ".git/objects/pack/a.pack").write_bytes(b"history")
+        self.prepare()
+        self.assertEqual(self._integrity_checks(), 1)
+        self.apply()
+        self.assertEqual(self._integrity_checks(), 1)
+        # 中斷後才收尾可能已隔很久，仍完整重讀。
+        self.recover()
+        self.assertEqual(self._integrity_checks(), 2)
+
+    def test_changed_git_files_are_refused_after_the_single_read(self):
+        pack = self.actor / ".git/objects/pack/a.pack"
+        pack.parent.mkdir(parents=True)
+        pack.write_bytes(b"history")
+        digest = controller.plan_publisher_guard(self.request, runner=self.runner)["plan_digest"]
+        pack.write_bytes(b"changed history")
+        with self.assertRaisesRegex(controller.PromotionError, "expected plan digest mismatch"):
+            controller.prepare_publisher_guard(self.request, expected_plan_digest=digest, runner=self.runner)
+        self.assertFalse(self.request.transaction_root.exists())
+        self.prepare()
+        (self.actor / ".git/objects/pack/b.pack").write_bytes(b"added")
+        with self.assertRaisesRegex(controller.PromotionError, "input drift"):
+            self.apply()
+        self.assertEqual(self.runner.mutations(), [])
+
+    def test_git_files_changing_during_the_read_are_refused(self):
+        pack = self.actor / ".git/objects/a.pack"
+        pack.parent.mkdir(parents=True)
+        pack.write_bytes(b"history")
+        def runner(argv, *, timeout):
+            if argv[-3:] == ["fsck", "--full", "--no-reflogs"]:
+                pack.write_bytes(b"rewritten history")
+            return self.runner(argv, timeout=timeout)
+        with self.assertRaisesRegex(controller.PromotionError, "changed during integrity check"):
+            controller.plan_publisher_guard(self.request, runner=runner)
+
     def test_full_history_fsck_still_obeys_total_deadline(self):
         observed = []
         def runner(argv, *, timeout):
