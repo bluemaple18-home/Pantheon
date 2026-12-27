@@ -2,6 +2,15 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.2037] - 2026-12-27
+
+- Release tag：`v0.3.2037`
+- 公開文章總數：1376
+- 發布範圍：第八版六語首頁整合四面相浮雕、符文球、獨立外圈與塔羅翻牌。不含新文章，寫法規範與審稿標準不變。
+- 內容：整合第八版六語首頁浮雕、符文球、三維外圈和翻牌，保留最新發文
+- 驗證：專項測試、回歸與未修改主線對照、release record gate。
+- 證據：`/Volumes/VibeCode/Development/Codex-Worktrees/pantheon-lock-hold-20261225/.work/releases/20261227-165809-codex-pantheon-home-v8-live-20261227`
+
 ## [0.3.2036] - 2026-12-27
 
 - Release tag：`v0.3.2036`
