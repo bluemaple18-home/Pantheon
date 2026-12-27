@@ -25,7 +25,7 @@ def locations(path):
 
 
 def test_partition_preserves_source_and_extensions(tmp_path):
-    paths = ["/articles", "/en/a", "/ja/b", "/ko/c", "/enough"]
+    paths = ["/articles", *(f"/{code}/a" for code in LOCALES if code != "zh-Hant"), "/enough"]
     original = write_source(tmp_path, paths)
     split_sitemap(tmp_path)
     assert (tmp_path / "sitemap.xml").read_bytes() == original

@@ -9,6 +9,7 @@ import pytest
 
 from scripts import article_internal_links as links
 from scripts import article_link_terms as terms
+from scripts.pantheon_locales import NATIVE_LOCALES
 
 ROOT = Path(__file__).resolve().parents[1]
 TYPES = terms.MBTI_TYPES
@@ -57,7 +58,9 @@ def web(tmp_path):
     make_topic(tmp_path, "zh-Hant", "mbti", [f"{base}0005"])
     for locale, title, text in (("en", "INFJ and INTJ at work", "INFJ and INTJ differ in MBTI terms."),
                                 ("ja", "INFJとINTJの相性", "INFJとINTJはMBTIで違います。"),
-                                ("ko", "INFJ와 INTJ 궁합", "INFJ와 INTJ는 MBTI에서 다릅니다.")):
+                                ("ko", "INFJ와 INTJ 궁합", "INFJ와 INTJ는 MBTI에서 다릅니다."),
+                                ("es", "INFJ y INTJ en el trabajo", "INFJ y INTJ difieren según el MBTI."),
+                                ("th", "INFJ กับ INTJ ในที่ทำงาน", "INFJ กับ INTJ ต่างกันในมุมของ MBTI")):
         paths = [f"/{locale}/articles/personality/personality-{n}" for n in range(4000, 4006)]
         for path in paths:
             make_article(tmp_path, path, title, [text], locale=locale)
@@ -97,7 +100,7 @@ def test_配對文章連到兩個入口文章與主題頁(web):
     assert sub["inlineLinks"][0] == {"section": 0, "paragraph": 0, "start": 11, "text": "INFJ", "href": "/articles/personality/personality-0007"}
 
 
-@pytest.mark.parametrize("locale", ["en", "ja", "ko"])
+@pytest.mark.parametrize("locale", NATIVE_LOCALES)
 def test_其他語言沒有入口文章時連到同語言主題頁的分組(web, locale):
     links.apply_internal_links(web)
     _, content = read(web, f"/{locale}/articles/personality/personality-4000")

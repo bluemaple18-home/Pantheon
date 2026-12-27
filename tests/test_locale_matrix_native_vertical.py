@@ -16,6 +16,7 @@ from scripts import agy_gemini_outbox as outbox
 from scripts import agy_gemini_runner as runner
 from scripts import agy_seo_copy_pipeline as pipeline
 from scripts import agy_multilingual_pipeline as multilingual
+from scripts.pantheon_locales import NATIVE_LOCALES, TRANSLATION_LOCALES
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -97,6 +98,38 @@ def _fixture_payload(locale: str) -> dict:
                 ("별자리 해석을 성찰의 질문으로 쓰기", ["별자리 설명은 문화적 관점이며 능력 검사나 승진에 대한 예측이 아닙니다.", "다른 별자리에 공감하는 사람도 같은 회의 문제나 소통의 어려움을 겪을 수 있습니다.", "제안의 가치는 별자리 설명을 확인해 주는지보다 실제 대화에 도움이 되는지로 판단하세요."]),
             ],
         },
+        "es": {
+            "primaryKeyword": "Aries en el trabajo", "title": "Aries en el trabajo: cómo mejorar la comunicación y el equipo",
+            "description": "Aries en el trabajo como punto de partida para revisar encargos urgentes, traspasos y comentarios de otras personas; no predice ascensos ni sustituye una valoración profesional.",
+            "answer": "Hablar de Aries en el trabajo sirve para pensar en la iniciativa y en la forma directa de comunicar. Compara la idea con reuniones y traspasos reales, pide opinión a tus compañeros y prueba un cambio pequeño; el signo no determina tu capacidad ni tu carrera.",
+            "secondaryKeywords": ["Aries y el trabajo en equipo", "reflexión profesional"],
+            "tags": ["Pantheon", "Aries", "Trabajo", "Equipo", "Astrología", "Comunicación", "Reuniones", "Comentarios", "Reflexión"],
+            "faq": [("¿El signo Aries indica qué trabajo debo elegir?", "No. Compara las exigencias reales del puesto con tu experiencia, tus intereses y tus circunstancias. La descripción del signo solo ayuda a formular preguntas que después puedes comprobar."), ("¿Qué hago después de recibir una crítica dura?", "Pide un ejemplo reciente, repite con tus palabras lo que has entendido y acuerda un cambio observable. Más adelante, revisad juntos si ese cambio ha funcionado."), ("¿Se explican los desacuerdos por el signo?", "No siempre. La carga de trabajo, las expectativas sobre cada función o la falta de información también explican un desacuerdo. Revisa primero esos motivos prácticos.")],
+            "sections": [
+                ("Haz una pausa antes de aceptar lo urgente", ["Aries en el trabajo es una imagen útil para observar cómo respondes a un encargo urgente.", "Si te piden otra tarea en plena reunión, pregunta qué entrega se retrasaría si la aceptas.", "Anota el alcance y la fecha antes de contestar, aunque te apetezca decir que sí enseguida."]),
+                ("Deja el traspaso a la vista de todos", ["Cuando pases una tarea a alguien de otro turno, escribe las preguntas que siguen abiertas.", "Indica quién resolverá cada una y comparte el documento en el canal acordado.", "Comprueba también que la otra persona puede abrirlo; la rapidez no sirve si nadie encuentra los datos."]),
+                ("Pide ejemplos cuando recibas comentarios", ["Si te dicen que tus informes parecen apresurados, pide un caso concreto de las últimas semanas.", "Compara el mensaje que enviaste con lo que entendió la otra persona y resume la diferencia.", "Elige un solo cambio para el siguiente informe en lugar de defender todas tus decisiones."]),
+                ("Da tiempo a quien habla menos", ["En una reunión, presenta tu propuesta por escrito y pregunta a cada persona qué le preocupa.", "No hace falta cerrar la decisión allí mismo; puedes fijar un plazo y esperar las respuestas.", "Que una voz segura apoye la idea no demuestra que todo el equipo esté de acuerdo."]),
+                ("Contrasta la historia con tus notas", ["Después de una semana difícil, relee los apuntes de dos proyectos distintos antes de juzgarte.", "Separa lo que hiciste, lo que vieron los demás y lo que cambió después.", "Enseña el resumen a alguien de confianza para detectar condiciones que hayas pasado por alto."]),
+                ("Usa la astrología como una pregunta", ["La descripción de un signo es una referencia cultural, no una prueba de capacidad ni un pronóstico de ascenso.", "Una persona de otro signo puede vivir exactamente el mismo malentendido en una reunión.", "Valora cada sugerencia por su efecto en la conversación, no por lo bien que encaje con el signo."]),
+            ],
+        },
+        "th": {
+            "primaryKeyword": "ราศีเมษกับการทำงาน", "title": "ราศีเมษกับการทำงาน: ทบทวนการสื่อสารและการทำงานเป็นทีม",
+            "description": "ใช้มุมมองราศีเมษกับการทำงานเพื่อทบทวนงานด่วน การส่งต่องาน และการรับฟังความเห็น เนื้อหานี้ไม่ใช่การทำนายการเลื่อนตำแหน่งและไม่ใช่การวัดความสามารถ",
+            "answer": "ราศีเมษกับการทำงานเป็นมุมมองที่ช่วยให้คุณทบทวนความกล้าเริ่มต้นและการพูดตรงไปตรงมา ลองเทียบกับการประชุมและการส่งต่องานจริง ถามความเห็นเพื่อนร่วมงาน แล้วปรับทีละเรื่อง ราศีไม่ได้กำหนดความสามารถหรืออนาคตของคุณ",
+            "secondaryKeywords": ["ราศีเมษกับทีม", "ทบทวนการทำงาน"],
+            "tags": ["Pantheon", "ราศีเมษ", "การทำงาน", "ทีมงาน", "โหราศาสตร์", "การสื่อสาร", "การประชุม", "ความเห็น", "ทบทวนตัวเอง"],
+            "faq": [("ราศีเมษบอกได้ไหมว่าควรเลือกงานอะไร?", "บอกไม่ได้ ควรเทียบลักษณะงานจริงกับประสบการณ์ ความสนใจ และเงื่อนไขชีวิตของคุณก่อน คำอธิบายราศีใช้ได้เพียงเป็นคำถามตั้งต้นที่คุณนำไปตรวจสอบต่อ"), ("ถ้าถูกติแรง ๆ ควรทำอย่างไร?", "ขอตัวอย่างล่าสุดหนึ่งเรื่อง ทวนสิ่งที่เข้าใจด้วยคำของตัวเอง แล้วตกลงกันว่าจะปรับพฤติกรรมใดหนึ่งอย่าง จากนั้นค่อยกลับมาดูผลด้วยกันในเวลาที่เหมาะสม"), ("ความเห็นไม่ตรงกันเป็นเพราะราศีหรือเปล่า?", "ไม่จำเป็น ปริมาณงาน ความเข้าใจเรื่องหน้าที่ และข้อมูลที่ขาดหายก็เป็นสาเหตุได้ ลองตรวจเรื่องเหล่านี้ก่อนจะนำคำอธิบายราศีมาใช้")],
+            "sections": [
+                ("หยุดคิดก่อนรับงานด่วน", ["ราศีเมษกับการทำงานเป็นภาพที่ช่วยให้คุณสังเกตว่าตัวเองตอบรับงานด่วนอย่างไร", "ถ้ามีคนขอให้ทำงานเพิ่มกลางที่ประชุม ให้ถามว่างานชิ้นใดต้องเลื่อนออกไป", "จดขอบเขตและกำหนดส่งไว้ก่อนตอบ แม้ใจจะอยากรับปากทันทีก็ตาม"]),
+                ("ทำให้การส่งต่องานมองเห็นได้", ["เมื่อส่งงานให้เพื่อนร่วมงานอีกกะ ให้เขียนคำถามที่ยังค้างอยู่เป็นรายการ", "ระบุว่าใครจะเป็นคนหาคำตอบแต่ละข้อ แล้วแชร์เอกสารในช่องทางที่ตกลงกันไว้", "ตรวจด้วยว่าอีกฝ่ายเปิดเอกสารได้ เพราะความเร็วไม่มีประโยชน์ถ้าหาข้อมูลไม่เจอ"]),
+                ("ขอตัวอย่างเมื่อได้รับความเห็น", ["ถ้าหัวหน้าบอกว่ารายงานของคุณดูรีบ ให้ขอตัวอย่างจากช่วงไม่กี่สัปดาห์ที่ผ่านมา", "เทียบข้อความที่คุณส่งกับสิ่งที่อีกฝ่ายเข้าใจ แล้วสรุปความต่างด้วยคำของตัวเอง", "เลือกปรับเพียงเรื่องเดียวในรายงานครั้งหน้า แทนที่จะอธิบายการตัดสินใจเก่าทุกข้อ"]),
+                ("ให้เวลากับคนที่พูดน้อย", ["ในที่ประชุม ลองเขียนข้อเสนอแรกออกมา แล้วถามทีละคนว่ากังวลเรื่องใด", "ไม่ต้องตัดสินใจตรงนั้นก็ได้ กำหนดวันตอบกลับแล้วรอความเห็นให้ครบ", "การที่คนเสียงดังหนึ่งคนเห็นด้วยไม่ได้แปลว่าทุกคนในทีมเห็นด้วย"]),
+                ("เทียบเรื่องเล่ากับบันทึกจริง", ["หลังสัปดาห์ที่เหนื่อย ให้อ่านบันทึกของงานสองชิ้นที่ต่างกันก่อนตัดสินตัวเอง", "แยกให้ชัดว่าคุณทำอะไร คนอื่นเห็นอะไร และหลังจากนั้นมีอะไรเปลี่ยนไป", "ให้เพื่อนร่วมงานที่ไว้ใจช่วยอ่านสรุป เผื่อมีเงื่อนไขที่คุณมองข้าม"]),
+                ("ใช้โหราศาสตร์เป็นคำถามชวนคิด", ["คำอธิบายราศีเป็นมุมมองทางวัฒนธรรม ไม่ใช่แบบทดสอบความสามารถหรือคำทำนายเรื่องตำแหน่ง", "คนราศีอื่นก็เจอความเข้าใจผิดแบบเดียวกันในที่ประชุมได้", "ประเมินคำแนะนำจากผลที่เกิดกับการพูดคุยจริง ไม่ใช่จากความตรงกับคำอธิบายราศี"]),
+            ],
+        },
     }
     profile = profiles[locale]
     article = {key: value for key, value in profile.items() if key not in {"sections", "faq"}}
@@ -147,7 +180,7 @@ def native_vertical_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, locale
     if locale != "en":
         article = _fixture_payload(locale)["articles"][0]
         row.update(primaryKeyword=article["primaryKeyword"], title=article["title"],
-                   entity={"ja": "牡羊座", "ko": "양자리"}[locale],
+                   entity={"ja": "牡羊座", "ko": "양자리", "es": "Aries", "th": "ราศีเมษ"}[locale],
                    intent=article["description"])
     row.pop("legacyArticleIds", None)
     row.pop("legacyHoldArticleIds", None)
@@ -168,12 +201,14 @@ def native_vertical_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, locale
     return actor
 
 
-@pytest.mark.parametrize("locale", ["en", "ja", "ko"])
+@pytest.mark.parametrize("locale", NATIVE_LOCALES)
 def test_native_create_writer_reviewer_publisher_and_locale_render(
     native_vertical_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, locale: str,
 ) -> None:
     actor = native_vertical_repo
     queue, state_root = tmp_path / "queue", tmp_path / "publisher-state"
+    # 正式服務一定帶這個位置；語系配額啟用後，少了它送稿會直接停下。
+    monkeypatch.setenv("PANTHEON_RUNTIME_PUBLISHER_STATE_ROOT", str(state_root))
     provider_roles = []
     payload = _fixture_payload(locale)
     article = payload["articles"][0]
@@ -203,42 +238,43 @@ def test_native_create_writer_reviewer_publisher_and_locale_render(
             _event("registered", mode=brief["mode"], locale=source["locale"], article_id=ROW_ID,
                    source_commit=commit, no_chinese_original=True, no_translation_dependency=True)
 
-            def fixture_generation(role, model, prompt, schema):
-                provider_roles.append(role)
-                language = pipeline.public_model_brief(brief)["writingPolicy"]["language"]
-                _event(role + "_provider_boundary", policy_language=language, model=model,
-                       prompt_has_keyword=keyword in prompt)
-                assert language == language_name, "native create must send its target-language writing contract"
-                assert json.dumps(language_name, ensure_ascii=False) in prompt and keyword in prompt
-                assert '\"mode\": \"translate_existing\"' not in prompt
-                if role == "writer":
-                    return payload
-                candidate_match = re.search(r"public candidate:\n(.+)\npublic deterministic findings:", prompt, re.S)
-                assert candidate_match is not None
-                public_candidate = json.loads(candidate_match[1])
-                disclosure = public_candidate["articles"][0]["publicationPolicy"]["evidence"]["disclosure"]
-                _event("reviewer_policy", locale=locale, disclosure=disclosure)
-                assert multilingual._metadata_matches_target_language(locale, disclosure)
-                assert "繁體中文、英文殘字" not in prompt
-                assert "中文字為初稿目標" not in prompt
-                return {"articles": [{"slot": "article-01", "verdict": "APPROVE", "findings": [],
-                                       "non_blocking_observations": []}]}
+        # 送稿與寫審都在鎖外執行，與正式服務一致；登記時才持鎖。
+        def fixture_generation(role, model, prompt, schema):
+            provider_roles.append(role)
+            language = pipeline.public_model_brief(brief)["writingPolicy"]["language"]
+            _event(role + "_provider_boundary", policy_language=language, model=model,
+                   prompt_has_keyword=keyword in prompt)
+            assert language == language_name, "native create must send its target-language writing contract"
+            assert json.dumps(language_name, ensure_ascii=False) in prompt and keyword in prompt
+            assert '\"mode\": \"translate_existing\"' not in prompt
+            if role == "writer":
+                return payload
+            candidate_match = re.search(r"public candidate:\n(.+)\npublic deterministic findings:", prompt, re.S)
+            assert candidate_match is not None
+            public_candidate = json.loads(candidate_match[1])
+            disclosure = public_candidate["articles"][0]["publicationPolicy"]["evidence"]["disclosure"]
+            _event("reviewer_policy", locale=locale, disclosure=disclosure)
+            assert multilingual._metadata_matches_target_language(locale, disclosure)
+            assert "繁體中文、英文殘字" not in prompt
+            assert "中文字為初稿目標" not in prompt
+            return {"articles": [{"slot": "article-01", "verdict": "APPROVE", "findings": [],
+                                   "non_blocking_observations": []}]}
 
-            for turn in range(3):
-                status = coordinator._advance(queue, state, outbox.run_pipeline_tick, job_queue_root=queue / "lanes/new")
-                _event("coordinator_tick", turn=turn, status=status)
-                if status == "complete":
-                    break
-                assert status == "pending"
-                processed = runner.process_once(queue / "lanes/new", generate_json=fixture_generation, lane="new")
-                _event("runner_response", **processed)
-                assert processed["status"] == "processed"
-            _event("writer_reviewer_handoff", status=status, provider_roles=provider_roles, error_type=state.get("error_type"))
-            if status != "complete":
-                for artifact in sorted(brief_path.parent.glob("attempts/*/deterministic-findings.json")):
-                    _event("deterministic_rejection", findings=json.loads(artifact.read_text()))
-            assert status == "complete"
-            assert provider_roles == ["writer", "reviewer"]
+        for turn in range(3):
+            status = coordinator._advance(queue, state, outbox.run_pipeline_tick, job_queue_root=queue / "lanes/new")
+            _event("coordinator_tick", turn=turn, status=status)
+            if status == "complete":
+                break
+            assert status == "pending"
+            processed = runner.process_once(queue / "lanes/new", generate_json=fixture_generation, lane="new")
+            _event("runner_response", **processed)
+            assert processed["status"] == "processed"
+        _event("writer_reviewer_handoff", status=status, provider_roles=provider_roles, error_type=state.get("error_type"))
+        if status != "complete":
+            for artifact in sorted(brief_path.parent.glob("attempts/*/deterministic-findings.json")):
+                _event("deterministic_rejection", findings=json.loads(artifact.read_text()))
+        assert status == "complete"
+        assert provider_roles == ["writer", "reviewer"]
         result = publisher.publish_ready_runs(root, queue, state_root, push=False, run_tests=(locale == "en"),
                                                release_gate=False)
         _event("publisher", status=result["status"], published=result.get("published"), external_push=False,
@@ -285,7 +321,10 @@ console.log(JSON.stringify({ originals: listArticleRecords().filter(r => r.id ==
             route = f"/{locale}" + row["sourcePath"]
             exists = (root / "app/web/seo" / route.strip("/") / "index.html").is_file()
             representatives.setdefault(exists, route)
-        assert representatives, "fixture須保留真實舊翻譯metadata"
+        if locale in TRANSLATION_LOCALES:
+            assert representatives, "fixture須保留真實舊翻譯metadata"
+        else:
+            assert not translations, "只走母語寫作的語言不得出現翻譯紀錄"
         for exists, route in representatives.items():
             assert next(row for row in redirect_rows if fnmatch.fnmatchcase(route, row[0])) == [f"/{locale}/articles/*", "/article", "200"]
         _event("static_native_route", locale=locale, hit=hit, translation_artifact_cases=sorted(representatives))

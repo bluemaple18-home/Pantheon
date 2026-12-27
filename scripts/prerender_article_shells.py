@@ -17,7 +17,7 @@ from main import ARTICLE_PUBLISHED_DATE, ARTICLE_UPDATED_DATE, SITE_ORIGIN, arti
 from scripts import pantheon_content_runtime_manifest as formal_runtime
 from scripts import agy_seo_copy_pipeline as pipeline  # noqa: E402
 from scripts.agy_seo_copy_pipeline import citability_description  # noqa: E402
-from scripts.pantheon_locales import NATIVE_LOCALES, SITE_LOCALES, SITE_LOCALE_CODES  # noqa: E402
+from scripts.pantheon_locales import NATIVE_LOCALES, SITE_LOCALES, SITE_LOCALE_CODES, language_menu_html  # noqa: E402
 
 
 WEB_DIR = Path("app/web")
@@ -930,15 +930,9 @@ ARTICLE_HUB_CARDS_END = "<!-- END GENERATED ARTICLE HUB CARDS -->"
 
 
 def locale_switcher_html(current: str, suffix: str, aria_label: str) -> str:
-    """語言切換列；清單與名稱一律來自共用語言檔。"""
-    parts = []
-    for code, value in SITE_LOCALES.items():
-        if code == current:
-            parts.append(f'<span class="is-current" aria-current="page" lang="{code}" data-locale="{code}">{value["label"]}</span>')
-        else:
-            parts.append(f'<a href="{value["prefix"]}{suffix}" hreflang="{code}" lang="{code}" data-locale="{code}">{value["label"]}</a>')
-    return (f'<div class="article-language-switcher" role="group" aria-label="{html.escape(aria_label, quote=True)}" data-language-switcher>'
-            + "".join(parts) + "</div>")
+    """集合頁的語言選單；每種語言都有對應頁，直接連過去。"""
+    return language_menu_html(current, {code: value["prefix"] + suffix for code, value in SITE_LOCALES.items()},
+                              label=aria_label, unavailable="")
 
 
 def update_locale_entry_links() -> list[Path]:
@@ -1153,6 +1147,22 @@ def _render_hub_cards_html(cards: list[dict[str, Any]]) -> str:
     return ARTICLE_HUB_CARDS_START + "\n" + "\n".join(rendered) + "\n" + ARTICLE_HUB_CARDS_END
 
 
+def _card_link_label(card: dict[str, Any]) -> str:
+    """捷徑文字用文章自己的關鍵字；關鍵字只是分類名稱時改用標題，避免一排都叫「塔羅」。"""
+    keyword = str(card["primaryKeyword"] or "").strip()
+    category_names = {str(name).casefold() for value in SITE_LOCALES.values() if "hubs" in value for name in value["hubs"]["topics"].values()}
+    category_names |= {str(card.get("productLabel") or "").casefold(), "命盤", "人格", "塔羅", "星座"}
+    return str(card["title"]) if not keyword or keyword.casefold() in category_names else keyword
+
+
+def _hide_empty_hub_sections(page: str, cards: list[dict[str, Any]]) -> str:
+    """剛開站、還沒有文章的語言不露出空的文章區與捷徑標題；有文章後自動恢復。"""
+    if cards:
+        return page
+    page = page.replace('<section class="article-entry-section"', '<section class="article-entry-section" hidden', 1)
+    return page.replace('<aside class="content-topic-panel"', '<aside class="content-topic-panel is-empty"', 1)
+
+
 def update_locale_articles_hubs() -> list[Path]:
     """為中文以外各語言產生各自的最新文章首頁，維持與中文首頁一致的版面與 12 張卡片。"""
     locale_meta = {locale: {**SITE_LOCALES[locale]["hubs"], **SITE_LOCALES[locale]["home"]} for locale in NATIVE_LOCALES}
@@ -1264,7 +1274,7 @@ def update_locale_articles_hubs() -> list[Path]:
         hero_actions_html = (
             f'<div class="content-hero-actions ui-actions" aria-label="{html.escape(meta["hero_actions_aria"], quote=True)}">\n'
             + "\n".join(
-                f'              <a class="ui-button {"ui-button-primary" if idx == 0 else "ui-button-secondary"}" href="{html.escape(c["path"], quote=True)}">{html.escape(c["primaryKeyword"] or c["title"])}</a>'
+                f'              <a class="ui-button {"ui-button-primary" if idx == 0 else "ui-button-secondary"}" href="{html.escape(c["path"], quote=True)}">{html.escape(_card_link_label(c))}</a>'
                 for idx, c in enumerate(hero_cards)
             )
             + "\n            </div>"
@@ -1287,7 +1297,7 @@ def update_locale_articles_hubs() -> list[Path]:
             flags=re.S,
         )
         aside_links_html = "\n".join(
-            f'              <a href="{html.escape(c["path"], quote=True)}">{html.escape(c["primaryKeyword"] or c["title"])}</a>'
+            f'              <a href="{html.escape(c["path"], quote=True)}">{html.escape(_card_link_label(c))}</a>'
             for c in aside_cards
         )
         page = page.replace(
@@ -1360,6 +1370,7 @@ def update_locale_articles_hubs() -> list[Path]:
         )
         cards_block = _render_hub_cards_html(locale_cards)
         page = re.sub(pattern, lambda _: cards_block, page, count=1, flags=re.S)
+        page = _hide_empty_hub_sections(page, locale_cards)
         target = WEB_DIR / "seo" / locale / "articles" / "index.html"
         target.parent.mkdir(parents=True, exist_ok=True)
         if not target.exists() or target.read_text(encoding="utf-8") != page:
@@ -1558,7 +1569,7 @@ def update_product_articles_hubs() -> list[Path]:
             hero_actions_html = (
                 f'<div class="content-hero-actions ui-actions" aria-label="{html.escape(meta["hero_actions_aria"], quote=True)}">\n'
                 + "\n".join(
-                    f'              <a class="ui-button {"ui-button-primary" if idx == 0 else "ui-button-secondary"}" href="{html.escape(c["path"], quote=True)}">{html.escape(c["primaryKeyword"] or c["title"])}</a>'
+                    f'              <a class="ui-button {"ui-button-primary" if idx == 0 else "ui-button-secondary"}" href="{html.escape(c["path"], quote=True)}">{html.escape(_card_link_label(c))}</a>'
                     for idx, c in enumerate(cards[:3])
                 )
                 + "\n            </div>"
@@ -1581,7 +1592,7 @@ def update_product_articles_hubs() -> list[Path]:
                 flags=re.S,
             )
             aside_links_html = "\n".join(
-                f'              <a href="{html.escape(c["path"], quote=True)}">{html.escape(c["primaryKeyword"] or c["title"])}</a>'
+                f'              <a href="{html.escape(c["path"], quote=True)}">{html.escape(_card_link_label(c))}</a>'
                 for c in cards[3:7]
             )
             page = page.replace('<aside class="content-topic-panel" aria-label="文章主題捷徑">', f'<aside class="content-topic-panel" aria-label="{html.escape(meta["aside_aria"], quote=True)}">', 1)
@@ -1643,6 +1654,9 @@ def update_product_articles_hubs() -> list[Path]:
             )
             cards_block = _render_hub_cards_html(cards)
             page = re.sub(pattern, lambda _: cards_block, page, count=1, flags=re.S)
+            page = _hide_empty_hub_sections(page, cards)
+            page = page.replace('<body class="destiny-screen articles-hub-screen">',
+                                f'<body class="destiny-screen articles-hub-screen" data-product-theme="{product}">', 1)
             target = WEB_DIR / "seo" / (f"{locale}/articles/{product}/index.html" if locale != "zh-Hant" else f"articles/{product}/index.html")
             target.parent.mkdir(parents=True, exist_ok=True)
             if not target.exists() or target.read_text(encoding="utf-8") != page:

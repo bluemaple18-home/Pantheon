@@ -5906,7 +5906,7 @@ export function getArticleRecord(product = "", slug = "") {
 }
 
 export function enforceArticlePolicy(article, section = null) {
-  const product = article?.product || section?.product || "fortune";
+  const product = article?.product || section?.product || productFromSection(article?.section);
   const productTheme = article?.productTheme || product;
   const intent = article?.intent || section?.intent || "";
   const keywords = uniqueList([
@@ -5951,7 +5951,12 @@ export function fallbackArticleSectionLabel(section = "") {
 }
 
 function resolveArticleProduct(article) {
-  return article?.product || getArticleSectionRecord(article?.section)?.product || "fortune";
+  return article?.product || getArticleSectionRecord(article?.section)?.product || productFromSection(article?.section);
+}
+
+// 分類名稱本身就是產品時（例如 personality）直接歸該產品；都對不上才用命盤。
+function productFromSection(section = "") {
+  return Object.hasOwn(PRODUCT_THEME_REGISTRY, section) ? section : "fortune";
 }
 
 function uniqueList(items) {

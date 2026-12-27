@@ -1,4 +1,4 @@
-"""四語系集合、真翻譯切換與同語系導覽的公開行為契約。"""
+"""各語系集合、真翻譯切換與同語系導覽的公開行為契約。"""
 import json
 import re
 from html.parser import HTMLParser
@@ -8,12 +8,16 @@ from urllib.parse import urlsplit
 import pytest
 
 from scripts import agy_seo_copy_pipeline as pipeline
+from scripts.pantheon_locales import NATIVE_LOCALES, SITE_LOCALE_CODES
 from test_locale_loading_breadcrumbs import pages_site, read_route, script_json
 
 
 ROOT = Path(__file__).resolve().parents[1]
 ORIGIN = "https://www.mysticpantheon.com"
-LOCALES = ("zh-Hant", "en", "ja", "ko")
+LOCALES = SITE_LOCALE_CODES
+NATIVE_PATTERN = "|".join(NATIVE_LOCALES)
+# 已有上線文章的語言，直接由登錄資料判斷，不另列名單。
+PUBLISHED = {"zh-Hant"} | {code for code in NATIVE_LOCALES if pipeline._registry_inventory(ROOT, locale=code)}
 PRODUCTS = ("", "/fortune", "/personality", "/tarot", "/astro")
 
 
@@ -23,14 +27,15 @@ def views():
 import {createArticleContentBatch} from './app/web/static/article-meta.js';
 import {listArticleRecords, getArticlePath} from './app/web/static/article-registry.js';
 import {listArticleLocaleRecords, getArticleLocaleRecord} from './app/web/static/article-locales.js';
+import {SITE_LOCALES} from './app/web/static/site-locales.js';
 const build = createArticleContentBatch();
-const locales = ['zh-Hant', 'en', 'ja', 'ko'];
+const locales = Object.keys(SITE_LOCALES);
 const collections = locales.flatMap(locale => ['', '/fortune', '/personality', '/tarot', '/astro']
   .map(category => build((locale === 'zh-Hant' ? '' : '/' + locale) + '/articles' + category, 'https://www.mysticpantheon.com')));
 const articles = ['en', 'ja', 'ko'].map(locale => build('/' + locale + '/articles/astrology/astrology-0248', 'https://www.mysticpantheon.com'));
 const native = listArticleLocaleRecords().filter(record => record.origin === 'native')
   .map(record => build(record.canonicalPath, 'https://www.mysticpantheon.com'));
-const missing = ['en','ja','ko'].map(locale => {
+const missing = locales.slice(1).map(locale => {
   const article = listArticleRecords().find(article => !getArticleLocaleRecord(article.id, locale));
   return {locale, source: getArticlePath(article), result: build('/'+locale+getArticlePath(article), 'https://www.mysticpantheon.com')};
 });
@@ -39,8 +44,8 @@ console.log(JSON.stringify({collections, articles, native, missing}));
     return json.loads(pipeline._run_registry_node_script(ROOT, script).stdout)
 
 
-def test_twenty_collections_have_real_content_and_own_locale(views):
-    assert len(views["collections"]) == 20
+def test_every_locale_collections_have_real_content_and_own_locale(views):
+    assert len(views["collections"]) == 5 * len(LOCALES)
     for content in views["collections"]:
         assert content["contentType"] == "CollectionPage"
         assert "redirectTo" not in content
@@ -49,11 +54,13 @@ def test_twenty_collections_have_real_content_and_own_locale(views):
         assert content["canonicalUrl"] == ORIGIN + content["canonicalPath"]
         links = [link for section in content["bodySections"] for link in section.get("links", [])]
         links += (content.get("hubVisibleLinks") or {}).get("links", [])
-        assert links, content["canonicalPath"]
+        # 剛開站、還沒有文章的語言允許分類頁暫時沒有連結；已有文章的語言一定要有。
+        if locale in PUBLISHED:
+            assert links, content["canonicalPath"]
         for link in links:
             assert link["href"].startswith(prefix + "/articles/"), link
             if locale == "zh-Hant":
-                assert not re.match(r"^/(en|ja|ko)/", link["href"])
+                assert not re.match(rf"^/({NATIVE_PATTERN})/", link["href"])
         assert {link["locale"] for link in content["languageLinks"]} == set(LOCALES)
 
 
@@ -105,9 +112,9 @@ class ContentLinks(HTMLParser):
                 return
 
 
-@pytest.mark.parametrize("locale", ["en", "ja", "ko"])
+@pytest.mark.parametrize("locale", NATIVE_LOCALES)
 @pytest.mark.parametrize("category", PRODUCTS)
-def test_pages_collections_are_indexable_ssr_with_four_language_controls(pages_site, locale, category):
+def test_pages_collections_are_indexable_ssr_with_every_language_control(pages_site, locale, category):
     path = f"/{locale}/articles{category}"
     markup = read_route(pages_site, path)
     assert f'<html lang="{locale}">' in markup
@@ -133,7 +140,7 @@ def test_pages_collections_are_indexable_ssr_with_four_language_controls(pages_s
 def test_all_foreign_pages_have_no_source_language_content_links(pages_site):
     count = 0
     failures = []
-    for locale in ("en", "ja", "ko"):
+    for locale in NATIVE_LOCALES:
         for page in (pages_site / "seo" / locale).rglob("index.html"):
             markup = page.read_text()
             parser = ContentLinks()
@@ -143,7 +150,7 @@ def test_all_foreign_pages_have_no_source_language_content_links(pages_site):
                 if parts.netloc and parts.netloc != "www.mysticpantheon.com":
                     continue
                 path = parts.path
-                if re.match(r"^/(?:(?:en|ja|ko)/)?(?:articles|topics)(?:/|$)", path):
+                if re.match(rf"^/(?:(?:{NATIVE_PATTERN})/)?(?:articles|topics)(?:/|$)", path):
                     if not path.startswith(f"/{locale}/"):
                         failures.append((str(page.relative_to(pages_site)), href))
                     elif not (pages_site / "seo" / path.strip("/") / "index.html").is_file():
@@ -177,8 +184,9 @@ def test_untranslated_footer_does_not_silently_switch_language():
 def test_chinese_topic_switch_preserves_existing_content_and_real_targets():
     script = """
 import {createArticleContentBatch} from './app/web/static/article-meta.js';
+import {SITE_LOCALES} from './app/web/static/site-locales.js';
 const build = createArticleContentBatch();
-console.log(JSON.stringify(['zh-Hant','en','ja','ko'].map(locale => build((locale === 'zh-Hant' ? '' : '/'+locale)+'/topics/astrology', 'https://www.mysticpantheon.com'))));
+console.log(JSON.stringify(Object.keys(SITE_LOCALES).map(locale => build((locale === 'zh-Hant' ? '' : '/'+locale)+'/topics/astrology', 'https://www.mysticpantheon.com'))));
 """
     topics = json.loads(pipeline._run_registry_node_script(ROOT, script).stdout)
     assert topics[0]['hubVisibleLinks']['type'] == 'topic'

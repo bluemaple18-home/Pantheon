@@ -20,7 +20,31 @@ const SEARCH_SNIPPETS = {
 
 if (typeof document !== "undefined") {
   initPantheonAnimatedLogos();
+  initHubVisual();
+  initCardLight();
+}
+
+// 首頁用即時渲染的圓球；分類頁用該主題的刻版圖（樣式處理）；不支援時退回原本的圖片與影片。
+async function initHubVisual() {
+  if (document.body.dataset.productTheme) return;
+  const target = document.querySelector("[data-pantheon-motion-visual]");
+  try {
+    const { mountPantheonOrb } = await import("./pantheon-orb.js?v=orb-20261227-1");
+    if (target && mountPantheonOrb(target)) return;
+  } catch { /* 改用下方原本的視覺 */ }
   initPantheonMotionVisuals();
+}
+
+// 卡片上的光跟著游標走；觸控裝置不啟用。
+function initCardLight() {
+  if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+  document.addEventListener("pointermove", (event) => {
+    const card = event.target.closest?.(".home-article-card, .content-hub-grid a");
+    if (!card) return;
+    const box = card.getBoundingClientRect();
+    card.style.setProperty("--light-x", `${(event.clientX - box.left).toFixed(0)}px`);
+    card.style.setProperty("--light-y", `${(event.clientY - box.top).toFixed(0)}px`);
+  }, { passive: true });
 }
 
 // 沿既有 producer 注入查詢函式，瀏覽器不再載入全站 registry。

@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from scripts.pantheon_locales import NATIVE_LOCALES, SITE_LOCALES
+from scripts.pantheon_locales import NATIVE_LOCALES, SITE_LOCALES, language_menu_html
 
 
 WEB_DIR = Path(__file__).parent / "app" / "web"
@@ -344,20 +344,12 @@ def render_locale_chrome(markup: str, content: dict[str, Any], breadcrumb: dict 
     ui = {**defaults["ui"], **(content.get("uiMessages") or {})}
     prefix = "" if locale == "zh-Hant" else f"/{locale}"
     hub = str(content.get("articlesHubPath") or f"{prefix}/articles")
-    labels = {code: value["label"] for code, value in SITE_LOCALES.items()}
     latest = str(ui["latestArticles"])
     language_label = str(ui["language"])
     unavailable = defaults["chrome"]["unavailable"]
-    known = {link["locale"]: link for link in content.get("languageLinks", [])}
-    switch = []
-    for candidate, label in labels.items():
-        if candidate == locale:
-            switch.append(f'<span class="is-current" aria-current="page" lang="{candidate}" data-locale="{candidate}">{label}</span>')
-        elif link := known.get(candidate):
-            href = html.escape(link["href"], quote=True)
-            switch.append(f'<a href="{href}" hreflang="{candidate}" lang="{candidate}" data-locale="{candidate}">{label}</a>')
-        else:
-            switch.append(f'<span class="is-unavailable" aria-disabled="true" title="{html.escape(unavailable, quote=True)}" lang="{candidate}" data-locale="{candidate}">{label}</span>')
+    switcher = language_menu_html(
+        locale, {link["locale"]: link["href"] for link in content.get("languageLinks", [])},
+        label=language_label, unavailable=unavailable)
     products = ("fortune", "personality", "tarot", "astro")
     links = "".join(f'<a href="{prefix}/articles/{key}">{html.escape(str(ui[key]))}</a>' for key in products)
     markup = re.sub(r'(<nav\b[^>]*class="article-primary-nav[^>]*>).*?(</nav>)',
@@ -371,7 +363,7 @@ def render_locale_chrome(markup: str, content: dict[str, Any], breadcrumb: dict 
                     lambda m: m[1] + html.escape(str(ui["popularArticles"])) + m[2], markup, count=1, flags=re.S)
     markup = re.sub(
         r'<div\b[^>]* data-language-switcher[^>]*>.*?</div>',
-        lambda _: '<div class="article-language-switcher" role="group" aria-label="' + html.escape(language_label, quote=True) + '" data-language-switcher>' + "".join(switch) + '</div>',
+        lambda _: switcher,
         markup, count=1, flags=re.S,
     )
     if breadcrumb:
