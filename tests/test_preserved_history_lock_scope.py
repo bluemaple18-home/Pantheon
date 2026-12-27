@@ -540,3 +540,69 @@ def test_coordinator_ends_cycle_on_capacity_stop(tmp_path, monkeypatch, stage):
     # coordinator.lock 已釋放，下一輪可直接進入。
     with (tmp_path / 'queue/coordinator.lock').open('a+') as lock:
         fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+
+@pytest.fixture
+def moved_history(preserved, monkeypatch):
+    """模擬只搬走舊保全目錄，佇列與原始收據本身不改寫。"""
+    import hashlib
+    import json
+    import shutil
+
+    _, _, row, payload, receipt, *_ = preserved
+    root = receipt.parent / 'preserved-inflight'
+    backup = root.rename(receipt.parent / 'backup')
+    shutil.copytree(backup, root)
+    mapping = {}
+    for old in backup.rglob('*'):
+        mapping[str(old.stat().st_ino)] = (root / old.relative_to(backup)).stat().st_ino
+    proof = receipt.with_name('v1583e-restore-20261227.json')
+    data = {'receipt_sha256': hashlib.sha256(receipt.read_bytes()).hexdigest(),
+            'receipt_inode': receipt.stat().st_ino, 'inodes': mapping}
+    proof.write_text(json.dumps(data, sort_keys=True, separators=(',', ':')))
+    proof.chmod(0o600)
+    monkeypatch.setattr(preservation, '_RESTORED_RECEIPT', receipt, raising=False)
+    monkeypatch.setattr(preservation, '_RESTORATION_SHA256',
+                        hashlib.sha256(proof.read_bytes()).hexdigest(), raising=False)
+    return preserved, proof
+
+
+def test_only_verified_historical_copy_is_accepted(moved_history, monkeypatch):
+    case, proof = moved_history
+    _, path, row, *_ = case
+    with pytest.raises(promotion.PromotionError):
+        preservation._reserved_registry(path, row, historical=False)
+    with monkeypatch.context() as other:
+        other.setattr(preservation, '_RESTORED_RECEIPT', proof)
+        with pytest.raises(promotion.PromotionError):
+            preservation._reserved_registry(path, row, historical=True)
+    assert preservation._reserved_registry(path, row, historical=True) == row['identity_envelope']
+    proof.write_text('{}')
+    with pytest.raises(promotion.PromotionError):
+        preservation._reserved_registry(path, row, historical=True)
+
+
+@pytest.mark.parametrize('change', ['proof', 'proof_link', 'receipt', 'content', 'mode', 'copy', 'registry'])
+def test_restoration_rejects_later_changes(moved_history, change):
+    case, proof = moved_history
+    _, path, row, payload, receipt, *_ = case
+    if change == 'proof':
+        proof.write_text('{}')
+    elif change == 'proof_link':
+        target = proof.rename(proof.with_suffix('.moved'))
+        proof.symlink_to(target)
+    elif change == 'receipt':
+        receipt.write_bytes(receipt.read_bytes() + b' ')
+    elif change == 'content':
+        payload.write_text('已變更')
+    elif change == 'mode':
+        payload.chmod((payload.stat().st_mode & 0o777) ^ 0o100)
+    else:
+        target = payload if change == 'copy' else path
+        other = target.with_suffix('.copy')
+        other.write_bytes(target.read_bytes())
+        other.chmod(target.stat().st_mode & 0o777)
+        other.replace(target)
+    with pytest.raises((promotion.PromotionError, activation.RuntimeActivationError)):
+        preservation._reserved_registry(path, row, historical=True)

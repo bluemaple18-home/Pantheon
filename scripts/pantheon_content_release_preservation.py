@@ -100,6 +100,37 @@ def _publication_clear(state):
 
 
 
+_RESTORED_RECEIPT = (Path.home() / 'Documents' / 'pantheon-control-v1583e-20261208'
+                     / 'publisher-guard-receipt.json')
+_RESTORATION_SHA256 = '2f7c5a85ba80b3e0bb4e7761f0dd4425ee496ab9ac4ee9dcbeb78af4bd234787'
+
+
+def _restored_entries(identity, entries):
+    """僅對已逐檔核對的歷史副本換算檔案編號，保留原收據與所有其他欄位。"""
+    activation = _controller()._pg_activation()
+    proof_path = _RESTORED_RECEIPT.with_name('v1583e-restore-20261227.json')
+    fingerprint = _fingerprint(proof_path)
+    sealed = activation.capture_file_identity(proof_path)
+    require(sealed['sha256'] == _RESTORATION_SHA256, 'historical restoration proof changed')
+    proof = activation.load_action_receipt(proof_path)
+    require(activation.file_identity_matches(sealed)
+            and identity['sha256'] == proof['receipt_sha256']
+            and identity['inode'] == proof['receipt_inode'],
+            'historical restoration proof mismatch')
+    numbers = proof['inodes']
+
+    def restored(item):
+        number = numbers.get(str(item['inode']))
+        require(type(number) is int and number > 0, 'unverified historical file')
+        result = {**item, 'inode': number}
+        if item['kind'] == 'directory':
+            result['children'] = {name: restored(child) for name, child in item['children'].items()}
+        return result
+
+    return ([{**entry, 'identity': restored(entry['identity'])} for entry in entries],
+            (proof_path, fingerprint))
+
+
 def _historical_stamp_matches(observed, recorded):
     """已讀回的歷史保全比對持久欄位；本次交易仍沿 stamp 全欄位封印。"""
     if (not isinstance(recorded, dict) or observed.keys() != recorded.keys()
@@ -302,6 +333,9 @@ def _reserved_registry(path, row, receipt_views=None, *, historical=False, proof
                 'preserved registry receipt changed during read')
         require(c._json_digest(prior['plan']) == prior.get('plan_digest'), 'preserved registry plan drift')
         entries = prior['plan']['inflight_preservation']['entries']
+        restoration = None
+        if historical and receipt_path == _RESTORED_RECEIPT:
+            entries, restoration = _restored_entries(identity, entries)
         sources, destinations, events = {}, {}, {}
         for entry in entries:
             if 'reservation' in entry:
@@ -310,7 +344,7 @@ def _reserved_registry(path, row, receipt_views=None, *, historical=False, proof
         for event in prior['events']:
             if event['action'] == 'preserve-inflight':
                 events.setdefault(event.get('source'), []).append(event)
-        views[receipt_path] = {'identity': identity, 'state_root': prior['plan'].get('state_root'),
+        views[receipt_path] = {'identity': identity, 'restoration': restoration, 'state_root': prior['plan'].get('state_root'),
                                'queue_root': prior['plan']['inflight_preservation'].get('queue_root'), 'sources': sources,
                                'destinations': destinations, 'events': events}
     view = views[receipt_path]
@@ -325,6 +359,8 @@ def _reserved_registry(path, row, receipt_views=None, *, historical=False, proof
     # 指紋先於讀內容取得：日後指紋相同，即證明從讀內容前到當下都未變動。
     fingerprints = [(item, _fingerprint(item)) for item in
                     (path, Path(entry['destination']), Path(row['run_dir']))] if verified is not None else []
+    if verified is not None and view.get('restoration') is not None:
+        fingerprints.append(view['restoration'])
     events = view['events'].get(str(path), [])
     require(len(events) == 1 and events[0].get('outcome') == 'READBACK'
             and events[0].get('registry_reserved') is True
