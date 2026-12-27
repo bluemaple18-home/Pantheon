@@ -44,7 +44,7 @@ CODE_PATHS = ("scripts", "ops", "config")
 SITE = "https://www.mysticpantheon.com"
 COPY_NAME = "pantheon-release-next.noindex"  # 演練時備好的下一版執行目錄；定版時改成正式名稱
 REHEARSAL_HOURS = 6
-STOPPED = ("stopping", "stopped", "preparing", "prepared")  # 服務已停、還沒開始上線
+UNFINISHED = ("stopping", "stopped", "preparing", "prepared", "applying")
 REHEARSAL_SLOWDOWN = 2  # 12-27 實測：同一份完整性檢查，停機後約 97 秒，演練時低優先又和發文並行要 235 秒
 REHEARSAL_WORKERS = 2  # 12-27 實測：外接碟被測試占滿時，寫稿的一次查詢會從幾秒拖到四分鐘
 YIELD = ("taskpolicy", "-d", "utility", "nice", "-n", "10")  # 演練一律讓路給正在進行的發文
@@ -181,21 +181,30 @@ def command_check(args: argparse.Namespace) -> None:
 
 @contextmanager
 def only_one(copy: Path, release: Path | None = None) -> Iterator[None]:
-    """備用目錄同一時間只給一個流程用；停機後到上線前的空檔也算占用，不論從哪一份工作目錄執行。"""
+    """會改現場的步驟同一時間只准一個；停機後到服務回來前的空檔也算占用，不論從哪一份工作目錄執行。"""
     with open(copy.with_suffix(".lock"), "a+") as handle:
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            raise Stop("另一個換版流程正在使用備用目錄，等它做完再試") from None
+            raise Stop("另一個換版流程正在執行，等它做完再試") from None
         handle.seek(0)
         owner = Path(handle.read() or "/")
         if owner != release and (owner / "state.json").exists():
-            need(state_of(owner)["step"] not in STOPPED, f"另一個換版已停機、還沒做完，先完成或恢復它：{owner}")
-        if release:
+            need(state_of(owner)["step"] not in UNFINISHED or set(loaded()) == set(manifest.SERVICE_LABELS),
+                 f"另一個換版已停機、還沒做完，先完成或恢復它：{owner}")
+        if release and owner != release:
             handle.truncate(0)
             handle.write(str(release))
             handle.flush()
         yield
+
+
+@contextmanager
+def my_turn(value: str | None) -> Iterator[tuple[Path, dict[str, Any]]]:
+    """先拿到鎖才讀目前步驟，兩邊同時操作時不會各自以為輪到自己。"""
+    folder = release_dir(value)
+    with only_one(Path(state_of(folder)["copy"]), folder):
+        yield folder, state_of(folder)
 
 
 def build_copy(copy: Path, source: Path, remote: str) -> None:
@@ -312,7 +321,7 @@ def rehearse(args: argparse.Namespace, current: dict[str, Any], copy: Path) -> N
     for path in (logs, scratch):
         path.mkdir(parents=True)
     folder.chmod(0o700)
-    save(folder, branch=args.branch, summary=args.summary, step="rehearsing")
+    save(folder, branch=args.branch, summary=args.summary, copy=str(copy), step="rehearsing")
     failed, seconds = {}, {}
 
     def timed(name: str, action: Callable[[], None]) -> None:
@@ -339,8 +348,7 @@ def rehearse(args: argparse.Namespace, current: dict[str, Any], copy: Path) -> N
         save(folder, step="rehearsal_failed")
     need(not failed, "演練沒過，發文沒有受影響：\n" + "\n".join(f"- {name}：{reason}" for name, reason in failed.items()))
     save(folder, step="rehearsed", rehearsal={"at": time.time(), "base": facts["base"], "branch_sha": facts["branch_sha"],
-                                              "copy": str(copy), "copy_id": copy.stat().st_ino,
-                                              "seconds": seconds})
+                                              "copy_id": copy.stat().st_ino, "seconds": seconds})
     print(f"演練通過，可以停機換版：{folder}")
 
 
@@ -352,14 +360,18 @@ def as_rehearsed(state: dict[str, Any]) -> dict[str, Any]:
     """停機前與定版前都要成立：同一份內容、之後主線只多了新文章、新版的名稱還沒被用過。"""
     proof, facts = state["rehearsal"], survey(state["branch"])
     need(facts["branch_sha"] == proof["branch_sha"], "演練後又改了內容，請重新演練")
-    copy = Path(proof["copy"])
+    copy = Path(state["copy"])
     need(copy.is_dir() and copy.stat().st_ino == proof["copy_id"], "備好的新目錄不見了或已被別次演練、換版用掉，請重新演練")
     git("merge-base", "--is-ancestor", proof["base"], facts["base"])
     later = git("log", "--format=%s", f"{proof['base']}..{facts['base']}").splitlines()
     others = [subject for subject in later if not subject.startswith(CONTENT_COMMIT)]
     need(not others, "演練後主線多了文章以外的修改，請重新演練：" + "；".join(others[:3]))
     try:
-        git("merge-tree", "--write-tree", "--merge-base", facts["fork"], facts["base"], facts["branch_sha"])
+        head = facts["base"]  # 和定版一樣逐筆套用，但不動工作目錄
+        for commit in git("rev-list", "--reverse", f"{facts['fork']}..{facts['branch_sha']}").splitlines():
+            tree = git("merge-tree", "--write-tree", "--merge-base", f"{commit}^", head, commit).splitlines()[0]
+            need(tree != git("rev-parse", f"{head}^{{tree}}"), f"{commit[:9]} 的內容主線已經有了")
+            head = git("commit-tree", tree, "-p", head, "-m", "預檢")
     except Stop as reason:
         raise Stop(f"新發的文章和這次修改改到同一處，請更新分支再演練：{reason}") from None
     current, tag = live(), f"v0.3.{facts['version']}"
@@ -370,17 +382,15 @@ def as_rehearsed(state: dict[str, Any]) -> dict[str, Any]:
 
 
 def command_stop(args: argparse.Namespace) -> None:
-    folder = release_dir(args.release)
-    state = state_of(folder)
-    need(state["step"] == "rehearsed", f"目前步驟是 {state['step']}；要先演練通過才能停機")
-    need(time.time() - state["rehearsal"]["at"] < REHEARSAL_HOURS * 3600, f"演練已超過 {REHEARSAL_HOURS} 小時，請重新演練")
-    with only_one(Path(state["rehearsal"]["copy"]), folder):
+    with my_turn(args.release) as (folder, state):
+        need(state["step"] == "rehearsed", f"目前步驟是 {state['step']}；要先演練通過才能停機")
+        need(time.time() - state["rehearsal"]["at"] < REHEARSAL_HOURS * 3600, f"演練已超過 {REHEARSAL_HOURS} 小時，請重新演練")
         stop(folder, state, args.timeout)
 
 
 def stop(folder: Path, state: dict[str, Any], timeout: int) -> None:
     as_rehearsed(state)
-    refresh_copy(Path(state["rehearsal"]["copy"]), Path(live()["promotion"]["source_repo"]))  # 來源庫補不了差異的話，要在停機前就知道
+    refresh_copy(Path(state["copy"]), Path(live()["promotion"]["source_repo"]))  # 來源庫補不了差異的話，要在停機前就知道
     backup = folder / "plists-before"
     backup.mkdir(exist_ok=True)
     for label in manifest.SERVICE_LABELS:
@@ -496,10 +506,8 @@ def promote(folder: Path, state: dict[str, Any], action: str, request: str, *ext
 
 
 def command_prepare(args: argparse.Namespace) -> None:
-    folder = release_dir(args.release)
-    state = state_of(folder)
-    need(state["step"] == "stopped", f"目前步驟是 {state['step']}，不能準備")
-    with only_one(Path(state["rehearsal"]["copy"]), folder):
+    with my_turn(args.release) as (folder, state):
+        need(state["step"] == "stopped", f"目前步驟是 {state['step']}，不能準備")
         prepare(folder, state)
 
 
@@ -529,7 +537,7 @@ def prepare(folder: Path, state: dict[str, Any]) -> None:
     if Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")) != source:
         git("push", "-q", str(source), f"refs/tags/v0.3.{facts['version']}")
     git("push", "-q", "-f", str(source), f"{sha}:refs/heads/main")
-    copy = Path(state["rehearsal"]["copy"])
+    copy = Path(state["copy"])
     refresh_copy(copy, source)  # 演練時已備好，這裡只補之後新發的文章
     git("checkout", "-q", "--detach", sha, cwd=copy)
     git("branch", "-q", "-f", "main", sha, cwd=copy)
@@ -554,28 +562,26 @@ def prepare(folder: Path, state: dict[str, Any]) -> None:
 
 
 def command_apply(args: argparse.Namespace) -> None:
-    folder = release_dir(args.release)
-    state = state_of(folder)
-    need(state["step"] == "prepared", f"目前步驟是 {state['step']}；換版只能執行一次")
-    head = git("ls-remote", "origin", "refs/heads/main").split()[0]
-    need(head == state["base"], "主線已變動，需重新準備")
-    save(folder, step="applying")
-    result = promote(folder, state, "apply", "request-promotion.json", "--expected-plan-digest", state["digest"])
-    save(folder, step="applied", status=result.get("status"))
+    with my_turn(args.release) as (folder, state):
+        need(state["step"] == "prepared", f"目前步驟是 {state['step']}；換版只能執行一次")
+        head = git("ls-remote", "origin", "refs/heads/main").split()[0]
+        need(head == state["base"], "主線已變動，需重新準備")
+        save(folder, step="applying")
+        result = promote(folder, state, "apply", "request-promotion.json", "--expected-plan-digest", state["digest"])
+        save(folder, step="applied", status=result.get("status"))
 
 
 def command_recover(args: argparse.Namespace) -> None:
     """apply 在推送後中斷時，沿用原交易把同一版裝完；不重推、不換內容。"""
-    folder = release_dir(args.release)
-    state = state_of(folder)
-    need(state["step"] == "applying", f"目前步驟是 {state['step']}，不需要收尾")
-    if not barrier_path(folder / "staged").exists():
-        need(git("ls-remote", "origin", "refs/heads/main").split()[0] == state["sha"], "主線不是這一版，請先查清楚")
-        # 空等閘門的服務會占住執行鎖，讓收尾拿不到獨佔；閘門未放行即代表沒有真正工作。
-        for label in loaded():
-            run("launchctl", "bootout", f"gui/{os.getuid()}/{label}")
-    result = promote(folder, state, "recover", "request-promotion.json", "--expected-plan-digest", state["digest"])
-    save(folder, step="applied", status=result.get("status"))
+    with my_turn(args.release) as (folder, state):
+        need(state["step"] == "applying", f"目前步驟是 {state['step']}，不需要收尾")
+        if not barrier_path(folder / "staged").exists():
+            need(git("ls-remote", "origin", "refs/heads/main").split()[0] == state["sha"], "主線不是這一版，請先查清楚")
+            # 空等閘門的服務會占住執行鎖，讓收尾拿不到獨佔；閘門未放行即代表沒有真正工作。
+            for label in loaded():
+                run("launchctl", "bootout", f"gui/{os.getuid()}/{label}")
+        result = promote(folder, state, "recover", "request-promotion.json", "--expected-plan-digest", state["digest"])
+        save(folder, step="applied", status=result.get("status"))
 
 
 def command_verify(args: argparse.Namespace) -> None:
@@ -607,24 +613,23 @@ def not_yet_pushed(folder: Path, state: dict[str, Any]) -> bool:
 
 
 def command_restore(args: argparse.Namespace) -> None:
-    folder = release_dir(args.release)
-    state = state_of(folder)
-    step = "prepared" if not_yet_pushed(folder, state) else state["step"]
-    need(step not in ("rehearsing", "rehearsal_failed", "rehearsed"), "還沒停機，發文照常，不需要恢復")
-    need(step in ("stopping", "stopped", "preparing", "prepared"),
-         f"目前步驟是 {step}：換版已開始，請看資料夾內 apply 原件，改用換版工具自己的復原")
-    domain = f"gui/{os.getuid()}"
-    # 守門員先起，其餘服務才有容量保護。
-    for label in (GUARD, *(label for label in manifest.SERVICE_LABELS if label != GUARD)):
-        source, target = folder / "plists-before" / f"{label}.plist", AGENTS / f"{label}.plist"
-        if source.read_bytes() != target.read_bytes():
-            shutil.copyfile(source, target)
-            target.chmod(0o600)
-        run("launchctl", "enable", f"{domain}/{label}")
-        if label not in loaded():
-            run("launchctl", "bootstrap", domain, str(target))
-    save(folder, step="restored")
-    print("已恢復停機前的設定，服務重新啟動：", "、".join(sorted(loaded())))
+    with my_turn(args.release) as (folder, state):
+        step = "prepared" if not_yet_pushed(folder, state) else state["step"]
+        need(step not in ("rehearsing", "rehearsal_failed", "rehearsed"), "還沒停機，發文照常，不需要恢復")
+        need(step in ("stopping", "stopped", "preparing", "prepared"),
+             f"目前步驟是 {step}：換版已開始，請看資料夾內 apply 原件，改用換版工具自己的復原")
+        domain = f"gui/{os.getuid()}"
+        # 守門員先起，其餘服務才有容量保護。
+        for label in (GUARD, *(label for label in manifest.SERVICE_LABELS if label != GUARD)):
+            source, target = folder / "plists-before" / f"{label}.plist", AGENTS / f"{label}.plist"
+            if source.read_bytes() != target.read_bytes():
+                shutil.copyfile(source, target)
+                target.chmod(0o600)
+            run("launchctl", "enable", f"{domain}/{label}")
+            if label not in loaded():
+                run("launchctl", "bootstrap", domain, str(target))
+        save(folder, step="restored")
+        print("已恢復停機前的設定，服務重新啟動：", "、".join(sorted(loaded())))
 
 
 def main(argv: list[str] | None = None) -> int:

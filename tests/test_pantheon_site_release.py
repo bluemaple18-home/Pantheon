@@ -15,7 +15,7 @@ from scripts import pantheon_site_release as release
 @pytest.fixture
 def folder(tmp_path):
     release.save(tmp_path, step="stopped", branch="b", summary="s", base="old", digest="d", version=8,
-                 rehearsal={"copy": str(tmp_path / "copy.noindex")})
+                 copy=str(tmp_path / "copy.noindex"))
     return tmp_path
 
 
@@ -393,6 +393,28 @@ def test_停機後到上線前不能再演練_恢復後才行(site, monkeypatch)
     rehearse()
 
 
+@pytest.mark.parametrize("command", ["command_apply", "command_recover", "command_restore"])
+def test_別的步驟還在跑時上線收尾恢復都不能動(site, monkeypatch, command):
+    folder = rehearse()
+    release.save(folder, step="applying")
+    monkeypatch.setattr(release, "promote", lambda *a: pytest.fail("不應換版"))
+    monkeypatch.setattr(release, "loaded", lambda: pytest.fail("不應碰服務"))
+    with release.only_one(site.copy, folder), pytest.raises(release.Stop, match="另一個換版流程"):
+        getattr(release, command)(options(folder))
+    assert release.state_of(folder)["step"] == "applying"
+
+
+def test_上線中斷會擋住別次演練_服務都回來就不再擋(site, monkeypatch):
+    folder = rehearse()
+    stop(folder)
+    release.save(folder, step="applying")
+    time.sleep(1.1)  # 紀錄資料夾以秒命名
+    with pytest.raises(release.Stop, match="另一個換版已停機"):
+        rehearse()
+    monkeypatch.setattr(release, "loaded", lambda: dict.fromkeys(release.manifest.SERVICE_LABELS, "-"))
+    rehearse()
+
+
 def test_別次演練重建過備用目錄後舊的通過紀錄失效(site, monkeypatch):
     first = rehearse()
     time.sleep(1.1)  # 紀錄資料夾以秒命名
@@ -402,9 +424,12 @@ def test_別次演練重建過備用目錄後舊的通過紀錄失效(site, monk
         stop(first)
 
 
-def test_新文章和修改撞到同一處會在停機前擋下(site, monkeypatch):
+@pytest.mark.parametrize("subject", ["chore(content): publish 改成別的", "chore(content): publish 改成一樣的結果"])
+def test_新文章和修改撞到同一處會在停機前擋下(site, monkeypatch, subject):
+    (site.root / "page.txt").write_text("chore(content): publish 改成一樣的結果")  # 整批合併看不出來，逐筆套用才會撞
+    sh(site.root, "commit", "-qam", "feat: 首頁定稿")
     folder = rehearse()
-    site.article(path="page.txt")
+    site.article(subject, path="page.txt")
     monkeypatch.setattr(release, "loaded", lambda: pytest.fail("不應碰服務"))
     with pytest.raises(release.Stop, match="改到同一處"):
         stop(folder)
