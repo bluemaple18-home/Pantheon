@@ -1894,11 +1894,11 @@ class _PublisherGuardCommands:
         if argv[0] == "launchctl":
             argv[0] = "/bin/launchctl"
         command_budget = self.request.command_timeout_seconds
-        # 完整歷史的唯讀完整性檢查實測需約58秒；其他控制命令維持原預算。
+        # 完整歷史的唯讀完整性檢查在外接碟實測曾需 143.6 秒；其他控制命令維持原預算。
         if (len(argv) == 12 and argv[:8] == ["/usr/bin/git", "-c", "core.hooksPath=/dev/null",
                 "-c", "core.fsmonitor=false", "-c", "credential.helper=", "-C"]
                 and argv[9:] == ["fsck", "--full", "--no-reflogs"]):
-            command_budget = 120
+            command_budget = 240
         timeout = min(command_budget, self.deadline - time.monotonic())
         _pg_require(timeout > 0, "controller deadline exceeded")
         event = None

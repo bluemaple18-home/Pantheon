@@ -995,14 +995,14 @@ class PublisherGuardControllerUnit(unittest.TestCase):
         observed = []
         def runner(argv, *, timeout):
             observed.append((list(argv), timeout))
-            if argv[-3:] == ["fsck", "--full", "--no-reflogs"] and timeout < 58:
+            if argv[-3:] == ["fsck", "--full", "--no-reflogs"] and timeout < 143.6:
                 raise subprocess.TimeoutExpired(argv, timeout)
             return self.runner(argv, timeout=timeout)
         result = controller.plan_publisher_guard(self.request, runner=runner)
         self.assertEqual(result["status"], "PLANNED")
         integrity = [timeout for argv, timeout in observed
                      if argv[-3:] == ["fsck", "--full", "--no-reflogs"]]
-        self.assertEqual(integrity, [120])
+        self.assertEqual(integrity, [240])
         self.assertTrue(all(timeout <= self.request.command_timeout_seconds
                             for argv, timeout in observed
                             if argv[-3:] != ["fsck", "--full", "--no-reflogs"]))
