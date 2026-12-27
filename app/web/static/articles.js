@@ -20,8 +20,11 @@ const SEARCH_SNIPPETS = {
 
 if (typeof document !== "undefined") {
   initPantheonAnimatedLogos();
-  initHubVisual();
-  initCardLight();
+  if (document.body.dataset.productTheme || !document.querySelector("[data-pantheon-motion-visual]")) {
+    initCardLight();
+  } else {
+    initHubVisual().then(() => import("./pantheon-four.js?v=four-1")).catch(initCardLight);
+  }
 }
 
 // 首頁用即時渲染的圓球；分類頁用該主題的刻版圖（樣式處理）；不支援時退回原本的圖片與影片。
@@ -29,7 +32,7 @@ async function initHubVisual() {
   if (document.body.dataset.productTheme) return;
   const target = document.querySelector("[data-pantheon-motion-visual]");
   try {
-    const { mountPantheonOrb } = await import("./pantheon-orb.js?v=orb-20261227-1");
+    const { mountPantheonOrb } = await import("./pantheon-orb.js?v=orb-20261227-7");
     if (target && mountPantheonOrb(target)) return;
   } catch { /* 改用下方原本的視覺 */ }
   initPantheonMotionVisuals();

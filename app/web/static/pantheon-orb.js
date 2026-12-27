@@ -16,6 +16,7 @@ const COLORS = [
 ];
 const STEPS = 220;
 const WEAVE = 0.042;
+const VIEW_HALF = 1.76, BALL_SCALE = .85;
 
 const VERTEX = `
 attribute vec3 aPos; attribute vec3 aNor; attribute vec3 aTan; attribute vec4 aUv;
@@ -51,14 +52,17 @@ vec4 finish(vec3 c, float a){
 const RIBBON = `${LIGHTING}
 varying vec3 vNor; varying vec3 vTan; varying vec3 vPos; varying vec4 vUv;
 uniform sampler2D uTex; uniform vec3 uBase; uniform vec3 uInlay; uniform float uCore;
+uniform vec2 uTravel;
 void main(){
   vec3 n = normalize(vNor); vec3 t = normalize(vTan); vec3 b = cross(n, t);
   vec3 view = normalize(vec3(0., 0., uDist) - vPos);
   float outer = vUv.z; float under = vUv.w;
   vec2 e = vec2(1. / 2048., 1. / 256.);
-  float h = texture2D(uTex, vUv.xy).r * outer;
-  float hx = texture2D(uTex, vUv.xy + vec2(e.x, 0.)).r - texture2D(uTex, vUv.xy - vec2(e.x, 0.)).r;
-  float hy = texture2D(uTex, vUv.xy + vec2(0., e.y)).r - texture2D(uTex, vUv.xy - vec2(0., e.y)).r;
+  // 刻紋和凹凸同速沿帶面移動，較快的光峰依序照亮金線。
+  vec2 uv = vUv.xy - vec2(uTravel.x, 0.);
+  float h = texture2D(uTex, uv).r * outer;
+  float hx = texture2D(uTex, uv + vec2(e.x, 0.)).r - texture2D(uTex, uv - vec2(e.x, 0.)).r;
+  float hy = texture2D(uTex, uv + vec2(0., e.y)).r - texture2D(uTex, uv - vec2(0., e.y)).r;
   n = normalize(n + (t * hx + b * hy) * .9 * outer);
   float brushed = hash(vec2(floor(vUv.y * 190.), floor(vUv.x * 60.)));
   float rough = mix(.16, .30, brushed) + .12 * (1. - outer);
@@ -74,6 +78,18 @@ void main(){
   float glow = clamp(dot(n, toCore), 0., 1.) * uCore;
   col = col * occlusion * mix(.42, 1., outer) + vec3(1., .56, .2) * metal * glow * .9 + vec3(.5, .26, .07) * glow * .10;
   col *= mix(.20, 1.08, smoothstep(-1.05, .75, vPos.z));
+  // 同一束光繞過球背，進入交織處時收暗，從內面透出暖光。
+  float phase = 6.2831853 * (vUv.x - uTravel.y + .045 * (vUv.y - .5));
+  float wave = .5 + .5 * cos(phase);
+  float crest = pow(wave, 15.);
+  float wake = pow(wave, 3.);
+  float edge = smoothstep(.37, .49, abs(vUv.y - .5));
+  float exposure = mix(.45, 1., smoothstep(-.96, .4, vPos.z)) * occlusion;
+  vec3 amber = vec3(1., .53, .15);
+  vec3 sheen = mix(amber, uBase * 2.6 + vec3(.13, .09, .04), outer);
+  col *= mix(.43, 1.16, smoothstep(.03, .76, wave));
+  col += exposure * (sheen * (.14 * wake + .47 * crest)
+      + vec3(1., .75, .33) * (h * 2.1 + edge * .30) * wake);
   gl_FragColor = finish(col, uAlpha);
 }`;
 
@@ -88,15 +104,46 @@ void main(){
   gl_FragColor = finish(c, uAlpha);
 }`;
 
-const DISC = `${LIGHTING}
-varying vec3 vPos; varying vec4 vUv; uniform sampler2D uTex;
+// 軌道和球體共用透視，讓背面的符文被球與緞帶遮住。
+const ORBIT_VERTEX = `
+attribute vec3 aPos, aNor;
+attribute vec4 aUv;
+uniform mat3 uRot;
+uniform mat4 uProj;
+uniform float uScale, uDist;
+varying vec3 vPoint, vNor;
+varying vec2 vUv;
 void main(){
-  float ink = texture2D(uTex, vUv.xy).r;
-  float sweep = pow(clamp(dot(normalize(vPos.xy + 1e-4), normalize(uKey.xy)) * .5 + .5, 0., 1.), 3.);
-  float depth = mix(.30, 1., smoothstep(-1.7, 1.2, vPos.z));
-  float a = ink * uAlpha * depth * mix(.5, 1.25, sweep);
-  gl_FragColor = vec4(mix(vec3(.74, .56, .30), vec3(1., .90, .66), sweep) * a, a);
+  vPoint = uRot * aPos * uScale;
+  // 字面朝向鏡頭，保留中心的三維位置。
+  vPoint.xy += aUv.zw * uScale;
+  gl_Position = uProj * vec4(vPoint.xy, vPoint.z - uDist, 1.);
+  vNor = uRot * aNor;
+  vUv = aUv.xy;
 }`;
+
+const ORBIT = `
+precision highp float;
+uniform sampler2D uTex;
+uniform float uAlpha;
+uniform vec3 uKey;
+varying vec3 vPoint, vNor;
+varying vec2 vUv;
+void main(){
+  vec4 ink = texture2D(uTex, vUv);
+  float light = mix(.50, .96, smoothstep(-1., .92, vPoint.z));
+  if (dot(vNor, vNor) < .01) {
+    if (ink.a < .04) discard;
+    gl_FragColor = vec4(ink.rgb * light, ink.a) * (uAlpha * .68);
+  } else {
+    vec3 n = normalize(vNor);
+    float gloss = pow(max(0., dot(n, normalize(uKey + vec3(0., 0., 1.)))), 12.);
+    vec3 wire = mix(vec3(.41,.26,.13), vec3(1.,.79,.46), ink.a);
+    vec3 brass = wire * (.72 + .23 * dot(n, uKey)) + vec3(.20,.16,.10) * gloss;
+    gl_FragColor = vec4(brass * light, 1.) * (uAlpha * .52);
+  }
+}`;
+
 
 const DUST_VERTEX = `
 attribute vec4 aDust; uniform mat4 uProj; uniform mat3 uRot; uniform float uDist; uniform float uTime; uniform float uPx;
@@ -142,6 +189,7 @@ function multiply(a, b) {
     a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
 }
 function spin(axis, angle) { const s = Math.sin(angle / 2); return [axis[0] * s, axis[1] * s, axis[2] * s, Math.cos(angle / 2)]; }
+const HOME = multiply(spin([1, 0, 0], .42), spin([0, 1, 0], -.5));
 function matrix([x, y, z, w]) {
   return new Float32Array([1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w), 2 * (x * y - z * w), 1 - 2 * (x * x + z * z),
     2 * (y * z + x * w), 2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)]);
@@ -208,15 +256,41 @@ function sphereGeometry(radius) {
   return { position, elements };
 }
 
-function discGeometry(inner, outer) {
-  const position = []; const elements = []; const steps = 160;
-  for (let s = 0; s <= steps; s += 1) {
-    const a = s / steps * TAU;
-    for (const [r, v] of [[inner, 1], [outer, 0]]) position.push(Math.cos(a) * r, 0, Math.sin(a) * r, 0, 1, 0, 1, 0, 0, s / steps, v, 0, 0);
+function orbitGeometry({ radius, marks }) {
+  const position = [], elements = [];
+  const r = radius * 1.55 / 512;
+  // 細圓軌從側面看依然有截面。符文與圓軌共用同一個球心與旋轉矩陣。
+  const sides = 6, wireRadius = .00265;
+  const gap = Math.cos(.044 / r);
+  for (let s = 0; s <= STEPS; s++) {
+    const a = TAU * s / STEPS;
+    const x = Math.cos(a), y = Math.sin(a);
+    const mid = a + Math.PI / STEPS;
+    const atMark = marks.some(([angle]) => Math.cos(mid + angle * Math.PI / 180) > gap);
+    for (let k = 0; k < sides; k++) {
+      const b = TAU * k / sides;
+      const nx = x * Math.cos(b), ny = y * Math.cos(b), nz = Math.sin(b);
+      position.push(r*x + wireRadius*nx, r*y + wireRadius*ny, wireRadius*nz, nx, ny, nz, 1, 0, 0,
+        .5 + .5*r*x, .5 - .5*r*y, 0, 0);
+      if (s === STEPS || atMark) continue;
+      const i = s * sides + k, j = s * sides + (k + 1) % sides;
+      elements.push(i, j, i+sides, j, j+sides, i+sides);
+    }
   }
-  for (let s = 0; s < steps; s += 1) { const a = s * 2; elements.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  for (const [angle] of marks) {
+    const a = -angle * Math.PI / 180;
+    const x = Math.cos(a), y = Math.sin(a);
+    const i = position.length / 13;
+    for (const dx of [-1, 1]) for (const dy of [-1, 1]) {
+      const u = r*x + (dx*x - dy*y) * 20/512;
+      const v = r*y + (dx*y + dy*x) * 20/512;
+      position.push(r*x, r*y, 0, 0, 0, 0, 1, 0, 0, .5 + .5*u, .5 - .5*v, dx*.046, dy*.046);
+    }
+    elements.push(i, i+1, i+2, i+1, i+3, i+2);
+  }
   return { position, elements };
 }
+
 
 function canvas(width, height) {
   const node = document.createElement("canvas"); node.width = width; node.height = height;
@@ -253,19 +327,65 @@ function ribbonTexture() {
   return node;
 }
 
-// 外圈天盤：刻度、十二星座與十二地支。
-function discTexture() {
-  const [node, g] = canvas(4096, 256);
-  g.lineWidth = 3;
-  for (const [y, alpha] of [[8, 1], [62, 0.6], [196, 0.6], [246, 1]]) { g.globalAlpha = alpha; g.beginPath(); g.moveTo(0, y); g.lineTo(4096, y); g.stroke(); }
-  g.globalAlpha = 0.85;
-  for (let i = 0; i < 180; i += 1) { const x = (i + 0.5) / 180 * 4096; const y = i % 15 === 7 ? 62 : i % 5 === 2 ? 44 : 28; g.beginPath(); g.moveTo(x, 8); g.lineTo(x, y); g.stroke(); }
-  g.globalAlpha = 1; g.textAlign = "center"; g.textBaseline = "middle"; g.font = '600 86px "Songti TC","Noto Serif TC","PMingLiU",serif';
-  for (let i = 0; i < 24; i += 1) {
-    const x = (i + 0.5) / 24 * 4096;
-    g.save(); g.translate(x, 129);
-    if (i % 2) g.fillText(BRANCHES[(i - 1) / 2], 0, 0);
-    else { g.scale(3.9, 3.9); g.lineWidth = 1.5; g.translate(-12, -12); g.stroke(new Path2D(SIGNS[i / 2])); }
+// 沿用原首頁的三組符文、角度、半徑比例與週期。負值表示逆時針。
+const MARKS = {
+  asterisk: "M -9 0 H 9 M 0 -9 V 9 M -6 -6 L 6 6 M 6 -6 L -6 6",
+  frame: "M -8 -8 H 8 V 8 H -8 Z M -8 3 L 3 -8",
+  fourPoint: "M 0 -10 L 3 -3 L 10 0 L 3 3 L 0 10 L -3 3 L -10 0 L -3 -3 Z",
+  corner: "M -8 -8 H 8 V 8 M -8 -8 V 2 H 2",
+  kite: "M -10 3 L 2 -7 L 10 -2 L -2 7 Z",
+  bowtie: "M -9 -6 L 0 0 L -9 6 Z M 9 -6 L 0 0 L 9 6 Z",
+  slashDiamond: "M 0 -9 L 8 0 L 0 9 L -8 0 Z M -7 6 L 7 -6",
+  needle: "M -11 2 L 5 -5 L 11 -2 L -5 5 Z M -7 7 L 7 -7",
+  hollowDiamond: "M 0 -9 L 8 0 L 0 9 L -8 0 Z",
+  doubleDiamond: "M 0 -10 L 9 0 L 0 10 L -9 0 Z M 0 -4 L 4 0 L 0 4 L -4 0 Z",
+  linkedBeads: "M -10 0 H 10 M -6 -4 L -2 0 L -6 4 L -10 0 Z M 6 -4 L 10 0 L 6 4 L 2 0 Z",
+  bead: "M-5 0a5 5 0 1 0 10 0a5 5 0 1 0 -10 0",
+};
+const ORBITS = [
+  { period: 42, radius: 315.62496, weight: 2.7, dash: [], marks: [
+    [-88, "asterisk", "gold"], [-68, "frame", "ink"], [-49, "fourPoint", "gold"],
+    [-31, "corner", "ink"], [-11, "asterisk", "wine"], [9, "frame", "ink"],
+    [29, "fourPoint", "gold"], [48, "corner", "ink"], [68, "asterisk", "teal"],
+    [88, "frame", "gold"], [109, "fourPoint", "ink"], [129, "corner", "ink"],
+    [149, "asterisk", "wine"], [169, "frame", "gold"], [190, "fourPoint", "ink"],
+    [210, "corner", "teal"], [230, "asterisk", "ink"], [250, "frame", "gold"],
+  ] },
+  { period: -31, radius: 283.06656, weight: 2.85, dash: [5, 14, 39, 14], marks: [
+    [-79, "kite", "ink"], [-48, "bowtie", "gold"], [-17, "slashDiamond", "teal"],
+    [13, "needle", "wine"], [45, "kite", "gold"], [77, "bowtie", "ink"],
+    [108, "slashDiamond", "teal"], [139, "needle", "ink"], [170, "kite", "wine"],
+    [202, "bowtie", "gold"], [233, "slashDiamond", "ink"], [264, "needle", "gold"],
+  ] },
+  { period: 24, radius: 250.50816, weight: 3.8, dash: [1, 15], marks: [
+    [-91, "bead", "teal"], [-51, "hollowDiamond", "gold"], [-11, "doubleDiamond", "ink"],
+    [29, "linkedBeads", "wine"], [69, "bead", "gold"], [109, "hollowDiamond", "teal"],
+    [149, "doubleDiamond", "ink"], [189, "linkedBeads", "gold"], [229, "bead", "wine"],
+  ] },
+];
+
+// 只在建立場景時繪製。符文下方的軌道留白，避免線條穿過鏤空的圖案。
+function orbitTexture({ radius, weight, dash, marks }) {
+  const [node, g] = canvas(1024, 1024);
+  g.clearRect(0, 0, node.width, node.height);
+  g.translate(512, 512);
+  const r = radius * 1.55;
+  const tones = { gold: "#ffe4a4", ink: "#d4a365", wine: "#e69679", teal: "#87d9c4" };
+  g.strokeStyle = "#d4a25f"; g.globalAlpha = .82;
+  g.lineWidth = weight; g.setLineDash(dash);
+  g.beginPath(); g.arc(0, 0, r, 0, TAU); g.stroke();
+  g.setLineDash([]); g.globalAlpha = 1;
+  for (const [angle, type, tone] of marks) {
+    g.save();
+    g.rotate(angle * Math.PI / 180); g.translate(r, 0); g.rotate(Math.PI / 4);
+    g.clearRect(-20, -20, 40, 40);
+    g.scale(1.55, 1.55);
+    const mark = new Path2D(MARKS[type]);
+    g.strokeStyle = "rgba(20,12,7,.72)"; g.lineWidth = 4.6;
+    g.stroke(mark);
+    g.fillStyle = g.strokeStyle = tones[tone]; g.lineWidth = 2.45;
+    if (["fourPoint", "kite", "bowtie", "needle", "bead"].includes(type)) g.fill(mark);
+    g.stroke(mark);
     g.restore();
   }
   return node;
@@ -286,24 +406,92 @@ function compile(gl, vertex, fragment) {
   return { program, uniforms, attributes };
 }
 
+const OLD_DISC = `${LIGHTING}
+varying vec3 vPos; varying vec4 vUv; uniform sampler2D uTex;
+void main(){
+  float ink = texture2D(uTex, vUv.xy).r;
+  float sweep = pow(clamp(dot(normalize(vPos.xy + 1e-4), normalize(uKey.xy)) * .5 + .5, 0., 1.), 3.);
+  float depth = mix(.30, 1., smoothstep(-1.7, 1.2, vPos.z));
+  float a = ink * uAlpha * depth * mix(.5, 1.25, sweep);
+  gl_FragColor = vec4(mix(vec3(.74, .56, .30), vec3(1., .90, .66), sweep) * a, a);
+}`;
+
+function oldGeometry(inner, outer) {
+  const position = []; const elements = []; const steps = 160;
+  for (let s = 0; s <= steps; s += 1) {
+    const a = s / steps * TAU;
+    for (const [r, v] of [[inner, 1], [outer, 0]]) position.push(Math.cos(a) * r, 0, Math.sin(a) * r, 0, 1, 0, 1, 0, 0, s / steps, v, 0, 0);
+  }
+  for (let s = 0; s < steps; s += 1) { const a = s * 2; elements.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  return { position, elements };
+}
+
+function oldTexture() {
+  const [node, g] = canvas(4096, 256);
+  g.lineWidth = 3;
+  for (const [y, alpha] of [[8, 1], [62, 0.6], [196, 0.6], [246, 1]]) { g.globalAlpha = alpha; g.beginPath(); g.moveTo(0, y); g.lineTo(4096, y); g.stroke(); }
+  g.globalAlpha = 0.85;
+  for (let i = 0; i < 180; i += 1) { const x = (i + 0.5) / 180 * 4096; const y = i % 15 === 7 ? 62 : i % 5 === 2 ? 44 : 28; g.beginPath(); g.moveTo(x, 8); g.lineTo(x, y); g.stroke(); }
+  g.globalAlpha = 1; g.textAlign = "center"; g.textBaseline = "middle"; g.font = '600 86px "Songti TC","Noto Serif TC","PMingLiU",serif';
+  for (let i = 0; i < 24; i += 1) {
+    const x = (i + 0.5) / 24 * 4096;
+    g.save(); g.translate(x, 129);
+    if (i % 2) g.fillText(BRANCHES[(i - 1) / 2], 0, 0);
+    else { g.scale(3.9, 3.9); g.lineWidth = 1.5; g.translate(-12, -12); g.stroke(new Path2D(SIGNS[i / 2])); }
+    g.restore();
+  }
+  return node;
+}
+
+const ORB_LABELS = {
+  zh: { group: "符文動態", modes: ["單圈", "三圈"], ball: "球體", rings: "外圈",
+    pause: "暫停", play: "播放", hint: "拖中央轉球體 · 拖外圍轉軌道" },
+  en: { group: "Orb motion", modes: ["1 ring", "3 rings"], ball: "Orb", rings: "Rings",
+    pause: "Pause ", play: "Play ", hint: "Drag the center for the orb · Edge for rings" },
+  ja: { group: "球体と軌道の動き", modes: ["一重", "三重"], ball: "球体", rings: "軌道",
+    pause: "一時停止：", play: "再生：", hint: "中央で球体を、外側で軌道を回転" },
+  ko: { group: "구체와 궤도 움직임", modes: ["한 겹", "세 겹"], ball: "구체", rings: "궤도",
+    pause: "일시 정지: ", play: "재생: ", hint: "중앙을 끌어 구체 회전 · 가장자리로 궤도 회전" },
+  es: { group: "Movimiento de la esfera", modes: ["1 aro", "3 aros"], ball: "Esfera", rings: "Aros",
+    pause: "Pausar ", play: "Animar ", hint: "Arrastra el centro para girar la esfera y el borde para los aros" },
+  th: { group: "การเคลื่อนไหวของลูกแก้ว", modes: ["1 วง", "3 วง"], ball: "ลูกแก้ว", rings: "วงแหวน",
+    pause: "หยุด", play: "เล่น", hint: "ลากตรงกลางเพื่อหมุนลูกแก้ว · ลากขอบเพื่อหมุนวงแหวน" },
+};
+
 export function mountPantheonOrb(target) {
+  if (target.classList.contains("has-orb")) return true;
+  const bar = document.querySelector(".articles-hub-breadcrumb");
+  if (!bar) return false;
+  const labels = ORB_LABELS[document.documentElement.lang.split("-")[0]] ?? ORB_LABELS.en;
+  const mode = { single: false };
   const surface = document.createElement("canvas");
   const gl = surface.getContext("webgl", { alpha: true, antialias: true, premultipliedAlpha: true, powerPreference: "low-power" });
   if (!gl) return false;
   let scene;
-  try { scene = createScene(gl); } catch { return false; }
+  try { scene = createScene(gl, mode); } catch { return false; }
 
   const stage = document.createElement("div");
   stage.className = "pantheon-orb";
   stage.append(surface);
-  stage.insertAdjacentHTML("beforeend", '<span class="pantheon-orb-hint" aria-hidden="true"><svg viewBox="0 0 48 16" width="48" height="16"><path d="M2 5C14 15 34 15 46 5M6.500 11.500L2 5L9.500 3.500M41.500 11.500L46 5L38.500 3.500" fill="none" stroke="currentColor" stroke-width="1.300" stroke-linecap="round" stroke-linejoin="round"/></svg></span>');
+  const hint = document.createElement("span");
+  hint.className = "pantheon-orb-hint";
+  hint.textContent = labels.hint;
+  hint.setAttribute("aria-hidden", "true");
+  stage.append(hint);
+  surface.setAttribute("aria-label", labels.hint);
   target.classList.add("has-orb");
   target.append(stage);
 
   const still = window.matchMedia("(prefers-reduced-motion: reduce)");
-  let orientation = multiply(spin([1, 0, 0], 0.42), spin([0, 1, 0], -0.5));
-  let velocity = [0, 0, 0]; let light = [0, 0]; let lightGoal = [0, 0]; let grab = null;
-  let visible = true; let request = 0; let previous = 0; let clock = 0;
+  // 兩層只有畫布與繪製時機共用，姿態、時間、照明與手勢各自保存。
+  const layer = (orientation, drift) => ({
+    orientation, drift, velocity: [0, 0, 0], light: [0, 0], lightGoal: [0, 0],
+    grab: null, paused: false, entered: still.matches, clock: still.matches ? 9 : 0,
+  });
+  const ball = layer(HOME, [0.03, 0.17, 0]);
+  const rings = layer([0, 0, 0, 1], [.016, -.047, .009]);
+  const layers = [ball, rings];
+  let visible = true, request = 0, previous = 0;
 
   const resize = () => {
     const ratio = Math.min(window.devicePixelRatio || 1, 2); const size = Math.max(2, Math.round(surface.clientWidth * ratio));
@@ -312,50 +500,136 @@ export function mountPantheonOrb(target) {
   const draw = (now) => {
     request = 0;
     const step = Math.min(0.05, previous ? (now - previous) / 1000 : 0.016); previous = now;
-    const calm = still.matches;
-    if (!calm) clock += step;
-    const settled = calm ? 9 : clock;
-    if (!grab) {
-      // 放手後保有慣性，再慢慢回到自轉。
-      const ease = 1 - Math.exp(-step / 1.5); const drift = calm ? [0, 0, 0] : [0.03, 0.17, 0];
-      velocity = velocity.map((v, i) => v + (drift[i] - v) * ease);
+    for (const part of layers) {
+      if (part.paused && !part.grab) continue;
+      if (!part.paused) part.clock += step;
+      if (!part.grab) {
+        const ease = 1 - Math.exp(-step / 1.5);
+        const factor = still.matches ? .5 : 1;
+        part.velocity = part.velocity.map((v, i) => v + (part.drift[i] * factor - v) * ease);
+        const speed = Math.hypot(...part.velocity);
+        if (speed > 1e-4) part.orientation = multiply(spin(normalize(part.velocity), speed * step), part.orientation);
+      }
+      part.orientation = normalize(part.orientation);
+      const follow = 1 - Math.exp(-step / .22);
+      part.light = part.light.map((v, i) => v + (part.lightGoal[i] - v) * follow);
     }
-    const speed = Math.hypot(...velocity);
-    if (speed > 1e-4 && !grab) orientation = multiply(spin(velocity.map((v) => v / speed), speed * step), orientation);
-    const length = Math.hypot(...orientation); orientation = orientation.map((v) => v / length);
-    const follow = 1 - Math.exp(-step / 0.22); light = light.map((v, i) => v + (lightGoal[i] - v) * follow);
-    resize(); scene.render(orientation, light, settled);
-    if (visible && !document.hidden && (!calm || grab || speed > 0.01)) request = requestAnimationFrame(draw);
+    resize(); scene.render(ball, rings);
+    if (visible && !document.hidden && layers.some(part => !part.paused || part.grab)) request = requestAnimationFrame(draw);
   };
   const wake = () => { if (!request && visible && !document.hidden) { previous = 0; request = requestAnimationFrame(draw); } };
 
-  new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; wake(); }, { rootMargin: "80px" }).observe(stage);
-  new ResizeObserver(wake).observe(stage);
-  document.addEventListener("visibilitychange", wake); still.addEventListener("change", wake);
-  surface.addEventListener("webglcontextlost", (event) => { event.preventDefault(); visible = false; target.classList.remove("has-orb"); stage.remove(); });
+  const visibility = new IntersectionObserver(([entry]) => {
+    visible = entry.isIntersecting;
+    wake();
+  }, { rootMargin: "80px" });
+  const size = new ResizeObserver(wake);
+  visibility.observe(stage);
+  size.observe(stage);
+  const events = new AbortController();
+  const { signal } = events;
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) return wake();
+    cancelAnimationFrame(request);
+    request = 0;
+  }, { signal });
+  window.addEventListener("pageshow", wake, { signal });
+  still.addEventListener("change", wake, { signal });
 
-  surface.addEventListener("pointerdown", (event) => {
-    grab = { id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp };
-    velocity = [0, 0, 0]; surface.setPointerCapture(event.pointerId); stage.classList.add("is-held", "is-known"); wake();
+  const controls = document.createElement("div");
+  controls.className = "pantheon-orb-controls";
+  controls.setAttribute("role", "group");
+  controls.setAttribute("aria-label", labels.group);
+  const addButton = (label) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    controls.append(button);
+    return button;
+  };
+  const modes = labels.modes.map(addButton);
+  modes.forEach((button, index) => {
+    button.setAttribute("aria-pressed", String(index === 1));
+    button.addEventListener("click", () => {
+      mode.single = index === 0;
+      modes.forEach(item => item.setAttribute("aria-pressed", String(item === button)));
+      wake();
+    });
   });
-  window.addEventListener("pointermove", (event) => {
+  function bindMotion(label, part) {
+    const button = addButton(label);
+    button.className = "motion";
+    button.setAttribute("aria-label", labels.pause + label);
+    button.addEventListener("click", () => {
+      part.paused = !part.paused;
+      // 進場期間按暫停也要看得到所選的那一層，保留當下的轉角與光流位置。
+      part.entered = true;
+      button.classList.toggle("paused", part.paused);
+      button.setAttribute("aria-label", (part.paused ? labels.play : labels.pause) + label);
+      part.velocity = [0, 0, 0];
+      wake();
+    });
+  }
+  bindMotion(labels.ball, ball);
+  bindMotion(labels.rings, rings);
+  bar.append(controls);
+
+  // GPU 資源被回收時還原原始備用圖，同步撤掉無法再操作的按鈕。
+  surface.addEventListener("webglcontextlost", () => {
+    visible = false;
+    cancelAnimationFrame(request);
+    visibility.disconnect();
+    size.disconnect();
+    events.abort();
+    target.classList.remove("has-orb");
+    stage.remove();
+    controls.remove();
+  }, { once: true });
+
+  // 只在按下時用球體的投影半徑分區，跨界及雙指拖曳時各自維持原來的目標。
+  const picked = event => layers.find(part => part.grab?.id === event.pointerId);
+  const hit = (x, y) => Math.hypot(x, y) <= (mode.single ? 1 : BALL_SCALE) * (1 + WEAVE + .03) / (2 * VIEW_HALF) ? ball : rings;
+  surface.addEventListener("pointerdown", event => {
+    if (event.button !== 0) return;
     const box = surface.getBoundingClientRect();
-    lightGoal = [((event.clientX - box.left) / box.width - 0.5) * 1.5, (0.5 - (event.clientY - box.top) / box.height) * 1.5].map((v) => Math.max(-1.1, Math.min(1.1, v)));
-    if (!grab || event.pointerId !== grab.id) return;
-    const dx = event.clientX - grab.x; const dy = event.clientY - grab.y; const elapsed = Math.max(8, event.timeStamp - grab.time) / 1000;
-    const turn = [dy, dx, 0].map((v) => v / box.width * 4.4); const amount = Math.hypot(...turn);
-    if (amount) orientation = multiply(spin(turn.map((v) => v / amount), amount), orientation);
-    velocity = velocity.map((v, i) => v * 0.6 + Math.max(-7, Math.min(7, turn[i] / elapsed)) * 0.4);
-    grab = { id: grab.id, x: event.clientX, y: event.clientY, time: event.timeStamp };
+    const part = hit((event.clientX - box.left) / box.width - .5, (event.clientY - box.top) / box.height - .5);
+    if (part.grab) return;
+    part.grab = { id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp };
+    part.velocity = [0, 0, 0];
+    surface.setPointerCapture(event.pointerId);
+    stage.classList.add("is-held", "is-known");
+    wake();
+  });
+  surface.addEventListener("pointermove", event => {
+    const box = surface.getBoundingClientRect();
+    const x = (event.clientX - box.left) / box.width - .5, y = (event.clientY - box.top) / box.height - .5;
+    const part = picked(event) || hit(x, y);
+    if (part.grab ? part.grab.id !== event.pointerId : event.buttons || part.paused) return;
+    part.lightGoal = [x * 1.5, -y * 1.5].map(v => Math.max(-1.1, Math.min(1.1, v)));
+    const grab = part.grab;
+    if (!grab) return;
+    const elapsed = Math.max(8, event.timeStamp - grab.time) / 1000;
+    const turn = [event.clientY - grab.y, event.clientX - grab.x, 0].map(v => v / box.width * 4.4);
+    const amount = Math.hypot(...turn);
+    if (amount) part.orientation = multiply(spin(normalize(turn), amount), part.orientation);
+    part.velocity = part.velocity.map((v, i) => v * .6 + Math.max(-7, Math.min(7, turn[i] / elapsed)) * .4);
+    Object.assign(grab, { x: event.clientX, y: event.clientY, time: event.timeStamp });
   }, { passive: true });
-  const release = (event) => { if (grab && event.pointerId === grab.id) { if (event.timeStamp - grab.time > 90) velocity = [0, 0, 0]; grab = null; stage.classList.remove("is-held"); wake(); } };
-  surface.addEventListener("pointerup", release); surface.addEventListener("pointercancel", release);
+  const release = event => {
+    const part = picked(event);
+    if (!part) return;
+    if (part.paused || still.matches || event.type !== "pointerup" || event.timeStamp - part.grab.time > 90) part.velocity = [0, 0, 0];
+    part.grab = null;
+    if (!layers.some(item => item.grab)) stage.classList.remove("is-held");
+    wake();
+  };
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) surface.addEventListener(type, release);
   wake();
   return true;
 }
 
-function createScene(gl) {
-  const ribbon = compile(gl, VERTEX, RIBBON); const core = compile(gl, VERTEX, CORE); const disc = compile(gl, VERTEX, DISC); const dust = compile(gl, DUST_VERTEX, DUST);
+function createScene(gl, mode) {
+  const ribbon = compile(gl, VERTEX, RIBBON); const core = compile(gl, VERTEX, CORE); const orbit = compile(gl, ORBIT_VERTEX, ORBIT); const dust = compile(gl, DUST_VERTEX, DUST);
   const upload = ({ position, elements }) => {
     const vertices = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vertices); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(position), gl.STATIC_DRAW);
     const indices = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(elements), gl.STATIC_DRAW);
@@ -370,7 +644,19 @@ function createScene(gl) {
   };
   const weave = weavePhases();
   const ribbons = AXES.map((_, i) => upload(ribbonGeometry(i, weave))); const ball = upload(sphereGeometry(0.36));
-  const ring = upload(discGeometry(1.42, 1.66)); const ribbonMap = texture(ribbonTexture()); const ringMap = texture(discTexture());
+  const ribbonMap = texture(ribbonTexture());
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+  // 各軌道保有自己的傾角，整組只跟隨外圈的操作。
+  const tracks = ORBITS.map((track, i) => {
+    const angle = .14 + i * TAU / ORBITS.length;
+    const plane = multiply(spin([0, 0, 1], angle), spin([1, 0, 0], [-1.08, -1.19, -1.03][i]));
+    return { period: track.period, map: texture(orbitTexture(track)), mesh: upload(orbitGeometry(track)),
+      plane };
+  });
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  const oldDisc = compile(gl, VERTEX, OLD_DISC);
+  const oldRing = upload(oldGeometry(1.42, 1.66));
+  const oldMap = texture(oldTexture());
   const specks = 190; const data = [];
   for (let i = 0; i < specks; i += 1) {
     const seed = (k) => { const v = Math.sin((i + 1) * k) * 43758.5453; return v - Math.floor(v); };
@@ -379,8 +665,9 @@ function createScene(gl) {
   }
   const dustBuffer = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, dustBuffer); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
 
-  const distance = 7.2; const fov = 2 * Math.atan(1.76 / distance); const focal = 1 / Math.tan(fov / 2); const near = 3; const far = 12;
+  const distance = 7.2; const fov = 2 * Math.atan(VIEW_HALF / distance); const focal = 1 / Math.tan(fov / 2); const near = 3; const far = 12;
   const projection = new Float32Array([focal, 0, 0, 0, 0, focal, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, 2 * far * near / (near - far), 0]);
+  const lightKey = ([x, y]) => normalize([-.52 + x * .75, .70 + y * .6, .62]);
   // 臨界阻尼：先快後慢、不回彈過頭。
   const arrive = (time, delay, pace) => { const t = Math.max(0, time - delay) * pace; return 1 - (1 + t) * Math.exp(-t); };
 
@@ -392,31 +679,51 @@ function createScene(gl) {
     }
   };
   const common = (kit, rotation, key, time, alpha, scale) => {
+    if (!mode.single && (kit === core || kit === ribbon)) scale *= BALL_SCALE;
     const u = kit.uniforms; gl.useProgram(kit.program); gl.uniformMatrix4fv(u.uProj, false, projection); gl.uniformMatrix3fv(u.uRot, false, rotation);
     gl.uniform1f(u.uDist, distance); if (u.uKey) gl.uniform3fv(u.uKey, key); if (u.uTime) gl.uniform1f(u.uTime, time % 97); if (u.uAlpha) gl.uniform1f(u.uAlpha, alpha); if (u.uScale) gl.uniform1f(u.uScale, scale);
   };
   const paint = (mesh) => gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
 
   return {
-    render(orientation, light, time) {
+    render({ orientation, light, clock: time, entered }, rings) {
       gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight); gl.clearColor(0, 0, 0, 0); gl.depthMask(true); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-      const key = normalize([-0.52 + light[0] * 0.75, 0.70 + light[1] * 0.6, 0.62]); const pulse = 0.82 + Math.sin(time * 0.9) * 0.14;
-      const lit = arrive(time, 0.1, 3.2);
+      const key = lightKey(light); const pulse = 0.82 + Math.sin(time * 0.9) * 0.14;
+      const lit = entered ? 1 : arrive(time, 0.1, 3.2);
       common(core, matrix(orientation), key, time, Math.min(1, lit * 1.4), 0.55 + 0.45 * lit); gl.uniform1f(core.uniforms.uCore, pulse * lit); bind(core, ball); paint(ball);
       ribbons.forEach((mesh, i) => {
-        const p = arrive(time, 0.25 + i * 0.13, 3.4); if (p < 0.004) return;
+        const p = entered ? 1 : arrive(time, 0.25 + i * 0.13, 3.4); if (p < 0.004) return;
         const turn = multiply(orientation, spin(AXES[(i + 2) % 6], (1 - p) * 1.9));
         common(ribbon, matrix(turn), key, time, Math.min(1, p * 1.5), 1.42 - 0.42 * p); const u = ribbon.uniforms;
+        const travel = (i % 2 ? -time : time) / (3.6 + .17 * i);
+        gl.uniform2f(u.uTravel, (travel * .13) % 1, travel % 1);
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, ribbonMap); gl.uniform1i(u.uTex, 0);
         gl.uniform3fv(u.uBase, COLORS[i][0]); gl.uniform3fv(u.uInlay, COLORS[i][1]); gl.uniform1f(u.uCore, pulse * lit); bind(ribbon, mesh); paint(mesh);
       });
+      const { clock, light: ringLight } = rings;
+      const ringKey = lightKey(ringLight);
+      const reveal = rings.entered ? 1 : arrive(clock, 1.0, 2.0);
+      if (mode.single) {
+        gl.depthMask(false);
+        const tilt = multiply(spin([0, 0, 1], -.36 + ringLight[0] * .05), spin([1, 0, 0], .34 - ringLight[1] * .06));
+        const turn = multiply(tilt, spin([0, 1, 0], clock * .045 + (1 - reveal) * 1.2));
+        common(oldDisc, matrix(multiply(rings.orientation, turn)), ringKey, clock, reveal, .92 + .08 * reveal);
+        gl.bindTexture(gl.TEXTURE_2D, oldMap); gl.uniform1i(oldDisc.uniforms.uTex, 0); bind(oldDisc, oldRing); paint(oldRing);
+      } else {
+        for (const { period, map, mesh, plane } of tracks) {
+          const phase = -TAU * (clock % Math.abs(period)) / period;
+          const orbitFrame = multiply(rings.orientation, plane);
+          common(orbit, matrix(multiply(orbitFrame, spin([0, 0, 1], phase))), ringKey, clock, reveal, 1.49);
+          gl.bindTexture(gl.TEXTURE_2D, map);
+          gl.uniform1i(orbit.uniforms.uTex, 0);
+          bind(orbit, mesh); paint(mesh);
+        }
+      }
       gl.depthMask(false);
-      const reveal = arrive(time, 1.0, 2.0);
-      const tilt = multiply(multiply(spin([0, 0, 1], -0.36 + light[0] * 0.05), spin([1, 0, 0], 0.34 - light[1] * 0.06)), spin([0, 1, 0], time * 0.045 + (1 - reveal) * 1.2));
-      common(disc, matrix(tilt), key, time, reveal, 0.92 + 0.08 * reveal); gl.bindTexture(gl.TEXTURE_2D, ringMap); gl.uniform1i(disc.uniforms.uTex, 0); bind(disc, ring); paint(ring);
-      common(dust, matrix(spin([0, 1, 0], light[0] * 0.12)), key, time, reveal, 1); gl.uniform1f(dust.uniforms.uPx, gl.drawingBufferWidth / 100);
-      if (dust.uniforms.uTime) gl.uniform1f(dust.uniforms.uTime, time);
+      common(dust, matrix(spin([0, 1, 0], ringLight[0] * .12)), ringKey, clock, reveal, 1);
+      gl.uniform1f(dust.uniforms.uPx, gl.drawingBufferWidth / 100);
+      if (dust.uniforms.uTime) gl.uniform1f(dust.uniforms.uTime, clock);
       gl.bindBuffer(gl.ARRAY_BUFFER, dustBuffer); gl.enableVertexAttribArray(dust.attributes.aDust); gl.vertexAttribPointer(dust.attributes.aDust, 4, gl.FLOAT, false, 16, 0); gl.drawArrays(gl.POINTS, 0, specks);
     },
   };
