@@ -1,6 +1,6 @@
 [project]
 name = "mystic-engine"
-version = "0.3.2059"
+version = "0.3.2060"
 description = "Pure Python FastAPI backend for modular divination calculators and AI interpretation."
 readme = "README.md"
 requires-python = ">=3.11"
