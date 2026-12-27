@@ -1,0 +1,1206 @@
+{
+  "/articles/astrology/astrology-0001": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0001.webp",
+    "alt": "看懂你的星盤 太陽、月亮與上升 同一張圖，三個看自己的角度。"
+  },
+  "/articles/astrology/astrology-0002": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0002.webp",
+    "alt": "上升星座 你給世界的第一印象 先向世界打聲招呼。"
+  },
+  "/articles/astrology/astrology-0006": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0006.webp",
+    "alt": "水星星座 你怎麼整理想法 先看見自己怎麼想。"
+  },
+  "/articles/astrology/astrology-0007": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0007.webp",
+    "alt": "火星星座 衝突來時的第一步 先認出你怎麼反應。"
+  },
+  "/articles/tarot/tarot-0016": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0016.webp",
+    "alt": "力量牌 壓力下的自控 手放輕，情緒才慢得下來。"
+  },
+  "/articles/tarot/tarot-0022": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0022.webp",
+    "alt": "星星牌 重新長出希望 把水慢慢補回來。"
+  },
+  "/articles/fortune/fortune-0004": {
+    "src": "/static/article-covers/zh-Hant/fortune/fortune-0004.webp",
+    "alt": "命宮 從哪裡看自己 從這一面鏡子開始。"
+  },
+  "/articles/personality/personality-3634": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-3634.webp",
+    "alt": "INTJ × ENFP 怎麼磨合戀愛節奏 先問彼此想怎麼走。"
+  },
+  "/articles/astrology/astrology-0003": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0003.webp",
+    "alt": "月亮星座 你怎麼安頓情緒 先留一刻給自己。"
+  },
+  "/articles/astrology/astrology-0005": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0005.webp",
+    "alt": "金星星座 你怎麼表達喜歡 先看懂自己怎麼靠近。"
+  },
+  "/articles/astrology/astrology-0008": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0008.webp",
+    "alt": "木星星座 成長與機會的代價 想走遠，也要算好行李。"
+  },
+  "/articles/astrology/astrology-0009": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0009.webp",
+    "alt": "土星星座 責任與限制 把暫停變成一步。"
+  },
+  "/articles/tarot/tarot-0005": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0005.webp",
+    "alt": "戀人牌 吸引與共同選擇 走近之前，先想清楚。"
+  },
+  "/articles/tarot/tarot-0014": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0014.webp",
+    "alt": "教皇牌 傳統與承諾的壓力 輪到你想清楚規矩。"
+  },
+  "/articles/fortune/fortune-0006": {
+    "src": "/static/article-covers/zh-Hant/fortune/fortune-0006.webp",
+    "alt": "財帛宮 資源怎麼留和用 先留一點餘裕。"
+  },
+  "/articles/personality/personality-3620": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-3620.webp",
+    "alt": "INTJ × INFJ 理性與感受怎麼接住 先聽懂，再一起想。"
+  },
+  "/articles/astrology/astrology-0010": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0010.webp",
+    "alt": "星盤十二宮 生活的十二個場域 先看時間花在哪裡。"
+  },
+  "/articles/astrology/astrology-0011": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0011.webp",
+    "alt": "太陽牡羊 行動之後才看清方向 先試一小步。"
+  },
+  "/articles/astrology/astrology-0012": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0012.webp",
+    "alt": "太陽金牛 把日常做成底氣 每天照料一點。"
+  },
+  "/articles/tarot/tarot-0003": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0003.webp",
+    "alt": "愚者牌 未知的第一步 出發前，看一眼腳下。"
+  },
+  "/articles/astrology/astrology-0013": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0013.webp",
+    "alt": "太陽雙子 好奇心與資訊交換 打開另一種說法。"
+  },
+  "/articles/astrology/astrology-0014": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0014.webp",
+    "alt": "太陽巨蟹 照顧與共同記憶 把沒寫下的事接住。"
+  },
+  "/articles/astrology/astrology-0015": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0015.webp",
+    "alt": "太陽獅子 讓故事被看見 把散掉的注意力帶回來。"
+  },
+  "/articles/astrology/astrology-0016": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0016.webp",
+    "alt": "太陽處女 把細節變成流程 先替下一個人想一步。"
+  },
+  "/articles/astrology/astrology-0017": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0017.webp",
+    "alt": "太陽天秤 公平怎麼談出來 先把兩邊的話放上桌。"
+  },
+  "/articles/astrology/astrology-0018": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0018.webp",
+    "alt": "太陽天蠍 深入看見問題 沿著裂縫往裡找。"
+  },
+  "/articles/astrology/astrology-0019": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0019.webp",
+    "alt": "太陽射手 從遠方帶回新方法 給老問題一條新路。"
+  },
+  "/articles/astrology/astrology-0020": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0020.webp",
+    "alt": "太陽摩羯 能長久的建構 穩穩放好第一層。"
+  },
+  "/articles/astrology/astrology-0021": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0021.webp",
+    "alt": "太陽水瓶 把舊流程重新接線 從使用的人開始想。"
+  },
+  "/articles/astrology/astrology-0022": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0022.webp",
+    "alt": "太陽雙魚 讓感受慢慢成形 先聽一段自己。"
+  },
+  "/articles/tarot/tarot-0004": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0004.webp",
+    "alt": "魔術師牌 從想法到動手 先拿起手邊的工具。"
+  },
+  "/articles/tarot/tarot-0006": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0006.webp",
+    "alt": "死神牌 結束與轉變 走過終點，天就亮了。"
+  },
+  "/articles/tarot/tarot-0007": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0007.webp",
+    "alt": "高塔牌 結構鬆動的時候 先看清哪裡撐不住。"
+  },
+  "/articles/tarot/tarot-0008": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0008.webp",
+    "alt": "世界牌 完成與下一階段 好好收尾，再出發。"
+  },
+  "/articles/tarot/tarot-0010": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0010.webp",
+    "alt": "月亮牌 焦慮與資訊不完整 等路看清，再走一步。"
+  },
+  "/articles/tarot/tarot-0011": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0011.webp",
+    "alt": "節制牌 關係怎麼慢慢修復 給彼此一點時間。"
+  },
+  "/articles/personality/personality-4979": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-4979.webp",
+    "alt": "INFJ × ISFJ 長久相處怎麼溝通 把遠方說成眼前一步。"
+  },
+  "/articles/personality/personality-5131": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-5131.webp",
+    "alt": "INFJ × ESFJ 朋友的回應節奏 先給對方一點時間。"
+  },
+  "/articles/personality/personality-5285": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-5285.webp",
+    "alt": "INFJ × ISFP 長期相處與預算 把兩種需要都算進去。"
+  },
+  "/articles/personality/personality-5441": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-5441.webp",
+    "alt": "INFJ × ESTP 相處為何容易錯頻 先問你看見了什麼。"
+  },
+  "/articles/personality/personality-5599": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-5599.webp",
+    "alt": "INFJ × ESFP 衝突當下怎麼停 先問這件事為何重要。"
+  },
+  "/articles/personality/personality-5600": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-5600.webp",
+    "alt": "INFJ × ESFP 長久相處的兩種步調 看看今天，也聊聊明天。"
+  },
+  "/en/articles/personality/v2-mbti-pair-intj-isfj-conflict": {
+    "src": "/static/article-covers/en/personality/v2-mbti-pair-intj-isfj-conflict.webp",
+    "alt": "INTJ × ISFJ Frictions and repair Name the plan. Hear the concern."
+  },
+  "/ja/articles/astrology/zodiac-taurus-reply-pace": {
+    "src": "/static/article-covers/ja/astrology/zodiac-taurus-reply-pace.webp",
+    "alt": "おうし座 返信のペース 急ぎかどうか、先に伝える。"
+  },
+  "/en/articles/personality/v2-mbti-pair-isfj-esfj-love": {
+    "src": "/static/article-covers/en/personality/v2-mbti-pair-isfj-esfj-love.webp",
+    "alt": "ISFJ × ESFJ Two Ways to Care Ask what would help today."
+  },
+  "/ja/articles/astrology/zodiac-taurus-declining-requests": {
+    "src": "/static/article-covers/ja/astrology/zodiac-taurus-declining-requests.webp",
+    "alt": "おうし座 頼み事の断り方 引き受けられる範囲を伝える。"
+  },
+  "/ko/articles/personality/v2-mbti-pair-intj-entj-friendship": {
+    "src": "/static/article-covers/ko/personality/v2-mbti-pair-intj-entj-friendship.webp",
+    "alt": "INTJ × ENTJ 친구 사이의 약속 가능한 시간을 먼저 말해요."
+  },
+  "/ko/articles/personality/v2-mbti-pair-infp-esfj-long-term": {
+    "src": "/static/article-covers/ko/personality/v2-mbti-pair-infp-esfj-long-term.webp",
+    "alt": "INFP × ESFJ 오래 함께 지내는 법 서로의 기대를 말해요."
+  },
+  "/articles/fortune/fortune-0015": {
+    "src": "/static/article-covers/zh-Hant/fortune/fortune-0015.webp",
+    "alt": "紫微星 統整與位置感 先看清誰能做什麼。"
+  },
+  "/articles/fortune/fortune-0016": {
+    "src": "/static/article-covers/zh-Hant/fortune/fortune-0016.webp",
+    "alt": "天機星 思考與調整的節奏 方案變了，方向還在。"
+  },
+  "/articles/fortune/fortune-0017": {
+    "src": "/static/article-covers/zh-Hant/fortune/fortune-0017.webp",
+    "alt": "紫微太陽 表達與公共角色 幫人，也替自己留時間。"
+  },
+  "/articles/fortune/fortune-0018": {
+    "src": "/static/article-covers/zh-Hant/fortune/fortune-0018.webp",
+    "alt": "武曲星 資源管理與成果 先把手上的資源算清。"
+  },
+  "/articles/fortune/fortune-0019": {
+    "src": "/static/article-covers/zh-Hant/fortune/fortune-0019.webp",
+    "alt": "天同星 舒適感與協調需求 委屈也值得說出來。"
+  },
+  "/articles/fortune/fortune-0020": {
+    "src": "/static/article-covers/zh-Hant/fortune/fortune-0020.webp",
+    "alt": "廉貞星 界線與選擇 先看清這條線的代價。"
+  },
+  "/articles/fortune/fortune-0028": {
+    "src": "/static/article-covers/zh-Hant/fortune/fortune-0028.webp",
+    "alt": "貪狼星 興趣、人際與選擇 喜歡很多，也能先選一件。"
+  },
+  "/articles/fortune/fortune-0021": {
+    "src": "/static/article-covers/zh-Hant/fortune/fortune-0021.webp",
+    "alt": "天府星 承接與保存資源 讓下一個人也找得到。"
+  },
+  "/articles/fortune/fortune-0027": {
+    "src": "/static/article-covers/zh-Hant/fortune/fortune-0027.webp",
+    "alt": "太陰星 照顧與生活節奏 替在意的事留一個位置。"
+  },
+  "/articles/fortune/fortune-0029": {
+    "src": "/static/article-covers/zh-Hant/fortune/fortune-0029.webp",
+    "alt": "巨門星 說明、疑問與界線 先問清楚缺的是哪一步。"
+  },
+  "/articles/fortune/fortune-0030": {
+    "src": "/static/article-covers/zh-Hant/fortune/fortune-0030.webp",
+    "alt": "天相星 協調、規則與合作 把能一起做的事找出來。"
+  },
+  "/articles/fortune/fortune-0031": {
+    "src": "/static/article-covers/zh-Hant/fortune/fortune-0031.webp",
+    "alt": "天梁星 保護與長期承擔 把舊規矩拿出來檢查。"
+  },
+  "/articles/fortune/fortune-0032": {
+    "src": "/static/article-covers/zh-Hant/fortune/fortune-0032.webp",
+    "alt": "紫微七殺 決斷、壓力與轉向 先選此刻最要緊的一步。"
+  },
+  "/articles/fortune/fortune-0033": {
+    "src": "/static/article-covers/zh-Hant/fortune/fortune-0033.webp",
+    "alt": "破軍星 拆解、更新與重建 拆開之後，重新安排。"
+  },
+  "/articles/astrology/astrology-0028": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0028.webp",
+    "alt": "月亮牡羊 臨時變動時的反應 先停一下，再決定怎麼做。"
+  },
+  "/articles/astrology/astrology-0029": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0029.webp",
+    "alt": "月亮金牛 熟悉感帶來的安全感 把熟悉的杯子放回手邊。"
+  },
+  "/articles/tarot/tarot-0002": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0002.webp",
+    "alt": "塔羅正位與逆位 讀懂順勢和卡住 回頭看問題落在哪裡。"
+  },
+  "/articles/tarot/tarot-0009": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0009.webp",
+    "alt": "女祭司牌 直覺與尚未說明的事 留一點時間讓資訊浮現。"
+  },
+  "/articles/tarot/tarot-0012": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0012.webp",
+    "alt": "皇后牌 感情中的滋養 把照顧做成看得見的事。"
+  },
+  "/articles/tarot/tarot-0018": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0018.webp",
+    "alt": "命運之輪牌 時機與位置的變動 有變化，也有可以掌握的事。"
+  },
+  "/articles/tarot/tarot-0019": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0019.webp",
+    "alt": "正義牌 關係裡的公平 先把兩邊的事實放上秤。"
+  },
+  "/articles/tarot/tarot-0020": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0020.webp",
+    "alt": "吊人牌 暫停與改變視角 有時停一下，才看得到。"
+  },
+  "/articles/tarot/tarot-0024": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0024.webp",
+    "alt": "審判牌 回應與重新開始 聽見之後，輪到你回應。"
+  },
+  "/articles/tarot/tarot-0001": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0001.webp",
+    "alt": "塔羅牌意思 先整理眼前的問題 同一張牌，會讀出不同情境。"
+  },
+  "/articles/tarot/tarot-0013": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0013.webp",
+    "alt": "皇帝牌 規則與關係界線 先問這條規則在保護誰。"
+  },
+  "/articles/tarot/tarot-0015": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0015.webp",
+    "alt": "戰車牌 卡住的行動怎麼前進 先把方向拉到一起。"
+  },
+  "/articles/tarot/tarot-0021": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0021.webp",
+    "alt": "惡魔牌 執著與依賴 先看看那段鏈有多鬆。"
+  },
+  "/articles/tarot/tarot-0023": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0023.webp",
+    "alt": "太陽牌 關係變得明朗 把真的感受說出來。"
+  },
+  "/articles/tarot/tarot-0025": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0025.webp",
+    "alt": "錢幣國王 讓資源撐得長久 先算誰承擔下一步。"
+  },
+  "/articles/fortune/fortune-0002": {
+    "src": "/static/article-covers/zh-Hant/fortune/fortune-0002.webp",
+    "alt": "八字是什麼 由年月日時看生活節奏 先把時間整理成四列。"
+  },
+  "/articles/fortune/fortune-0001": {
+    "src": "/static/article-covers/zh-Hant/fortune/fortune-0001.webp",
+    "alt": "命盤是什麼 八字、紫微與占星 三張圖，三種觀察方式。"
+  },
+  "/articles/fortune/fortune-0022": {
+    "src": "/static/article-covers/zh-Hant/fortune/fortune-0022.webp",
+    "alt": "八字日主 從出生日的天干起讀 先找到解讀的起點。"
+  },
+  "/articles/fortune/fortune-0023": {
+    "src": "/static/article-covers/zh-Hant/fortune/fortune-0023.webp",
+    "alt": "八字五行 看見木火土金水的流通 看看它們怎麼一起作用。"
+  },
+  "/articles/fortune/fortune-0024": {
+    "src": "/static/article-covers/zh-Hant/fortune/fortune-0024.webp",
+    "alt": "八字十神 角色由關係決定 同一件事，可以換個位置看。"
+  },
+  "/articles/fortune/fortune-0025": {
+    "src": "/static/article-covers/zh-Hant/fortune/fortune-0025.webp",
+    "alt": "八字大運 用十年看一段變化 拉長時間，回頭看主題。"
+  },
+  "/articles/fortune/fortune-0026": {
+    "src": "/static/article-covers/zh-Hant/fortune/fortune-0026.webp",
+    "alt": "八字流年 替這一年提出問題 把現在放回整段時間。"
+  },
+  "/articles/fortune/fortune-0034": {
+    "src": "/static/article-covers/zh-Hant/fortune/fortune-0034.webp",
+    "alt": "八字天干 五行與條件怎麼對照 把一個符號放回全局。"
+  },
+  "/articles/fortune/fortune-0035": {
+    "src": "/static/article-covers/zh-Hant/fortune/fortune-0035.webp",
+    "alt": "八字地支 時序與互動節奏 先看它在什麼時候。"
+  },
+  "/articles/fortune/fortune-0036": {
+    "src": "/static/article-covers/zh-Hant/fortune/fortune-0036.webp",
+    "alt": "四柱八字 年、月、日、時怎麼讀 四個位置，一起看明白。"
+  },
+  "/articles/fortune/fortune-0037": {
+    "src": "/static/article-covers/zh-Hant/fortune/fortune-0037.webp",
+    "alt": "八字月令 季節如何改變條件 先看看現在是什麼時候。"
+  },
+  "/articles/fortune/fortune-0038": {
+    "src": "/static/article-covers/zh-Hant/fortune/fortune-0038.webp",
+    "alt": "八字藏干 看地支裡的層次 打開一格，再看裡面有什麼。"
+  },
+  "/articles/fortune/fortune-0039": {
+    "src": "/static/article-covers/zh-Hant/fortune/fortune-0039.webp",
+    "alt": "八字用神 從具體問題找平衡 先說清楚你正在卡哪裡。"
+  },
+  "/articles/fortune/fortune-0040": {
+    "src": "/static/article-covers/zh-Hant/fortune/fortune-0040.webp",
+    "alt": "八字喜忌 有利條件也要看情境 試一點，回頭看看變了什麼。"
+  },
+  "/articles/fortune/fortune-0041": {
+    "src": "/static/article-covers/zh-Hant/fortune/fortune-0041.webp",
+    "alt": "八字合沖刑害 四種關係怎麼觀察 先看互動發生在哪裡。"
+  },
+  "/articles/fortune/fortune-0042": {
+    "src": "/static/article-covers/zh-Hant/fortune/fortune-0042.webp",
+    "alt": "八字格局 結構、主次與條件 先把整盤拼完整。"
+  },
+  "/articles/fortune/fortune-0043": {
+    "src": "/static/article-covers/zh-Hant/fortune/fortune-0043.webp",
+    "alt": "八字納音 分類的用途和讀法 聽見分聲，也要看全譜。"
+  },
+  "/articles/astrology/astrology-0030": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0030.webp",
+    "alt": "月亮雙子 在對話裡整理感受 先說出你卡在哪一句。"
+  },
+  "/articles/astrology/astrology-0032": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0032.webp",
+    "alt": "月亮獅子 被肯定後的創作力 那句肯定，讓人想把下一版做完。"
+  },
+  "/articles/astrology/astrology-0033": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0033.webp",
+    "alt": "月亮處女 順序讓情緒安定 先理順你能處理的那一件。"
+  },
+  "/articles/astrology/astrology-0034": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0034.webp",
+    "alt": "月亮天秤 把情緒翻成話 先轉述彼此想說的事。"
+  },
+  "/articles/astrology/astrology-0035": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0035.webp",
+    "alt": "月亮天蠍 防備與深度信任 先問自己想要信任還是空間。"
+  },
+  "/articles/astrology/astrology-0036": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0036.webp",
+    "alt": "月亮射手 熟悉之外的情緒出口 去看看你想學的新東西。"
+  },
+  "/articles/astrology/astrology-0037": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0037.webp",
+    "alt": "月亮摩羯 扛起責任以後 也給自己一盞燈。"
+  },
+  "/articles/astrology/astrology-0038": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0038.webp",
+    "alt": "月亮水瓶 熱鬧裡的心情 輪到你說說感受。"
+  },
+  "/articles/astrology/astrology-0039": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0039.webp",
+    "alt": "月亮雙魚 散場後的餘韻 讓心情再坐一會。"
+  },
+  "/articles/astrology/astrology-0045": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0045.webp",
+    "alt": "上升牡羊 起步時的速度 回頭看看同伴。"
+  },
+  "/articles/astrology/astrology-0046": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0046.webp",
+    "alt": "上升金牛 餐桌上的關心 這碗湯為你留著。"
+  },
+  "/articles/astrology/astrology-0047": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0047.webp",
+    "alt": "上升雙子 好奇心的去向 選一件事鑽深。"
+  },
+  "/articles/astrology/astrology-0048": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0048.webp",
+    "alt": "上升巨蟹 新家的第一晚 把熟悉的抱枕放好。"
+  },
+  "/articles/astrology/astrology-0049": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0049.webp",
+    "alt": "上升獅子 讓想法被聽見 掌聲之前先說清楚。"
+  },
+  "/articles/astrology/astrology-0050": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0050.webp",
+    "alt": "上升處女 出門前的小習慣 讓玄關留條路。"
+  },
+  "/articles/astrology/astrology-0051": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0051.webp",
+    "alt": "上升天秤 兩個意見之間 先聽完兩邊的話。"
+  },
+  "/articles/astrology/astrology-0052": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0052.webp",
+    "alt": "上升天蠍 書房裡的安靜 給自己一個午後。"
+  },
+  "/articles/astrology/astrology-0053": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0053.webp",
+    "alt": "上升射手 一段山路的故事 從轉彎處說起。"
+  },
+  "/articles/astrology/astrology-0054": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0054.webp",
+    "alt": "上升摩羯 肩上的待辦事項 也讓別人接一件。"
+  },
+  "/articles/astrology/astrology-0055": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0055.webp",
+    "alt": "上升水瓶 討論桌旁的距離 把椅子留在桌邊。"
+  },
+  "/articles/astrology/astrology-0056": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0056.webp",
+    "alt": "上升雙魚 答應以前 先看看手上有多少。"
+  },
+  "/articles/astrology/astrology-0057": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0057.webp",
+    "alt": "金星牡羊 喜歡時的第一步 先問要不要牽手。"
+  },
+  "/articles/astrology/astrology-0058": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0058.webp",
+    "alt": "金星金牛 星期三的約定 下雨就回家煮飯。"
+  },
+  "/articles/astrology/astrology-0061": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0061.webp",
+    "alt": "金星獅子 被看見的付出 說出你記得的細節。"
+  },
+  "/articles/astrology/astrology-0062": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0062.webp",
+    "alt": "金星處女 攤位收起以後 給建議前先問一句。"
+  },
+  "/articles/astrology/astrology-0063": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0063.webp",
+    "alt": "金星雙子 兩個人的好奇心 下次一起來試試。"
+  },
+  "/articles/astrology/astrology-0064": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0064.webp",
+    "alt": "金星巨蟹 留給你的安靜 等你想說再開口。"
+  },
+  "/articles/astrology/astrology-0065": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0065.webp",
+    "alt": "金星天秤 喜歡怎麼商量 各挑一朵喜歡的花。"
+  },
+  "/articles/astrology/astrology-0066": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0066.webp",
+    "alt": "金星天蠍 信任的分寸 讓對方自己開口。"
+  },
+  "/articles/astrology/astrology-0067": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0067.webp",
+    "alt": "金星射手 同行的邀請 這段路一起走嗎？"
+  },
+  "/articles/astrology/astrology-0068": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0068.webp",
+    "alt": "金星摩羯 留給彼此的時間 把約定放進日常。"
+  },
+  "/articles/astrology/astrology-0069": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0069.webp",
+    "alt": "金星水瓶 親近也有空間 並肩做各自的事。"
+  },
+  "/articles/astrology/astrology-0070": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0070.webp",
+    "alt": "金星雙魚 一起聽完這首曲 說說哪段打動你。"
+  },
+  "/articles/astrology/astrology-0071": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0071.webp",
+    "alt": "水星牡羊 接到新任務 先把第一步說出來。"
+  },
+  "/articles/astrology/astrology-0072": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0072.webp",
+    "alt": "水星金牛 比較兩份工作 通勤也算進去。"
+  },
+  "/articles/astrology/astrology-0073": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0073.webp",
+    "alt": "水星雙子 把問題問清楚 你想的是哪一版？"
+  },
+  "/articles/astrology/astrology-0074": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0074.webp",
+    "alt": "水星巨蟹 記憶裡的那句話 先聽眼前這一句。"
+  },
+  "/articles/astrology/astrology-0075": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0075.webp",
+    "alt": "水星獅子 作品完成以後 說說你看見的細節。"
+  },
+  "/articles/astrology/astrology-0076": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0076.webp",
+    "alt": "水星處女 交件前的核對 先找影響結果的錯。"
+  },
+  "/articles/astrology/astrology-0077": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0077.webp",
+    "alt": "水星天秤 兩個方案怎麼選 先議定共同標準。"
+  },
+  "/articles/astrology/astrology-0078": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0078.webp",
+    "alt": "水星天蠍 合作前的約定 誰能打開這個盒子？"
+  },
+  "/articles/astrology/astrology-0079": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0079.webp",
+    "alt": "水星射手 換個方向學習 先試上一堂課。"
+  },
+  "/articles/astrology/astrology-0080": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0080.webp",
+    "alt": "水星摩羯 長計畫的第一站 把終點分成幾段。"
+  },
+  "/articles/astrology/astrology-0081": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0081.webp",
+    "alt": "水星水瓶 換個方法試試 先從一張桌子開始。"
+  },
+  "/articles/astrology/astrology-0082": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0082.webp",
+    "alt": "水星雙魚 緊繃房間裡的聲音 這份感受是誰的？"
+  },
+  "/articles/astrology/astrology-0083": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0083.webp",
+    "alt": "火星牡羊 先做出第一版 動手以後再補線索。"
+  },
+  "/articles/astrology/astrology-0084": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0084.webp",
+    "alt": "火星金牛 選一條走得久的路 把路程也量一量。"
+  },
+  "/articles/astrology/astrology-0085": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0085.webp",
+    "alt": "火星雙子 行動之前的問題 先弄清要做哪一版。"
+  },
+  "/articles/astrology/astrology-0086": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0086.webp",
+    "alt": "火星巨蟹 舊事被提起時 這次發生了什麼？"
+  },
+  "/articles/astrology/astrology-0087": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0087.webp",
+    "alt": "火星獅子 想被認真看見 指出你最喜歡的一處。"
+  },
+  "/articles/astrology/astrology-0088": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0088.webp",
+    "alt": "火星處女 出手補上缺漏 從最要緊的一項做起。"
+  },
+  "/articles/astrology/astrology-0089": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0089.webp",
+    "alt": "火星天秤 取捨的那一刻 用同一把尺量。"
+  },
+  "/articles/astrology/astrology-0090": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0090.webp",
+    "alt": "火星天蠍 投入合作以前 先商量怎麼交接。"
+  },
+  "/articles/astrology/astrology-0091": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0091.webp",
+    "alt": "火星射手 停住時換條小路 去試一堂陌生的課。"
+  },
+  "/articles/astrology/astrology-0092": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0092.webp",
+    "alt": "火星摩羯 長跑如何起步 先訂下第一站。"
+  },
+  "/articles/astrology/astrology-0093": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0093.webp",
+    "alt": "火星水瓶 試一個新做法 用一小段路驗證。"
+  },
+  "/articles/astrology/astrology-0094": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0094.webp",
+    "alt": "火星雙魚 衝突裡的呼吸 把肩膀放下來。"
+  },
+  "/articles/astrology/astrology-0095": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0095.webp",
+    "alt": "木星牡羊 學習的第一步 失手也留下線索。"
+  },
+  "/articles/astrology/astrology-0096": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0096.webp",
+    "alt": "木星金牛 機會的實際代價 多算一趟回家的車。"
+  },
+  "/articles/astrology/astrology-0097": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0097.webp",
+    "alt": "木星雙子 兩種理解 再多問一個問題。"
+  },
+  "/articles/astrology/astrology-0098": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0098.webp",
+    "alt": "木星巨蟹 換個角度回望 讓今天有新的答案。"
+  },
+  "/articles/astrology/astrology-0099": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0099.webp",
+    "alt": "木星獅子 從回饋裡成長 哪個部分值得再做？"
+  },
+  "/articles/astrology/astrology-0100": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0100.webp",
+    "alt": "木星處女 下一次可以更好 把經驗記在交件前。"
+  },
+  "/articles/astrology/astrology-0101": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0101.webp",
+    "alt": "木星天秤 選擇裡的可能 替兩條路各留一格。"
+  },
+  "/articles/astrology/astrology-0102": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0102.webp",
+    "alt": "木星天蠍 開放與界線 信任從說清楚開始。"
+  },
+  "/articles/astrology/astrology-0103": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0103.webp",
+    "alt": "木星射手 遠方的試聽課 先坐進教室看看。"
+  },
+  "/articles/astrology/astrology-0104": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0104.webp",
+    "alt": "木星摩羯 成長的里程碑 完成一段就回頭看。"
+  },
+  "/articles/astrology/astrology-0105": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0105.webp",
+    "alt": "木星水瓶 讓新點子落地 給想法一個小實驗。"
+  },
+  "/articles/astrology/astrology-0106": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0106.webp",
+    "alt": "木星雙魚 在安靜裡學習 聽聽自己的呼吸。"
+  },
+  "/articles/astrology/astrology-0107": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0107.webp",
+    "alt": "土星牡羊 責任從哪裡開始 先盤點手上的時間。"
+  },
+  "/articles/astrology/astrology-0108": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0108.webp",
+    "alt": "土星金牛 可持續的步調 一週的路要走幾趟？"
+  },
+  "/articles/astrology/astrology-0109": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0109.webp",
+    "alt": "土星雙子 說清交付條件 確認彼此想的是同一件事。"
+  },
+  "/articles/astrology/astrology-0110": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0110.webp",
+    "alt": "土星巨蟹 家裡的老規矩 今天還需要這樣做嗎？"
+  },
+  "/articles/astrology/astrology-0111": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0111.webp",
+    "alt": "土星獅子 完成後的檢視 聽一條具體的意見。"
+  },
+  "/articles/astrology/astrology-0112": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0112.webp",
+    "alt": "土星處女 檢查也有終點 先核對最重要的一項。"
+  },
+  "/articles/astrology/astrology-0113": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0113.webp",
+    "alt": "土星天秤 取捨的尺度 選擇也帶著責任。"
+  },
+  "/articles/astrology/astrology-0114": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0114.webp",
+    "alt": "土星天蠍 合作的邊界 把鑰匙交給對的人。"
+  },
+  "/articles/personality/personality-0005": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0005.webp",
+    "alt": "INTJ 把規劃說出來 先講最重要的一步。"
+  },
+  "/articles/personality/personality-0006": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0006.webp",
+    "alt": "INFP 理想也有交件日 把想法拆成一小步。"
+  },
+  "/articles/personality/personality-0007": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0007.webp",
+    "alt": "INFJ 看見自己的付出 留下一件完成的事。"
+  },
+  "/articles/personality/personality-0008": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0008.webp",
+    "alt": "ENFP 讓點子有個結尾 先收好這一件。"
+  },
+  "/articles/personality/personality-0009": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0009.webp",
+    "alt": "ENTJ 關係往哪裡走 也聽聽對方的步調。"
+  },
+  "/articles/personality/personality-0010": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0010.webp",
+    "alt": "ENTP 聊得投機以後 把對話留給兩個人。"
+  },
+  "/articles/personality/personality-0011": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0011.webp",
+    "alt": "ISFJ 照顧的細節 你也可以開口。"
+  },
+  "/articles/personality/personality-0012": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0012.webp",
+    "alt": "INTP 慢慢熟也很好 用舒服的速度靠近。"
+  },
+  "/articles/personality/personality-0013": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0013.webp",
+    "alt": "ISTJ 放進日常的承諾 記得說出為什麼。"
+  },
+  "/articles/personality/personality-0014": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0014.webp",
+    "alt": "ISTP 用行動說在乎 陪你修好這盞燈。"
+  },
+  "/articles/personality/personality-0015": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0015.webp",
+    "alt": "ISFP 生活裡的小心意 留一點空間說感受。"
+  },
+  "/articles/personality/personality-0017": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0017.webp",
+    "alt": "ESTJ 規則從哪裡來 讓大家看見原因。"
+  },
+  "/articles/personality/personality-0018": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0018.webp",
+    "alt": "ESFJ 忙碌的協調者 把一件事交出去。"
+  },
+  "/articles/personality/personality-0019": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0019.webp",
+    "alt": "ESTP 邀約之後 聽完對方的回應。"
+  },
+  "/articles/personality/personality-0020": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0020.webp",
+    "alt": "ESFP 把生活分享給你 也聽聽你的一天。"
+  },
+  "/articles/personality/personality-0021": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0021.webp",
+    "alt": "INTJ-AH 三種方案同桌 先圈出共同目標。"
+  },
+  "/articles/personality/personality-0022": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0022.webp",
+    "alt": "INTJ-AC 上線前的加項 留一格給下次。"
+  },
+  "/articles/personality/personality-0023": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0023.webp",
+    "alt": "INTJ-OH 等待回信的半天 猜測先放在一旁。"
+  },
+  "/articles/personality/personality-0024": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0024.webp",
+    "alt": "INTJ-OC 曲線的小波動 找到變化的起點。"
+  },
+  "/articles/personality/personality-0016": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0016.webp",
+    "alt": "ENFJ 聽見別人的需要 先問他想怎麼做。"
+  },
+  "/articles/personality/personality-0025": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0025.webp",
+    "alt": "INFP-AH 讓活動回到初衷 私下聊聊那個分歧。"
+  },
+  "/articles/personality/personality-0026": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0026.webp",
+    "alt": "INFP-AC 誇大的那句文案 換成做得到的承諾。"
+  },
+  "/articles/personality/personality-0027": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0027.webp",
+    "alt": "INFP-OH 含糊的一句建議 問清是哪個片段。"
+  },
+  "/articles/personality/personality-0028": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0028.webp",
+    "alt": "INFP-OC 作品退回以後 讓修改方向更清楚。"
+  },
+  "/articles/personality/personality-0029": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0029.webp",
+    "alt": "INFJ-AH 說出共同願景 每個人的關切都算。"
+  },
+  "/articles/personality/personality-0030": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0030.webp",
+    "alt": "INFJ-AC 守住一份信任 把疑慮說清楚。"
+  },
+  "/articles/personality/personality-0031": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0031.webp",
+    "alt": "INFJ-OH 會議忽然安靜 留時間聽完彼此。"
+  },
+  "/articles/personality/personality-0032": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0032.webp",
+    "alt": "INFJ-OC 相互矛盾的需求 記下兩個人的原話。"
+  },
+  "/articles/personality/personality-0033": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0033.webp",
+    "alt": "ENFP-AH 工作坊的冷場 先請兩個人聊聊。"
+  },
+  "/articles/personality/personality-0034": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0034.webp",
+    "alt": "ENFP-AC 合作邀請湧來 留一件值得投入的事。"
+  },
+  "/articles/personality/personality-0035": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0035.webp",
+    "alt": "ENFP-OH 台下有人皺眉 換個例子說說看。"
+  },
+  "/articles/personality/personality-0036": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0036.webp",
+    "alt": "ENFP-OC 讀到第一則負評 先試一個改動。"
+  },
+  "/articles/personality/personality-0037": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0037.webp",
+    "alt": "ENTJ-AH 新團隊的期限 一起算算還有幾天。"
+  },
+  "/articles/personality/personality-0038": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0038.webp",
+    "alt": "ENTJ-AC 誰接下一棒 先把分工說清楚。"
+  },
+  "/articles/personality/personality-0039": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0039.webp",
+    "alt": "ENTJ-OH 遠方的工作邀約 算進想留下的事。"
+  },
+  "/articles/personality/personality-0040": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0040.webp",
+    "alt": "ENTJ-OC 計畫臨時轉向 協調能調整的空間。"
+  },
+  "/articles/personality/personality-0041": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0041.webp",
+    "alt": "ENTP-AH 讓提案動起來 先做可試的小樣。"
+  },
+  "/articles/personality/personality-0042": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0042.webp",
+    "alt": "ENTP-AC 三封合作邀請 先回能兌現的那封。"
+  },
+  "/articles/personality/personality-0043": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0043.webp",
+    "alt": "ENTP-OH 下班後的新興趣 替好奇留個晚上。"
+  },
+  "/articles/personality/personality-0044": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0044.webp",
+    "alt": "ENTP-OC 接案時的界線 先看行事曆的空格。"
+  },
+  "/articles/personality/personality-0045": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0045.webp",
+    "alt": "ISFJ-AH 接手舊檔案之前 先問要整理到哪裡。"
+  },
+  "/articles/personality/personality-0046": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0046.webp",
+    "alt": "ISFJ-AC 臨時更動的班表 留意誰也需要休息。"
+  },
+  "/articles/personality/personality-0047": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0047.webp",
+    "alt": "ISFJ-OH 熟悉工作的新挑戰 先試一次再決定。"
+  },
+  "/articles/personality/personality-0048": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0048.webp",
+    "alt": "ISFJ-OC 規格改了又改 把最後一次改動標出來。"
+  },
+  "/articles/personality/personality-0049": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0049.webp",
+    "alt": "ENFJ-AH 當大家都來找你 留一張椅子給自己。"
+  },
+  "/articles/personality/personality-0050": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0050.webp",
+    "alt": "ENFJ-AC 活動少了一位志工 一起想想怎麼分擔。"
+  },
+  "/articles/personality/personality-0051": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0051.webp",
+    "alt": "ENFJ-OH 把專長帶去服務 從一件具體的事開始。"
+  },
+  "/articles/personality/personality-0052": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0052.webp",
+    "alt": "ENFJ-OC 活動形式改變時 保留雙方在意的事。"
+  },
+  "/articles/personality/personality-0053": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0053.webp",
+    "alt": "INTP-AH 兩個意見之間 說出都同意的一點。"
+  },
+  "/articles/personality/personality-0055": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0055.webp",
+    "alt": "INTP-OH 把興趣串起來 找一件能一起用的事。"
+  },
+  "/articles/personality/personality-0056": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0056.webp",
+    "alt": "INTP-OC 成果還能再改嗎 先聽完那句肯定。"
+  },
+  "/articles/personality/personality-0054": {
+    "src": "/static/article-covers/zh-Hant/personality/personality-0054.webp",
+    "alt": "INTP-AC 分析以前先傾聽 讓對方把話說完。"
+  },
+  "/articles/tarot/tarot-0017": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0017.webp",
+    "alt": "隱者 提燈的人 先照亮腳邊的路。"
+  },
+  "/articles/tarot/tarot-0026": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0026.webp",
+    "alt": "寶劍七 猜測與線索 你親眼看見了什麼？"
+  },
+  "/articles/tarot/tarot-0027": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0027.webp",
+    "alt": "權杖三 計畫已經啟航 等一封來自遠方的信。"
+  },
+  "/articles/tarot/tarot-0028": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0028.webp",
+    "alt": "權杖五 不同的步調 一次先聽一個人。"
+  },
+  "/articles/tarot/tarot-0029": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0029.webp",
+    "alt": "錢幣五 資源的缺口 看看哪扇門還亮著。"
+  },
+  "/articles/tarot/tarot-0030": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0030.webp",
+    "alt": "寶劍九 夜深的念頭 把擔心寫到紙上。"
+  },
+  "/articles/tarot/tarot-0031": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0031.webp",
+    "alt": "寶劍二 暫停的選擇 還缺哪一條線索？"
+  },
+  "/articles/tarot/tarot-0032": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0032.webp",
+    "alt": "聖杯二 彼此的回應 一起把杯子放下來。"
+  },
+  "/articles/tarot/tarot-0033": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0033.webp",
+    "alt": "權杖一 剛冒出的火花 先做一點小嘗試。"
+  },
+  "/articles/tarot/tarot-0034": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0034.webp",
+    "alt": "權杖二 出發以前 用手指出想去的地方。"
+  },
+  "/articles/tarot/tarot-0035": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0035.webp",
+    "alt": "權杖四 相聚的時刻 把這天好好記住。"
+  },
+  "/articles/tarot/tarot-0036": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0036.webp",
+    "alt": "權杖六 被看見的成果 回頭看看同行的人。"
+  },
+  "/articles/tarot/tarot-0037": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0037.webp",
+    "alt": "權杖七 守住立場 說清楚想守的是什麼。"
+  },
+  "/articles/tarot/tarot-0038": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0038.webp",
+    "alt": "權杖八 消息正在路上 先確認要送到哪裡。"
+  },
+  "/articles/tarot/tarot-0039": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0039.webp",
+    "alt": "權杖九 累了也能停 留點力氣給明天。"
+  },
+  "/articles/tarot/tarot-0040": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0040.webp",
+    "alt": "權杖十 肩頭的重量 把一束交給同伴。"
+  },
+  "/articles/tarot/tarot-0041": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0041.webp",
+    "alt": "權杖侍者 初次嘗試 看看枝頭的新芽。"
+  },
+  "/articles/tarot/tarot-0042": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0042.webp",
+    "alt": "權杖騎士 熱情出發時 留意下一個轉彎。"
+  },
+  "/articles/tarot/tarot-0043": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0043.webp",
+    "alt": "權杖皇后 明亮的自信 說出自己的需要。"
+  },
+  "/articles/tarot/tarot-0044": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0044.webp",
+    "alt": "權杖國王 帶隊的節奏 先聽同行者怎麼說。"
+  },
+  "/articles/tarot/tarot-0045": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0045.webp",
+    "alt": "聖杯一 敞開的杯口 讓感受慢慢流動。"
+  },
+  "/articles/tarot/tarot-0046": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0046.webp",
+    "alt": "聖杯三 相聚的喜悅 給朋友留一個位置。"
+  },
+  "/articles/tarot/tarot-0047": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0047.webp",
+    "alt": "聖杯四 樹蔭下的片刻 抬頭看看眼前的邀請。"
+  },
+  "/articles/tarot/tarot-0048": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0048.webp",
+    "alt": "聖杯五 失落以後 身旁還有一杯溫茶。"
+  },
+  "/articles/tarot/tarot-0049": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0049.webp",
+    "alt": "聖杯六 記憶裡的善意 你還記得那朵花嗎？"
+  },
+  "/articles/tarot/tarot-0050": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0050.webp",
+    "alt": "聖杯七 面前的選項 挑一件能試的事。"
+  },
+  "/articles/tarot/tarot-0051": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0051.webp",
+    "alt": "聖杯八 離開的時候 問問自己為何出發。"
+  },
+  "/articles/tarot/tarot-0052": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0052.webp",
+    "alt": "聖杯九 滿足的一刻 記下已經擁有的事。"
+  },
+  "/articles/tarot/tarot-0053": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0053.webp",
+    "alt": "聖杯十 共享的日常 一起把桌子擺好。"
+  },
+  "/articles/tarot/tarot-0054": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0054.webp",
+    "alt": "聖杯侍者 意外的小消息 好奇就多看一眼。"
+  },
+  "/articles/tarot/tarot-0055": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0055.webp",
+    "alt": "聖杯騎士 溫柔的邀約 也給對方選擇。"
+  },
+  "/articles/tarot/tarot-0056": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0056.webp",
+    "alt": "聖杯皇后 傾聽的空間 讓感受被好好接住。"
+  },
+  "/articles/tarot/tarot-0057": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0057.webp",
+    "alt": "聖杯國王 波動裡的平靜 先穩住手上的杯。"
+  },
+  "/articles/tarot/tarot-0058": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0058.webp",
+    "alt": "寶劍一 看清楚重點 哪一件事可以證實？"
+  },
+  "/articles/tarot/tarot-0059": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0059.webp",
+    "alt": "寶劍三 受傷以後 先把自己的感受說完。"
+  },
+  "/articles/tarot/tarot-0060": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0060.webp",
+    "alt": "寶劍四 休息的空白 讓問題等到明天。"
+  },
+  "/articles/tarot/tarot-0061": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0061.webp",
+    "alt": "寶劍五 爭執過後 還有什麼需要修補？"
+  },
+  "/articles/tarot/tarot-0062": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0062.webp",
+    "alt": "寶劍六 過渡的小船 慢慢靠近另一岸。"
+  },
+  "/articles/tarot/tarot-0063": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0063.webp",
+    "alt": "寶劍八 纏住的想法 往旁邊看看出口。"
+  },
+  "/articles/tarot/tarot-0064": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0064.webp",
+    "alt": "寶劍十 一段路的終點 今天先收好行囊。"
+  },
+  "/articles/tarot/tarot-0065": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0065.webp",
+    "alt": "寶劍侍者 好奇的提問 把聽見的再核對一次。"
+  },
+  "/articles/tarot/tarot-0066": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0066.webp",
+    "alt": "寶劍騎士 快步向前 轉彎前再看一眼。"
+  },
+  "/articles/tarot/tarot-0067": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0067.webp",
+    "alt": "寶劍皇后 清楚的界線 溫和也能說清楚。"
+  },
+  "/articles/tarot/tarot-0068": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0068.webp",
+    "alt": "寶劍國王 冷靜的判斷 先讓兩邊說完。"
+  },
+  "/articles/tarot/tarot-0069": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0069.webp",
+    "alt": "錢幣一 握得住的機會 先種下一顆種子。"
+  },
+  "/articles/tarot/tarot-0070": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0070.webp",
+    "alt": "錢幣二 兩件事的平衡 今天先照顧哪一件？"
+  },
+  "/articles/tarot/tarot-0071": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0071.webp",
+    "alt": "錢幣三 一起完成的作品 每個人都有一項本事。"
+  },
+  "/articles/tarot/tarot-0072": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0072.webp",
+    "alt": "錢幣四 握得太緊時 留一點能轉動的空間。"
+  },
+  "/articles/tarot/tarot-0073": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0073.webp",
+    "alt": "錢幣六 給予與分擔 一起看清結帳單。"
+  },
+  "/articles/tarot/tarot-0074": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0074.webp",
+    "alt": "錢幣七 等待收成 回頭看看長了多少。"
+  },
+  "/articles/tarot/tarot-0075": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0075.webp",
+    "alt": "錢幣八 練習留下的痕跡 今天再做好一件。"
+  },
+  "/articles/tarot/tarot-0076": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0076.webp",
+    "alt": "錢幣九 安穩由自己累積 看看一路照顧的花園。"
+  },
+  "/articles/tarot/tarot-0077": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0077.webp",
+    "alt": "錢幣十 長久的支持 把家裡的故事傳下去。"
+  },
+  "/articles/tarot/tarot-0078": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0078.webp",
+    "alt": "錢幣侍者 把好奇落到實處 挑一頁筆記開始練。"
+  },
+  "/articles/tarot/tarot-0079": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0079.webp",
+    "alt": "錢幣騎士 一步一步來 讓約定成為日常。"
+  },
+  "/articles/tarot/tarot-0080": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0080.webp",
+    "alt": "錢幣皇后 務實的照顧 看看今天能分擔什麼。"
+  },
+  "/articles/tarot/tarot-0105": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0105.webp",
+    "alt": "皇帝 低潮裡的秩序 先安排今天的一件事。"
+  },
+  "/articles/tarot/tarot-0106": {
+    "src": "/static/article-covers/zh-Hant/tarot/tarot-0106.webp",
+    "alt": "教皇 關係裡的信念 哪些規矩是一起選的？"
+  },
+  "/articles/astrology/astrology-0127": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0127.webp",
+    "alt": "金牛座的感情 沉默的晚餐 今天過得怎麼樣？"
+  },
+  "/articles/astrology/astrology-0128": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0128.webp",
+    "alt": "金牛座的工作 例會上的帳目 再對一筆就能交接。"
+  },
+  "/articles/astrology/astrology-0129": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0129.webp",
+    "alt": "金牛座的人際 朋友突然來訪 下次先約個時間。"
+  },
+  "/articles/astrology/astrology-0131": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0131.webp",
+    "alt": "金牛座的低潮 熟悉的那份餐點 今天想坐在哪裡？"
+  },
+  "/articles/astrology/astrology-0133": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0133.webp",
+    "alt": "雙子座的工作 簡報臨時改題 換個角度試試。"
+  },
+  "/articles/astrology/astrology-0134": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0134.webp",
+    "alt": "雙子座的人際 部門之間的信差 把同一個重點講清楚。"
+  },
+  "/articles/astrology/astrology-0136": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0136.webp",
+    "alt": "雙子座的低潮 熱鬧過後 找個人聊聊近況。"
+  },
+  "/articles/astrology/astrology-0138": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0138.webp",
+    "alt": "巨蟹座的工作 落後一格的進度 一起看看卡在哪裡。"
+  },
+  "/articles/astrology/astrology-0139": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0139.webp",
+    "alt": "巨蟹座的人際 餐桌旁的小動作 把紙巾遞過去。"
+  },
+  "/articles/astrology/astrology-0140": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0140.webp",
+    "alt": "巨蟹座的金錢 臨時要換的零件 預留的那一格派上用場。"
+  },
+  "/articles/astrology/astrology-0142": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0142.webp",
+    "alt": "獅子座的感情 為你挑的一份禮 想聽你真正喜歡什麼。"
+  },
+  "/articles/astrology/astrology-0145": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0145.webp",
+    "alt": "獅子座的金錢 櫥窗前的選擇 是哪個細節吸引你？"
+  },
+  "/articles/astrology/astrology-0147": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0147.webp",
+    "alt": "處女座的感情 約會前的地圖 也問問你想去哪裡。"
+  },
+  "/articles/astrology/astrology-0148": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0148.webp",
+    "alt": "處女座的工作 趕交稿的午後 先決定哪件事最急。"
+  },
+  "/articles/astrology/astrology-0150": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0150.webp",
+    "alt": "處女座的金錢 聚餐後的零錢 把帳單攤開看看。"
+  },
+  "/articles/astrology/astrology-0151": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0151.webp",
+    "alt": "處女座的低潮 改了好久的簡報 哪一處真的需要修？"
+  },
+  "/articles/astrology/astrology-0153": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0153.webp",
+    "alt": "天秤座的工作 預算桌上的兩方 先說出各自在意的事。"
+  },
+  "/articles/astrology/astrology-0154": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0154.webp",
+    "alt": "天秤座的人際 聚會中的分寸 聽聽每個人的想法。"
+  },
+  "/articles/astrology/astrology-0155": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0155.webp",
+    "alt": "天秤座的金錢 挑一張共同的沙發 坐下來試試再決定。"
+  },
+  "/articles/astrology/astrology-0156": {
+    "src": "/static/article-covers/zh-Hant/astrology/astrology-0156.webp",
+    "alt": "天秤座的低潮 週末想靜一靜 用一句話說說近況。"
+  }
+}

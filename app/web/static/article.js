@@ -1,5 +1,5 @@
 import { loadArticleContent, articleHydrationPayloadRequiredV2 } from "./article-content-loader.js?v=article-loader-20261227-1";
-import { applyArticleSeo, buildBreadcrumbJsonLd } from "./article-seo.js?v=article-seo-20261217-1";
+import { applyArticleSeo, buildBreadcrumbJsonLd } from "./article-seo.js?v=article-covers-v1";
 
 const INLINE_TOPIC_MAX_LINKS = 8;
 const VISIBLE_RELATED_MAX_LINKS = 6;

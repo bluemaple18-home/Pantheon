@@ -14,7 +14,13 @@ export function applyArticleSeo(content, dom, origin) {
   if (!dom.pagesPrerender) {
     syncAlternateLinks(content, origin);
     syncSiteEntityJsonLd(content);
-    writeJsonLd(dom.articleJsonLd, buildArticleJsonLd(content, origin));
+    const cover = document.querySelector("img.article-cover");
+    const image = cover ? {
+      "@type": "ImageObject", url: new URL(cover.getAttribute("src"), content.canonicalUrl).href,
+      width: Number(cover.getAttribute("width")),
+      height: Number(cover.getAttribute("height")), caption: cover.alt,
+    } : undefined;
+    writeJsonLd(dom.articleJsonLd, buildArticleJsonLd(content, origin, image));
     writeJsonLd(dom.faqJsonLd, buildFaqJsonLd(content));
   }
   if (!dom.pagesPrerender || (content.locale && content.locale !== "zh-Hant")) {
@@ -55,10 +61,10 @@ export function buildBreadcrumbJsonLd(content, origin) {
   };
 }
 
-export function buildArticleJsonLd(content, origin) {
+export function buildArticleJsonLd(content, origin, coverImage) {
   const organizationRef = { "@id": `${origin}/#organization` };
   const websiteRef = { "@id": `${origin}/#website` };
-  const image = `${origin}/static/pantheon-orb-alpha-poster.webp`;
+  const image = coverImage ?? `${origin}/static/pantheon-orb-alpha-poster.webp`;
   if (content.contentType === "CollectionPage") {
     return {
       "@context": "https://schema.org",

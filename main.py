@@ -1,3 +1,4 @@
+from app.article_covers import cover_image, render_cover
 from app.api.routes import router
 from app.core.config import settings
 from fastapi import FastAPI, HTTPException, Request
@@ -237,7 +238,7 @@ def build_raw_jsonld(meta: dict[str, str]) -> tuple[dict, dict, dict]:
             "inLanguage": meta.get("inLanguage", "zh-Hant-TW"),
             "url": meta["canonical"],
             "mainEntityOfPage": meta["canonical"],
-            "image": f"{SITE_ORIGIN}/static/pantheon-orb-alpha-poster.webp",
+            "image": cover_image(meta["canonical"]) or f"{SITE_ORIGIN}/static/pantheon-orb-alpha-poster.webp",
             "datePublished": meta.get("published", ARTICLE_PUBLISHED_DATE),
             "dateModified": meta.get("updated", ARTICLE_UPDATED_DATE),
             "author": {"@type": "Organization", "name": "Pantheon 編輯部"},
@@ -514,7 +515,7 @@ def render_article_shell_from_meta(meta: dict[str, str]) -> HTMLResponse:
         markup = markup.replace("</head>", f'<script type="application/json" id="article-hydration">{payload}</script></head>', 1)
     navigation_content = json.loads(payload)["content"] if payload else meta.get("pages_collection_content", meta)
     markup = render_locale_chrome(markup, navigation_content, meta.get("pages_breadcrumb"))
-    return HTMLResponse(markup)
+    return HTMLResponse(render_cover(markup, meta["canonical"]))
 
 
 def render_article_shell(path: str) -> HTMLResponse:

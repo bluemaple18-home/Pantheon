@@ -18,6 +18,7 @@ from main import ARTICLE_PUBLISHED_DATE, ARTICLE_UPDATED_DATE, SITE_ORIGIN, arti
 from scripts import pantheon_content_runtime_manifest as formal_runtime
 from scripts import agy_seo_copy_pipeline as pipeline  # noqa: E402
 from scripts.agy_seo_copy_pipeline import citability_description  # noqa: E402
+from app.article_covers import cover_image
 from scripts.pantheon_locales import NATIVE_LOCALES, SITE_LOCALES, SITE_LOCALE_CODES, language_menu_html  # noqa: E402
 
 
@@ -549,7 +550,7 @@ def render_article_specific_shell(article: dict[str, Any]) -> str:
         "inLanguage": article.get("inLanguage", "zh-Hant-TW"),
         "url": article["canonical"],
         "mainEntityOfPage": article["canonical"],
-        "image": f"{SITE_ORIGIN}/static/pantheon-orb-alpha-poster.webp",
+        "image": cover_image(article["canonical"]) or f"{SITE_ORIGIN}/static/pantheon-orb-alpha-poster.webp",
         "author": {
             "@type": "Organization",
             "name": identity["author_name"],

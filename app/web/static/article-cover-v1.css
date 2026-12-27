@@ -1,0 +1,7 @@
+/* 有專屬封面的文章使用完整橫幅，保留原有標題與導覽。 */
+body.article-screen .article-page-header.article-theme-hero.has-article-cover {
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(16px, 3vw, 32px);
+}
+.has-article-cover .article-cover { display: block; width: 100%; height: auto; border-radius: 12px; }
+body.article-screen .article-theme-hero.has-article-cover > .article-theme-visual { display: none; }
