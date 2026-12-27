@@ -2473,7 +2473,7 @@ def _pg_window_pair(request, old, new):
 def _pg_git_files(actor: Path) -> dict[str, Any]:
     """新目錄 Git 資料的檔案指紋；plan 讀完整份歷史後封存，後續步驟據此證明檔案沒有變。"""
     root, rows = actor / ".git", []
-    for name in ("HEAD", "index", "packed-refs", "shallow", "objects", "refs"):
+    for name in ("HEAD", "config", "index", "packed-refs", "shallow", "objects", "refs"):
         top = root / name
         if not os.path.lexists(top):
             continue
@@ -2487,10 +2487,11 @@ def _pg_git_files(actor: Path) -> dict[str, Any]:
     return {"count": len(rows), "digest": _json_digest({"files": rows})}
 
 
-def _pg_spec(request: PublisherGuardRequest, commands, *, receipt=None, restoring=False, integrity_sealed=False) -> dict[str, Any]:
+def _pg_spec(request: PublisherGuardRequest, commands, *, receipt=None, restoring=False, integrity="read") -> dict[str, Any]:
     """所有封印均唯讀；不建立 txnroot、barrier 或 readiness。
 
-    integrity_sealed 只給緊接著比對封存 plan 的步驟：同一份 Git 檔案已在 plan 完整讀過，不再重讀。
+    integrity：read＝完整讀過歷史並記下檔案指紋；sealed＝不重讀，由呼叫端比對指紋與 plan 相同；
+    reread＝完整重讀但不留指紋，給服務可能已開始更新 Git 資料的收尾。
     """
     activation = _pg_activation()
     _pg_require(type(request.controlled_quiesce) is bool, "controlled_quiesce must be an explicit boolean")
@@ -2578,9 +2579,10 @@ def _pg_spec(request: PublisherGuardRequest, commands, *, receipt=None, restorin
     for module_name, digest in helpers.items():
         _pg_require(file_sha256(actor / "scripts" / (module_name.rsplit(".", 1)[-1] + ".py")) == digest,
                     "actor activation helper version mismatch")
-    git_files = _pg_git_files(actor)
-    if not integrity_sealed:
+    git_files = _pg_git_files(actor) if integrity != "reread" else None
+    if integrity != "sealed":
         _pg_git(commands, actor, "fsck", "--full", "--no-reflogs")
+    if integrity == "read":
         _pg_require(_pg_git_files(actor) == git_files, "actor git data changed during integrity check")
     _pg_require(_pg_git(commands, request.source_repo, "config", "--get", "remote.origin.url")
                 == request.expected_remote, "source origin mismatch")
@@ -3835,9 +3837,9 @@ def plan_publisher_guard(request: PublisherGuardRequest, *, runner=None) -> dict
     return _pg_plan(request, runner=runner)
 
 
-def _pg_plan(request: PublisherGuardRequest, *, runner=None, integrity_sealed=False) -> dict[str, Any]:
+def _pg_plan(request: PublisherGuardRequest, *, runner=None, integrity="read") -> dict[str, Any]:
     commands = _PublisherGuardCommands(request, runner=runner)
-    plan = _pg_spec(request, commands, integrity_sealed=integrity_sealed)
+    plan = _pg_spec(request, commands, integrity=integrity)
     if request.controlled_quiesce:
         _pg_require(plan["quiesce"] == _pg_q_proof(request, commands), "quiesce plan authority mismatch")
     _pg_require(_pg_remote(request, commands, expected_release=plan.get("release"))["status"] == "OLD",
@@ -3910,7 +3912,7 @@ def _pg_prepare(request: PublisherGuardRequest, *, expected_plan_digest: str, ru
     """任何 source 推送前封存恢復資料及 explicit push_source；prepare 本身不推送。"""
     activation = _pg_activation()
     # 摘要含 Git 檔案指紋；與 plan 相同才算沿用那次完整性檢查。
-    result = _pg_plan(request, runner=runner, integrity_sealed=True)
+    result = _pg_plan(request, runner=runner, integrity="sealed")
     _pg_require(result["plan_digest"] == expected_plan_digest, "expected plan digest mismatch")
     if request.controlled_quiesce:
         receipt = activation.load_action_receipt(_pg_receipt_path(request))
@@ -4822,9 +4824,11 @@ def _pg_run_locked(request, *, expected_plan_digest, runner, recovering):
             restoring = recovering and published and request.attended_capacity_window is not None
             static = _pg_spec(request, commands,
                               receipt=receipt if request.capacity_stop_handoff or _pg_preservation_required(request) else None,
-                              restoring=restoring, integrity_sealed=not recovering)
+                              restoring=restoring, integrity="reread" if recovering or published else "sealed")
             sealed = {key: value for key, value in receipt["plan"].items()
                       if key not in {"old_plists", "initial_services", "previous_authorities", "previous_disabled", "startup_semantics"}}
+            if recovering or published:  # 已完整重讀；服務起來後會更新 refs，不能再拿上線前的指紋比
+                static["actor_git_files"] = sealed.get("actor_git_files")
             _pg_require(static == sealed, "sealed actor/manifest/controller/input drift")
             _pg_resume_commands(request, receipt)
             _pg_check_previous(request, receipt, commands)

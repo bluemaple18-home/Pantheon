@@ -44,9 +44,11 @@ CODE_PATHS = ("scripts", "ops", "config")
 SITE = "https://www.mysticpantheon.com"
 COPY_NAME = "pantheon-release-next.noindex"  # 演練時備好的下一版執行目錄；定版時改成正式名稱
 REHEARSAL_HOURS = 6
+REHEARSAL_SLOWDOWN = 2  # 12-27 實測：同一份完整性檢查，停機後約 97 秒，演練時低優先又和發文並行要 235 秒
 REHEARSAL_WORKERS = 2  # 12-27 實測：外接碟被測試占滿時，寫稿的一次查詢會從幾秒拖到四分鐘
 YIELD = ("taskpolicy", "-d", "utility", "nice", "-n", "10")  # 演練一律讓路給正在進行的發文
-FSCK_SECONDS = 240  # 與換版工具的上限相同；發文中都來得及，停機後外接碟空出來只會更快
+FSCK_BYTES = 1024 * 1024  # 與換版工具的指令輸出上限相同
+FSCK_SECONDS = 240  # 與換版工具的上限相同
 CONTENT_COMMIT = "chore(content): publish "
 LANES = ("agy-gemini-new", "agy-gemini-rewrite", "agy-gemini-i18n-new", "agy-gemini-i18n-rewrite")
 
@@ -149,7 +151,7 @@ def release_dir(value: str | None) -> Path:
     if value:
         return Path(value).resolve()
     found = sorted((ROOT / ".work/releases").glob("*/state.json"))
-    need(found, "還沒有進行中的上線，請先執行 stop")
+    need(found, "還沒有進行中的上線，請先執行 rehearse")
     return found[-1].parent
 
 
@@ -185,23 +187,30 @@ def only_one(copy: Path) -> Iterator[None]:
         yield
 
 
-def refresh_copy(copy: Path, source: Path, remote: str) -> None:
-    """沒有備用目錄就先建一份，之後只補差異；不觸發 Git 背景整理，檢查過的檔案才不會又變。
+def build_copy(copy: Path, source: Path, remote: str) -> None:
+    """每次演練都重建備用目錄，不沿用上次的，已刪的標籤或舊的歷史邊界才不會留下來。
 
     歷史用檔案系統的瞬間複本（各自獨立，不是連結）：git clone 遇到淺層來源會把整份歷史重新打包，搶走發文的外接碟。
     """
-    if not copy.exists():
-        partial = copy.with_suffix(".partial.noindex")
-        if partial.exists():  # 上次複製中斷的殘留，只有本工具會建立這個名稱
-            shutil.rmtree(partial)
-        run("git", "init", "-q", "-b", "main", str(partial), cwd=Path.home())
-        git("remote", "add", "origin", remote, cwd=partial)
-        objects, shallow = (Path(git("rev-parse", "--path-format=absolute", "--git-path", name, cwd=source))
-                            for name in ("objects", "shallow"))
-        run("cp", "-cR", f"{objects}/", str(partial / ".git/objects"))
-        if shallow.exists():
-            shutil.copy2(shallow, partial / ".git/shallow")
-        partial.rename(copy)
+    partial = copy.with_suffix(".partial.noindex")
+    for old in (partial, copy):  # 這兩個名稱只有本工具會建立
+        if old.exists():
+            shutil.rmtree(old)
+    run("git", "init", "-q", "-b", "main", str(partial), cwd=Path.home())
+    git("remote", "add", "origin", remote, cwd=partial)
+    objects, shallow = (Path(git("rev-parse", "--path-format=absolute", "--git-path", name, cwd=source))
+                        for name in ("objects", "shallow"))
+    run("cp", "-cR", f"{objects}/", str(partial / ".git/objects"))
+    for unfinished in list((partial / ".git/objects").rglob("tmp_*")):  # 來源庫寫到一半或中斷的暫存，不屬於歷史
+        shutil.rmtree(unfinished) if unfinished.is_dir() else unfinished.unlink(missing_ok=True)
+    if shallow.exists():
+        shutil.copy2(shallow, partial / ".git/shallow")
+    refresh_copy(partial, source)
+    partial.rename(copy)
+
+
+def refresh_copy(copy: Path, source: Path) -> None:
+    """只補差異；不觸發 Git 背景整理，檢查過的檔案才不會又變。"""
     git("-c", "gc.auto=0", "-c", "maintenance.auto=false", "fetch", "-q", "--prune", "--tags", "--force", str(source),
         "+refs/heads/*:refs/remotes/origin/*", cwd=copy)
 
@@ -209,10 +218,10 @@ def refresh_copy(copy: Path, source: Path, remote: str) -> None:
 def trial_environment(current: dict[str, Any], scratch: Path) -> dict[str, str]:
     """沿用發文服務的工具位置，但不帶正式資料位置；暫存一律放外接碟。"""
     service = plistlib.loads((AGENTS / "com.pantheon.agy-content-publisher.plist").read_bytes())["EnvironmentVariables"]
-    kept = {key: value for key, value in service.items() if not key.startswith(("PANTHEON_", "AGY_"))}
+    kept = {key: value for key, value in service.items() if not key.startswith(("PANTHEON_", "AGY_", "PYTEST_"))}
     base = {key: value for key, value in os.environ.items() if not key.startswith(("PANTHEON_", "AGY_", "PYTEST_"))}
     return base | kept | {"PANTHEON_RUNTIME_UV_EXECUTABLE": current["data"]["uv_executable"], "TMPDIR": str(scratch),
-                          "PYTHONDONTWRITEBYTECODE": "1"}
+                          "PYTHONDONTWRITEBYTECODE": "1", "UV_PROJECT_ENVIRONMENT": ".venv"}
 
 
 def rehearsal_checks(current: dict[str, Any], trial: Path, scratch: Path, logs: Path,
@@ -256,13 +265,14 @@ def rehearsal_checks(current: dict[str, Any], trial: Path, scratch: Path, logs: 
                 time.sleep(60)
 
     def copied() -> None:
-        refresh_copy(copy, Path(current["promotion"]["source_repo"]), current["promotion"]["expected_remote"])
+        build_copy(copy, Path(current["promotion"]["source_repo"]), current["promotion"]["expected_remote"])
         git("checkout", "-q", "--detach", "refs/remotes/origin/main", cwd=copy)  # 先放好上一版的檔案，定版時只換差異
         need(not git("status", "--porcelain", "--untracked-files=all", cwd=copy), f"備用目錄有多餘的檔案：{copy}")
         started = time.monotonic()
-        run(*YIELD, "git", "fsck", "--full", "--no-reflogs", cwd=copy)
+        output = run(*YIELD, "git", "fsck", "--full", "--no-reflogs", cwd=copy)
         seconds = round(time.monotonic() - started)
-        need(seconds <= FSCK_SECONDS, f"完整性檢查要 {seconds} 秒，停機後可能逾時；等外接碟空閒再演練")
+        need(len(output.encode()) < FSCK_BYTES, "完整性檢查的輸出超過換版工具上限，停機後會被擋；來源庫要先整理")
+        need(seconds <= FSCK_SECONDS * REHEARSAL_SLOWDOWN, f"完整性檢查要 {seconds} 秒，停機後可能逾時；等外接碟空閒再演練")
 
     return {"備好新目錄": copied, "發文前檢查": gate, "網站建置與連結": site, "歷史稿件核對": history,
             **{f"試發 {locale}": lambda locale=locale: publish(locale) for locale in NATIVE_LOCALES}}
@@ -317,26 +327,37 @@ def command_rehearse(args: argparse.Namespace) -> None:
     print(f"演練通過，可以停機換版：{folder}")
 
 
-def rehearsed(folder: Path) -> dict[str, Any]:
-    """停機的門檻：同一份內容、近期、而且之後主線只多了新文章。"""
-    state = state_of(folder)
-    need(state["step"] == "rehearsed", f"目前步驟是 {state['step']}；要先演練通過才能停機")
+def next_actor(current: dict[str, Any], number: int) -> Path:
+    return Path(current["data"]["actor_root"]).parent / f"pantheon-release-v{number}-actor"
+
+
+def as_rehearsed(state: dict[str, Any]) -> dict[str, Any]:
+    """停機前與定版前都要成立：同一份內容、之後主線只多了新文章、新版的名稱還沒被用過。"""
     proof, facts = state["rehearsal"], survey(state["branch"])
     need(facts["branch_sha"] == proof["branch_sha"], "演練後又改了內容，請重新演練")
-    need(time.time() - proof["at"] < REHEARSAL_HOURS * 3600, f"演練已超過 {REHEARSAL_HOURS} 小時，請重新演練")
     need(Path(proof["copy"]).is_dir(), "備好的新目錄不見了或已被別次換版用掉，請重新演練")
+    git("merge-base", "--is-ancestor", proof["base"], facts["base"])
     later = git("log", "--format=%s", f"{proof['base']}..{facts['base']}").splitlines()
     others = [subject for subject in later if not subject.startswith(CONTENT_COMMIT)]
     need(not others, "演練後主線多了文章以外的修改，請重新演練：" + "；".join(others[:3]))
-    return state
+    current, tag = live(), f"v0.3.{facts['version']}"
+    for repository in (ROOT, Path(current["promotion"]["source_repo"])):
+        need(not git("tag", "-l", tag, cwd=repository), f"{repository} 已有 {tag}，是上次沒做完的定版留下的，先處理再換版")
+    need(not next_actor(current, facts["version"]).exists(), f"{tag} 的執行目錄已存在，是上次沒做完的定版留下的，先處理再換版")
+    return facts
 
 
 def command_stop(args: argparse.Namespace) -> None:
     folder = release_dir(args.release)
-    rehearsed(folder)
-    live()
+    state = state_of(folder)
+    need(state["step"] == "rehearsed", f"目前步驟是 {state['step']}；要先演練通過才能停機")
+    need(time.time() - state["rehearsal"]["at"] < REHEARSAL_HOURS * 3600, f"演練已超過 {REHEARSAL_HOURS} 小時，請重新演練")
+    as_rehearsed(state)
+    copy = Path(state["rehearsal"]["copy"])
+    with only_one(copy):  # 停機後才會用到的補差異，先在發文照常時做一次
+        refresh_copy(copy, Path(live()["promotion"]["source_repo"]))
     backup = folder / "plists-before"
-    backup.mkdir()
+    backup.mkdir(exist_ok=True)
     for label in manifest.SERVICE_LABELS:
         shutil.copy2(AGENTS / f"{label}.plist", backup)
     save(folder, step="stopping")
@@ -349,8 +370,8 @@ def command_stop(args: argparse.Namespace) -> None:
             for label in list(waiting):
                 if now.get(label, "-") != "-":
                     continue
+                run("launchctl", "disable", f"{domain}/{label}")  # 原本就沒載入的也要停用，否則停機後定版會被擋
                 if label in now:
-                    run("launchctl", "disable", f"{domain}/{label}")
                     run("launchctl", "bootout", f"{domain}/{label}")
                     print(f"{datetime.now():%H:%M:%S} 已停 {label}", flush=True)
                 waiting.remove(label)
@@ -453,14 +474,19 @@ def command_prepare(args: argparse.Namespace) -> None:
     folder = release_dir(args.release)
     state = state_of(folder)
     need(state["step"] == "stopped", f"目前步驟是 {state['step']}，不能準備")
+    with only_one(Path(state["rehearsal"]["copy"])):
+        prepare(folder, state)
+
+
+def prepare(folder: Path, state: dict[str, Any]) -> None:
     need(not loaded(), "服務沒有停妥")
-    current, facts = live(), survey(state["branch"])
+    current = live()
     found = blockers(current)
     need(not found, "還有程序在碰執行目錄，先關掉再試：\n" + "\n".join(found))
-    source, remote = Path(current["promotion"]["source_repo"]), current["promotion"]["expected_remote"]
-    actor = Path(current["data"]["actor_root"]).parent / f"pantheon-release-v{facts['version']}-actor"
+    facts = as_rehearsed(state)
+    source, actor = Path(current["promotion"]["source_repo"]), next_actor(current, facts["version"])
     transaction = Path(current["promotion"]["transaction_root"]).parent / f"release-v{facts['version']}-{datetime.now():%H%M%S}"
-    need(not actor.exists() and not transaction.exists(), "新版目錄或交易編號已存在")
+    need(not transaction.exists(), "交易編號已存在")
     save(folder, step="preparing")
 
     git("checkout", "-q", "-B", f"release/v0.3.{facts['version']}", facts["base"])
@@ -479,11 +505,10 @@ def command_prepare(args: argparse.Namespace) -> None:
         git("push", "-q", str(source), f"refs/tags/v0.3.{facts['version']}")
     git("push", "-q", "-f", str(source), f"{sha}:refs/heads/main")
     copy = Path(state["rehearsal"]["copy"])
-    with only_one(copy):
-        refresh_copy(copy, source, remote)  # 演練時已備好，這裡只補之後新發的文章
-        git("checkout", "-q", "--detach", sha, cwd=copy)
-        git("branch", "-q", "-f", "main", sha, cwd=copy)
-        copy.rename(actor)
+    refresh_copy(copy, source)  # 演練時已備好，這裡只補之後新發的文章
+    git("checkout", "-q", "--detach", sha, cwd=copy)
+    git("branch", "-q", "-f", "main", sha, cwd=copy)
+    copy.rename(actor)
 
     target = write_staged(folder, current, actor, sha, facts["version"])
     promotion = current["promotion"] | {
@@ -543,9 +568,20 @@ def command_verify(args: argparse.Namespace) -> None:
     print(f"v0.3.{state['version']} 已在運作：七個服務在線、主線含本版、主要頁面正常")
 
 
+def not_yet_pushed(folder: Path, state: dict[str, Any]) -> bool:
+    """apply 在推送前就失敗：主線、標籤、現場設定都沒變，等於還沒換版，可以恢復舊服務。"""
+    if state["step"] != "applying" or run("pgrep", "-f", str(folder / "request-promotion.json"), check=False):
+        return False
+    return (git("ls-remote", "origin", "refs/heads/main", f"refs/tags/v0.3.{state['version']}").split()
+            == [state["base"], "refs/heads/main"] and not barrier_path(folder / "staged").exists()
+            and all((folder / "plists-before" / f"{label}.plist").read_bytes() == (AGENTS / f"{label}.plist").read_bytes()
+                    for label in manifest.SERVICE_LABELS))
+
+
 def command_restore(args: argparse.Namespace) -> None:
     folder = release_dir(args.release)
-    step = state_of(folder)["step"]
+    state = state_of(folder)
+    step = "prepared" if not_yet_pushed(folder, state) else state["step"]
     need(step not in ("rehearsing", "rehearsal_failed", "rehearsed"), "還沒停機，發文照常，不需要恢復")
     need(step in ("stopping", "stopped", "preparing", "prepared"),
          f"目前步驟是 {step}：換版已開始，請看資料夾內 apply 原件，改用換版工具自己的復原")

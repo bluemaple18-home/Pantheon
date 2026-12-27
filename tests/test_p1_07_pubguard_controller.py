@@ -1022,6 +1022,17 @@ class PublisherGuardControllerUnit(unittest.TestCase):
         self.recover()
         self.assertEqual(self._integrity_checks(), 2)
 
+    def test_services_updating_git_data_do_not_block_finishing(self):
+        ref = self.actor / ".git/refs/remotes/origin/main"
+        ref.parent.mkdir(parents=True)
+        ref.write_bytes(b"before")
+        self.prepare()
+        self.apply()
+        ref.write_bytes(b"new article")
+        self.recover()
+        self.apply()
+        self.assertEqual(self._integrity_checks(), 3)
+
     def test_changed_git_files_are_refused_after_the_single_read(self):
         pack = self.actor / ".git/objects/pack/a.pack"
         pack.parent.mkdir(parents=True)

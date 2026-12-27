@@ -14,7 +14,8 @@ from scripts import pantheon_site_release as release
 
 @pytest.fixture
 def folder(tmp_path):
-    release.save(tmp_path, step="stopped", branch="b", summary="s", base="old", digest="d")
+    release.save(tmp_path, step="stopped", branch="b", summary="s", base="old", digest="d", version=8,
+                 rehearsal={"copy": str(tmp_path / "copy.noindex")})
     return tmp_path
 
 
@@ -43,12 +44,54 @@ def test_主線變動時不換版(folder, monkeypatch):
         release.command_apply(options(folder))
 
 
-@pytest.mark.parametrize("step", ["applying", "applied", "restored"])
+@pytest.mark.parametrize("step", ["applied", "restored"])
 def test_換版開始後不能用停機前設定覆蓋(folder, monkeypatch, step):
     release.save(folder, step=step)
     monkeypatch.setattr(release, "run", lambda *a, **k: pytest.fail("不應碰服務"))
     with pytest.raises(release.Stop):
         release.command_restore(options(folder))
+
+
+@pytest.mark.parametrize("fact,allowed", [("推送前就失敗", True), ("主線已推", False), ("標籤已推", False),
+                                          ("設定已換", False), ("閘門已放行", False), ("還在執行", False)])
+def test_換版在推送前失敗才能恢復舊服務(folder, tmp_path, monkeypatch, fact, allowed):
+    agents, before = tmp_path / "agents", folder / "plists-before"
+    for path in (agents, before):
+        path.mkdir()
+    barrier = staged_with_barrier(folder)
+    for label in release.manifest.SERVICE_LABELS:
+        for path in (agents, before):
+            (path / f"{label}.plist").write_text("舊")
+    remote = "old\trefs/heads/main"
+    if fact == "主線已推":
+        remote = "new\trefs/heads/main"
+    elif fact == "標籤已推":
+        remote += "\nx\trefs/tags/v0.3.8"
+    elif fact == "設定已換":
+        (agents / f"{release.GUARD}.plist").write_text("新")
+    elif fact == "閘門已放行":
+        barrier.touch()
+    started = []
+
+    def run(*command, **_):
+        if command[0] == "pgrep":
+            return "123" if fact == "還在執行" else ""
+        if command[1] == "bootstrap":
+            started.append(command[-1])
+        return ""
+
+    monkeypatch.setattr(release, "AGENTS", agents)
+    monkeypatch.setattr(release, "run", run)
+    monkeypatch.setattr(release, "git", lambda *a, **k: remote)
+    monkeypatch.setattr(release, "loaded", dict)
+    release.save(folder, step="applying")
+    if allowed:
+        release.command_restore(options(folder))
+        assert len(started) == 7 and release.state_of(folder)["step"] == "restored"
+    else:
+        with pytest.raises(release.Stop, match="換版已開始"):
+            release.command_restore(options(folder))
+        assert not started and release.state_of(folder)["step"] == "applying"
 
 
 def test_還有程序碰執行目錄就不準備(folder, monkeypatch):
@@ -311,9 +354,63 @@ def test_演練後情況變了就不准停機(site, monkeypatch, event, reason):
     assert release.state_of(folder)["step"] == "rehearsed" and not (folder / "plists-before").exists()
 
 
-def test_兩個換版流程不能同時用備用目錄(site):
-    with release.only_one(site.copy), pytest.raises(release.Stop, match="另一個換版流程"):
-        rehearse()
+def test_兩個換版流程不能同時用備用目錄(site, monkeypatch):
+    folder = rehearse()
+    time.sleep(1.1)  # 紀錄資料夾以秒命名
+    main = sh(site.source, "rev-parse", "main")
+    monkeypatch.setattr(release, "loaded", lambda: pytest.fail("不應碰服務"))
+    with release.only_one(site.copy):
+        for action in (rehearse, lambda: stop(folder)):
+            with pytest.raises(release.Stop, match="另一個換版流程"):
+                action()
+        release.save(folder, step="stopped")
+        with pytest.raises(release.Stop, match="另一個換版流程"):
+            release.command_prepare(options(folder))
+    assert sh(site.source, "rev-parse", "main") == main and release.state_of(folder)["step"] == "stopped"
+
+
+@pytest.mark.parametrize("event,reason", [(changed, "又改了內容"), (other_release, "文章以外的修改")])
+def test_停機後情況變了就不准定版(site, event, reason):
+    folder = rehearse()
+    stop(folder)
+    main = sh(site.source, "rev-parse", "main")
+    event(site)
+    with pytest.raises(release.Stop, match=reason):
+        release.command_prepare(options(folder))
+    assert sh(site.source, "rev-parse", "main") == main and site.calls == []
+    assert release.state_of(folder)["step"] == "stopped"
+
+
+@pytest.mark.parametrize("where", ["root", "source", "actor"])
+def test_上次沒做完的定版會在停機前就擋下(site, monkeypatch, where):
+    folder = rehearse()
+    if where == "actor":
+        (site.actors / "pantheon-release-v8-actor").mkdir()
+    else:
+        sh(getattr(site, where), "tag", "v0.3.8")
+    monkeypatch.setattr(release, "loaded", lambda: pytest.fail("不應碰服務"))
+    with pytest.raises(release.Stop, match="上次沒做完"):
+        stop(folder)
+
+
+def test_原本沒載入的服務停機時也會停用(site, monkeypatch):
+    folder, commands, original = rehearse(), [], release.run
+    monkeypatch.setattr(release, "run", lambda *a, **k: commands.append(a[1]) if a[0] == "launchctl" else original(*a, **k))
+    stop(folder)
+    assert commands == ["disable"] * 7
+
+
+def test_重新演練不沿用上次的備用目錄(site):
+    sh(site.source, "tag", "舊標籤")
+    (site.source / "objects/pack/tmp_pack_中斷").write_text("寫到一半")
+    (site.source / "objects/tmp_objdir-incoming-x/pack").mkdir(parents=True)
+    (site.source / "objects/tmp_objdir-incoming-x/pack/tmp_pack_y").write_text("正在接收")
+    rehearse()
+    assert "舊標籤" in sh(site.copy, "tag") and not list((site.copy / ".git/objects").rglob("tmp_*"))
+    sh(site.source, "tag", "-d", "舊標籤")
+    time.sleep(1.1)  # 紀錄資料夾以秒命名
+    rehearse()
+    assert "舊標籤" not in sh(site.copy, "tag")
 
 
 def test_上次複製中斷的殘留不會被當成備好的目錄(site):
@@ -351,9 +448,10 @@ def test_演練涵蓋每種語言與停機後才會遇到的檢查(tmp_path):
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(release, "AGENTS", tmp_path / "agents")
         patch.setenv("PANTHEON_RUNTIME_PUBLISHER_STATE_ROOT", "/正式")
+        patch.setenv("UV_PROJECT_ENVIRONMENT", "/正式/.venv")
         names = set(release.rehearsal_checks(current, tmp_path, tmp_path, tmp_path, tmp_path))
         environment = release.trial_environment(current, tmp_path)
     assert {f"試發 {locale}" for locale in release.NATIVE_LOCALES} <= names
     assert {"備好新目錄", "發文前檢查", "網站建置與連結", "歷史稿件核對"} <= names
     assert environment["PATH"] == "/svc" and environment["TMPDIR"] == str(tmp_path)
-    assert "/正式" not in environment.values(), "試發不得碰正式資料"
+    assert not any("/正式" in value for value in environment.values()), "試發不得碰正式資料"
