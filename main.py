@@ -12,6 +12,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from scripts.pantheon_locales import NATIVE_LOCALES, SITE_LOCALES
+
 
 WEB_DIR = Path(__file__).parent / "app" / "web"
 SITE_ORIGIN = "https://www.mysticpantheon.com"
@@ -336,21 +338,16 @@ def render_locale_chrome(markup: str, content: dict[str, Any], breadcrumb: dict 
     canonical = str(content.get("canonicalUrl") or content.get("canonical") or "")
     path = urlsplit(canonical).path
     locale = str(content.get("locale") or "zh-Hant")
-    if locale not in {"zh-Hant", "en", "ja", "ko"}:
+    if locale not in SITE_LOCALES:
         return markup
-    ui = content.get("uiMessages") or {}
+    defaults = SITE_LOCALES[locale]
+    ui = {**defaults["ui"], **(content.get("uiMessages") or {})}
     prefix = "" if locale == "zh-Hant" else f"/{locale}"
     hub = str(content.get("articlesHubPath") or f"{prefix}/articles")
-    labels = {"zh-Hant": "繁體中文", "en": "English", "ja": "日本語", "ko": "한국어"}
-    category_labels = {
-        "zh-Hant": ("命盤", "人格", "塔羅", "星座"),
-        "en": ("Destiny Charts", "Personality", "Tarot", "Astrology"),
-        "ja": ("命盤", "性格", "タロット", "占星術"),
-        "ko": ("명반", "성격", "타로", "점성술"),
-    }[locale]
-    latest = str(ui.get("latestArticles") or {"zh-Hant": "最新文章", "en": "Latest Articles", "ja": "最新記事", "ko": "최신 글"}[locale])
-    language_label = str(ui.get("language") or {"zh-Hant": "語言", "en": "Language", "ja": "言語", "ko": "언어"}[locale])
-    unavailable = {"zh-Hant": "此頁面尚無此語言版本", "en": "This page is not available in this language yet", "ja": "このページにはまだこの言語版がありません", "ko": "이 페이지는 아직 이 언어로 제공되지 않습니다"}[locale]
+    labels = {code: value["label"] for code, value in SITE_LOCALES.items()}
+    latest = str(ui["latestArticles"])
+    language_label = str(ui["language"])
+    unavailable = defaults["chrome"]["unavailable"]
     known = {link["locale"]: link for link in content.get("languageLinks", [])}
     switch = []
     for candidate, label in labels.items():
@@ -361,17 +358,17 @@ def render_locale_chrome(markup: str, content: dict[str, Any], breadcrumb: dict 
             switch.append(f'<a href="{href}" hreflang="{candidate}" lang="{candidate}" data-locale="{candidate}">{label}</a>')
         else:
             switch.append(f'<span class="is-unavailable" aria-disabled="true" title="{html.escape(unavailable, quote=True)}" lang="{candidate}" data-locale="{candidate}">{label}</span>')
-    links = "".join(f'<a href="{prefix}/articles/{key}">{html.escape(str(ui.get(key) or label))}</a>'
-                    for key, label in zip(("fortune", "personality", "tarot", "astro"), category_labels))
+    products = ("fortune", "personality", "tarot", "astro")
+    links = "".join(f'<a href="{prefix}/articles/{key}">{html.escape(str(ui[key]))}</a>' for key in products)
     markup = re.sub(r'(<nav\b[^>]*class="article-primary-nav[^>]*>).*?(</nav>)',
                     lambda m: m[1] + links + m[2], markup, count=1, flags=re.S)
-    for key, label in zip(("fortune", "personality", "tarot", "astro"), category_labels):
+    for key in products:
         markup = re.sub(rf'<a href="/articles/{key}">[^<]*</a>',
-                        lambda _: f'<a href="{prefix}/articles/{key}">{html.escape(str(ui.get(key) or label))}</a>', markup)
+                        lambda _: f'<a href="{prefix}/articles/{key}">{html.escape(str(ui[key]))}</a>', markup)
     markup = markup.replace('href="/articles"', f'href="{html.escape(hub, quote=True)}"')
     markup = re.sub(r'(<strong class="ui-brand-title">).*?(</strong>)', lambda m: m[1] + html.escape(latest) + m[2], markup, count=1, flags=re.S)
     markup = re.sub(r'(<a class="ui-button ui-button-secondary" href="[^"]+">).*?(</a>)',
-                    lambda m: m[1] + html.escape(str(ui.get("popularArticles") or {"zh-Hant": "熱門文章", "en": "Popular Articles", "ja": "人気記事", "ko": "인기 글"}[locale])) + m[2], markup, count=1, flags=re.S)
+                    lambda m: m[1] + html.escape(str(ui["popularArticles"])) + m[2], markup, count=1, flags=re.S)
     markup = re.sub(
         r'<div\b[^>]* data-language-switcher[^>]*>.*?</div>',
         lambda _: '<div class="article-language-switcher" role="group" aria-label="' + html.escape(language_label, quote=True) + '" data-language-switcher>' + "".join(switch) + '</div>',
@@ -412,12 +409,12 @@ def render_locale_chrome(markup: str, content: dict[str, Any], breadcrumb: dict 
         # 顯示語言與閱讀導覽一致；未譯的作者說明不保留中文跳轉。
         author = html.escape(str(content.get("author") or ui.get("authorName") or "Pantheon"))
         markup = re.sub(r'(<span data-article-author>).*?(</span>)', lambda m: m[1] + author + m[2], markup, count=1, flags=re.S)
-        serial_label = {"en": "ID: ", "ja": "記事ID：", "ko": "글 ID: "}[locale]
+        serial_label = defaults["chrome"]["serialLabel"]
         for field, value in (("author", ui.get("author")), ("updated", ui.get("updated")), ("serial", serial_label)):
             if value:
                 markup = re.sub(rf'(<span data-article-{field}-label>)[^<]*(</span>)',
                                 lambda m: m[1] + html.escape(value) + m[2], markup, count=1)
-        missing_date = {"en": "Update date unavailable", "ja": "更新日未設定", "ko": "업데이트 날짜 없음"}[locale]
+        missing_date = defaults["chrome"]["missingDate"]
         markup = re.sub(r'(<span data-article-date-missing>)[^<]*(</span>)',
                         lambda m: m[1] + missing_date + m[2], markup, count=1)
         if footer_note := ui.get("footerNote"):
@@ -444,7 +441,7 @@ def render_locale_chrome(markup: str, content: dict[str, Any], breadcrumb: dict 
 
 def render_article_shell_from_meta(meta: dict[str, str]) -> HTMLResponse:
     markup = (WEB_DIR / "article.html").read_text(encoding="utf-8")
-    if meta.get("origin") == "native" and meta.get("locale") in {"en", "ja", "ko"}:
+    if meta.get("origin") == "native" and meta.get("locale") in NATIVE_LOCALES:
         # 沿既有locale view的語言欄位；中文頁與通用shell預設不變。
         locale = str(meta["locale"])
         markup = re.sub(r'(<html\b[^>]*\blang=")[^"]*', lambda match: match[1] + locale, markup, count=1)
@@ -551,11 +548,11 @@ def create_app() -> FastAPI:
     def home() -> RedirectResponse:
         return RedirectResponse(url="/articles", status_code=301)
 
-    @app.get("/en", include_in_schema=False)
-    @app.get("/ja", include_in_schema=False)
-    @app.get("/ko", include_in_schema=False)
     def localized_home(request: Request) -> RedirectResponse:
         return RedirectResponse(url=f"{request.url.path.rstrip('/')}/articles", status_code=301)
+
+    for native_locale in NATIVE_LOCALES:
+        app.add_api_route(f"/{native_locale}", localized_home, methods=["GET"], include_in_schema=False)
 
     @app.get("/reading", include_in_schema=False)
     @app.get("/index.html", include_in_schema=False)
@@ -584,7 +581,7 @@ def create_app() -> FastAPI:
     @app.get("/{locale}/articles", include_in_schema=False)
     def localized_articles_page(locale: str) -> FileResponse:
         target = (WEB_DIR / "seo" / locale / "articles" / "index.html").resolve()
-        if locale not in {"en", "ja", "ko"} or not target.is_file():
+        if locale not in NATIVE_LOCALES or not target.is_file():
             raise HTTPException(status_code=404)
         return FileResponse(target)
 
@@ -603,7 +600,7 @@ def create_app() -> FastAPI:
     @app.get("/{locale}/articles/{product}", include_in_schema=False)
     def localized_article_product_page(locale: str, product: str) -> FileResponse:
         target = (WEB_DIR / "seo" / locale / "articles" / product / "index.html").resolve()
-        if locale not in {"en", "ja", "ko"} or product not in {"fortune", "personality", "tarot", "astro"} or not target.is_file():
+        if locale not in NATIVE_LOCALES or product not in {"fortune", "personality", "tarot", "astro"} or not target.is_file():
             raise HTTPException(status_code=404)
         return FileResponse(target)
 
@@ -616,7 +613,7 @@ def create_app() -> FastAPI:
         """沿已生成的語系文章HTML提供同一公開路徑，不虛構中文頁。"""
         root = (WEB_DIR / "seo").resolve()
         target = (root / locale / "articles" / product / slug / "index.html").resolve()
-        if locale not in {"en", "ja", "ko"} or not target.is_relative_to(root) or not target.is_file():
+        if locale not in NATIVE_LOCALES or not target.is_relative_to(root) or not target.is_file():
             raise HTTPException(status_code=404)
         return FileResponse(target)
 

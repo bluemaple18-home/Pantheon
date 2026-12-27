@@ -27,6 +27,7 @@ import tempfile
 from typing import Any
 
 from scripts import pantheon_content_runtime_manifest as runtime_manifest
+from scripts.pantheon_locales import MATRIX_LOCALES
 
 
 SCHEMA_VERSION = 1
@@ -2302,7 +2303,7 @@ def _pg_producer_normal_contract(manifest, label, payload):
             flag = child[index]
             if flag == "--new-matrix-locales":
                 index += 1
-                _pg_require(index < parent_end and child[index] in {"zh-TW", "en", "ja", "ko"}
+                _pg_require(index < parent_end and child[index] in MATRIX_LOCALES
                             and child[index] not in locales, "normal coordinator locale invalid or duplicated")
                 locales.add(child[index])
                 index += 1

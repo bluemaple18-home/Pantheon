@@ -169,7 +169,7 @@ def find_glossary(articles: list[Article]) -> dict[str, list[tuple[re.Pattern[st
     for (locale, form), owners in sorted(claims.items(), key=lambda item: (-len(item[0][1]), item[0])):
         if len(owners) == 1:
             body = re.escape(form)
-            pattern = re.compile(rf"\b{body}\b", re.I) if locale == "en" else re.compile(body)
+            pattern = re.compile(rf"\b{body}\b", re.I) if locale in T.WORD_LOCALES else re.compile(body)
             glossary[locale].append((pattern, owners[0]))
     return glossary
 
@@ -244,14 +244,11 @@ def choose_inline(article: Article, terms, entries, topic_groups, glossary, topi
         if kind == "tarot":
             if not value.startswith("major"):
                 return terms[key]
-            forms = "|".join(T.cells(T.MAJORS, locale)[int(value.split("-")[1])])
-            return re.compile({"zh-Hant": rf"(?:{forms})牌", "en": rf"\b(?:The )?(?:{forms})(?: [Tt]arot)? [Cc]ard\b|\bThe (?:{forms})\b",
-                               "ja": rf"(?:{forms})(?:の)?カード|「(?:{forms})」", "ko": rf"(?:{forms}) 카드"}[locale])
+            return re.compile(T.major_in_text(T.cells(T.MAJORS, locale)[int(value.split("-")[1])], locale))
         if kind == "star" and article.category == "fortune":
             forms = "|".join(T.cells(T.STARS, locale)[int(value)])
-            tail = {"zh-Hant": "" if in_title else "星", "en": " [Ss]tar", "ja": "星?", "ko": "성"}[locale]
-            stop = "(?!斗)" if locale in ("zh-Hant", "ja") else ""
-            return re.compile(rf"(?:{forms}){tail}{stop}")
+            template = "(?:{x})(?!斗)" if locale == "zh-Hant" and in_title else T.STAR_IN_TEXT[locale]
+            return re.compile(template.replace("{x}", forms))
         return None
 
     for key in article.entities:
@@ -619,15 +616,13 @@ def entity_label(key: str, locale: str) -> str:
         return T.cells(T.PLANETS, locale)[int(value)][0]
     if kind == "star":
         name = T.cells(T.STARS, locale)[int(value)][0].replace(" ?", " ")
-        return name + {"zh-Hant": "星", "en": " Star", "ja": "星", "ko": "성"}[locale]
+        return T.STAR_LABEL[locale].format(x=re.sub(r"\[(.).\]", r"\1", name))
     suit, number = value.rsplit("-", 1)
     if suit == "major":
-        name = T.cells(T.MAJORS, locale)[int(number)][0]
-        return {"zh-Hant": f"{name}牌", "en": f"the {name} card", "ja": f"「{name}」", "ko": f"{name} 카드"}[locale]
+        return T.MAJOR_LABEL[locale].format(x=T.cells(T.MAJORS, locale)[int(number)][0])
     suit_name = T.cells(T.SUIT_NAMES, locale)[T.SUITS.index(suit)][0]
     rank_name = T.cells(T.RANKS, locale)[int(number)][0]
-    return {"zh-Hant": suit_name + rank_name, "en": f"{rank_name} of {suit_name}", "ja": f"{suit_name}の{rank_name}",
-            "ko": f"{suit_name} {rank_name}"}[locale]
+    return T.MINOR_LABEL[locale].format(suit=suit_name, rank=rank_name)
 
 
 def hub_pages(web: Path) -> list[tuple[Path, str, str]]:

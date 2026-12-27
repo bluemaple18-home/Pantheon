@@ -13,8 +13,9 @@ const links = (items, fields) => Array.isArray(items) && items.every((item) => o
   && fields.every((key) => typeof item[key] === "string"));
 
 const SOURCE_ROUTE = /^\/articles\/(?!intents\/)[^/?#]+\/[^/?#]+$/;
-const LOCALIZED_ROUTE = /^\/(en|ja|ko)(\/articles\/[^/?#]+\/[^/?#]+)$/;
-const OG_LOCALES = { en: "en_US", ja: "ja_JP", ko: "ko_KR" };
+// 語言清單在 site-locales.js；此檔每篇文章都會載入，只驗身分形狀，不帶入整份文字。
+const LOCALE_CODE = /^[a-z]{2}$/;
+const LOCALIZED_ROUTE = /^\/([a-z]{2})(\/articles\/[^/?#]+\/[^/?#]+)$/;
 
 function validIdentity(content, pathname, version, sourceKind) {
   if (version === 1) {
@@ -25,7 +26,7 @@ function validIdentity(content, pathname, version, sourceKind) {
   if (!route || !SOURCE_ROUTE.test(route[2])) return false;
   const [, locale, sourcePath] = route;
   if (content.locale !== locale || content.htmlLang !== locale || content.inLanguage !== locale
-      || content.ogLocale !== OG_LOCALES[locale] || content.slug !== pathname.split("/").at(-1)
+      || !new RegExp(`^${locale}_[A-Z]{2}$`).test(content.ogLocale) || content.slug !== pathname.split("/").at(-1)
       || content.localeSourcePath !== content.sourcePath) return false;
   if (sourceKind === "native") {
     return content.sourcePath === pathname && content.localeSourceSha256 === ""
@@ -37,7 +38,7 @@ function validIdentity(content, pathname, version, sourceKind) {
   return locales.size === content.languageLinks.length && locales.has(locale) && locales.has("zh-Hant")
     && content.languageLinks.every((link) => link.hreflang === link.locale
       && (link.locale === "zh-Hant" ? link.href === sourcePath
-        : Object.hasOwn(OG_LOCALES, link.locale) && link.href === `/${link.locale}${sourcePath}`));
+        : LOCALE_CODE.test(link.locale) && link.href === `/${link.locale}${sourcePath}`));
 }
 
 function validContent(content, pathname, version, sourceKind, pagesPrerender) {

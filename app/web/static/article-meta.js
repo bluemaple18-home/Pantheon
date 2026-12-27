@@ -13,7 +13,9 @@ import {
   listPublicTagLabelsForArticle,
 } from "./article-registry.js?v=agy-auto-new-v1-20261227-061-01";
 import {
+  ARTICLE_COLLECTION_MESSAGES,
   ARTICLE_LOCALE_CONFIG,
+  ARTICLE_TOPIC_LABELS,
   ARTICLE_UI_MESSAGES,
   DEFAULT_ARTICLE_LOCALE,
   buildArticleLanguageLinks,
@@ -3798,13 +3800,6 @@ function buildArticleContentFromView(view) {
 }
 
 // 語系清單是現有文章與翻譯資料的檢視，不建立第二份內容登錄表。
-const COLLECTION_MESSAGES = {
-  "zh-Hant": { summary: "依分類瀏覽已發布文章，閱讀與導覽維持目前語言。", empty: "這個分類目前還沒有此語言的文章。", topics: "主題文章" },
-  en: { summary: "Browse published articles by category and keep reading in English.", empty: "There are no published English articles in this collection yet.", topics: "Topic articles" },
-  ja: { summary: "公開済みの記事を分類から探し、日本語のまま読み進められます。", empty: "この分類には、まだ公開済みの日本語記事がありません。", topics: "テーマ別の記事" },
-  ko: { summary: "분류별로 발행된 글을 찾아보고 한국어로 계속 읽어 보세요.", empty: "이 분류에는 아직 발행된 한국어 글이 없습니다.", topics: "주제별 글" },
-};
-
 function localeEntries(locale, context) {
   context.localeEntries ||= new Map();
   if (context.localeEntries.has(locale)) return context.localeEntries.get(locale);
@@ -3836,12 +3831,7 @@ function collectionEntries(route, locale, context) {
 
 function localeTopicLabel(route, locale, context) {
   const ui = ARTICLE_UI_MESSAGES[locale];
-  const labels = {
-    en: { mbti: "MBTI", personality: "Personality", tarot: "Tarot", upright: "Upright cards", fortune: "Destiny charts", bazi: "Bazi", ziwei: "Zi Wei Dou Shu", astrology: "Astrology", love: "Relationships", career: "Career", interpersonal: "Interpersonal relations", wealth: "Wealth", "life-direction": "Life direction", reversed: "Reversed cards" },
-    ja: { mbti: "MBTI", personality: "性格", tarot: "タロット", upright: "正位置", fortune: "命盤", bazi: "四柱推命", ziwei: "紫微斗数", astrology: "占星術", love: "恋愛", career: "仕事", interpersonal: "人間関係", wealth: "金運", "life-direction": "人生の方向性", reversed: "逆位置" },
-    ko: { mbti: "MBTI", personality: "성격", tarot: "타로", upright: "정방향", fortune: "명반", bazi: "사주", ziwei: "자미두수", astrology: "점성술", love: "연애", career: "직업", interpersonal: "대인관계", wealth: "재물", "life-direction": "삶의 방향", reversed: "역방향" },
-  };
-  if (labels[locale]?.[route.topic]) return labels[locale][route.topic];
+  if (ARTICLE_TOPIC_LABELS[locale]?.[route.topic]) return ARTICLE_TOPIC_LABELS[locale][route.topic];
   if (ui[route.topic]) return ui[route.topic];
   for (const entry of collectionEntries(route, locale, context)) {
     const label = (entry.record?.tags || []).find((tag) => getTopicForLabel(tag)?.slug === route.topic);
@@ -3853,7 +3843,7 @@ function localeTopicLabel(route, locale, context) {
 function buildLocaleCollection(route, locale, origin, defaults, context) {
   const ui = ARTICLE_UI_MESSAGES[locale];
   const config = ARTICLE_LOCALE_CONFIG[locale];
-  const copy = COLLECTION_MESSAGES[locale];
+  const copy = ARTICLE_COLLECTION_MESSAGES[locale];
   const sourcePath = route.topic ? `/topics/${route.topic}` : route.product ? `/articles/${route.product}` : "/articles";
   const canonicalPath = localizedArticlePath(sourcePath, locale);
   const entries = collectionEntries(route, locale, context);
@@ -3905,7 +3895,7 @@ function localizeArticleNavigation(metadata, localeRecord, article, context) {
   const tags = localeRecord?.tags?.length ? localeRecord.tags : [metadata.productLabel];
   metadata.displayTags = uniqueList(tags).slice(0, 8);
   metadata.displayTagLinks = metadata.displayTags.map((label) => {
-    const topic = getTopicForLabel(label);
+    const topic = context.topicForLabel(label);
     return { label, href: topic && collectionEntries({ topic: topic.slug }, locale, context).length
       ? localizedArticlePath(topic.href, locale) : "" };
   });
@@ -3946,14 +3936,23 @@ function createArticleBuildContext() {
   }
   const siblings = new Map();
   const topics = new Map();
+  const localTopics = new Map();
   for (const topic of listTopicRecords()) {
     for (const label of [topic.label, ...topic.aliases]) {
       if (!topics.has(label)) topics.set(label, topic);
     }
+    // 各語言文章用自己的說法貼標籤，也要能歸到同一個主題頁；不分大小寫。
+    for (const labels of Object.values(ARTICLE_TOPIC_LABELS)) {
+      const label = labels[topic.slug]?.toLowerCase();
+      if (label && !localTopics.has(label)) localTopics.set(label, topic);
+    }
   }
   const context = {
     records, byPath, siblings,
-    topicForLabel: (label) => topics.get(String(label || "").trim()) || null,
+    topicForLabel: (label) => {
+      const value = String(label || "").trim();
+      return topics.get(value) || localTopics.get(value.toLowerCase()) || null;
+    },
     terms: new Map(), topics: new Map(),
     compare: new Intl.Collator("en", { numeric: true }).compare,
   };

@@ -18,11 +18,12 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts.article_internal_links import apply_internal_links  # noqa: E402
+from scripts.pantheon_locales import SITE_LOCALE_CODES  # noqa: E402
 
 
 SITEMAP_NS = "http://www.sitemaps.org/schemas/sitemap/0.9"
 SITE_ORIGIN = "https://www.mysticpantheon.com"
-LOCALES = ("zh-Hant", "en", "ja", "ko")
+LOCALES = SITE_LOCALE_CODES
 
 
 def split_sitemap(web: Path) -> None:

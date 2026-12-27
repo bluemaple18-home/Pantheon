@@ -31,6 +31,7 @@ from scripts import agy_seo_copy_pipeline as pipeline
 from scripts import pantheon_content_runtime_manifest as formal_runtime
 from scripts import pantheon_content_capacity_guard as capacity_guard
 from scripts import pantheon_pages_deploy as pages_deploy
+from scripts.pantheon_locales import MATRIX_LOCALES, NATIVE_LOCALES
 from scripts.pantheon_runtime_fs_authority import (
     FilesystemAuthorityError,
     OperationTraceRecorder,
@@ -81,6 +82,8 @@ TRANSACTION_RUNTIME_PATHS = (
     "scripts/pantheon_pages_deploy.py",
     "scripts/agy_seo_copy_pipeline.py",
     "scripts/agy_multilingual_pipeline.py",
+    "scripts/pantheon_locales.py",
+    "app/web/static/site-locales.js",
     "scripts/prerender_article_shells.py",
     "scripts/generate_feed.py",
     "scripts/agy_create_redraft.py",
@@ -1646,7 +1649,7 @@ def _publication_records(
         for entry in entries:
             if entry["run_id"] in create_inputs:
                 entry["create_input"] = json.loads(pipeline.compact_json_bytes(create_inputs[entry["run_id"]]))
-                if entry["create_input"]["source"]["locale"] in {"en", "ja", "ko"}:
+                if entry["create_input"]["source"]["locale"] in NATIVE_LOCALES:
                     entry["translation_seed_status"] = "seeded"
                     entry["translation_run_ids"] = []
     independent = set(independent_run_ids)
@@ -1743,7 +1746,7 @@ def _reconciliation_records(
     else:
         for candidate in candidates:
             slug, identifier = pipeline._safe_identifier(candidate["run_id"])
-            native = candidate["articles"][0].get("locale") in {"en", "ja", "ko"}
+            native = candidate["articles"][0].get("locale") in NATIVE_LOCALES
             if native:
                 name = f"app/web/static/article-locale-{slug}.js"
                 records = [{**article, "runId": candidate["run_id"], "articleId": article["id"],
@@ -4096,7 +4099,7 @@ def resolve_locale_policy(
         return None
     total, locales = value["daily_total"], value["enabled_locales"]
     if (type(total) is not int or total < 0 or not isinstance(locales, list)
-            or any(type(l) is not str or l not in {"zh-TW", "en", "ja", "ko"} for l in locales)
+            or any(type(l) is not str or l not in MATRIX_LOCALES for l in locales)
             or len(locales) != len(set(locales))):
         raise PublishBlocked("locale policy values are invalid")
     return {"daily_total": total, "enabled_locales": tuple(locales)}
@@ -4207,7 +4210,7 @@ def locale_daily_quota_usage(
             raise PublishBlocked("quota prepared inventory source changed")
     from scripts import agy_gemini_coordinator as coordinator, pantheon_content_release_preservation as preservation
 
-    known = ("zh-TW", "en", "ja", "ko")
+    known = MATRIX_LOCALES
     locales = tuple(enabled_locales)
     if (type(daily_total) is not int or daily_total < 0
             or len(set(locales)) != len(locales) or any(locale not in known for locale in locales)):
@@ -4415,7 +4418,7 @@ def assert_locale_quota(
         enabled_locales=enabled_locales)
     requested = {locale: [] for locale in usage["enabled_locales"]}
     for locale, id in slots:
-        if locale not in {"zh-TW", "en", "ja", "ko"}:
+        if locale not in MATRIX_LOCALES:
             raise PublishBlocked("locale quota article locale is unknown")
         if locale not in requested:
             raise LocaleQuotaFull("locale_disabled")
@@ -4585,7 +4588,7 @@ def _locale_named_owner_facts(
             raise PublishBlocked(f"locale slot identity is unknown: {path}") from error
         ids, locale, run_id = [row.get("source_article_id")], row.get("locale"), row.get("run_id")
         valid = (isinstance(ids[0], str) and bool(ids[0]) and isinstance(run_id, str) and bool(run_id)
-                 and locale in ("en", "ja", "ko")
+                 and locale in multilingual.TRANSLATION_LOCALES
                  and row.get("payload_digest") == pipeline.article_sha256({k: v for k, v in row.items() if k != "payload_digest"}))
         fact("pending_dependency", ids, locale, run_id, valid)
     if ledger is None:
@@ -4602,13 +4605,13 @@ def _locale_named_owner_facts(
                 for source_id in ids:
                     fact("published_ledger", [source_id], locale, run_id)
             for source_id in ids:
-                for seed_locale in ("en", "ja", "ko"):
+                for seed_locale in multilingual.TRANSLATION_LOCALES:
                     translation_id = multilingual.translation_run_id(run_id, source_id, seed_locale)
                     if translation_id in row.get("translation_run_ids", []):
                         fact("seeded_translation", [source_id], seed_locale, translation_id)
             if row.get("translation_seed_status") == "pending" or row.get("translation_seed_errors"):
                 for source_id in ids:
-                    for seed_locale in ("en", "ja", "ko"):
+                    for seed_locale in multilingual.TRANSLATION_LOCALES:
                         fact("pending_seed", [source_id], seed_locale, run_id)
     return facts, ledger
 
@@ -4618,7 +4621,7 @@ def locale_slot_owners(
     exclude_run_ids: frozenset[str] = frozenset(), target: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """只由既有 facts 衍生占位；未知依已具名身分限域，不保存第二份索引。"""
-    if not article_id or locale not in ("zh-TW", "en", "ja", "ko"):
+    if not article_id or locale not in MATRIX_LOCALES:
         raise PublishBlocked("locale slot identity is unknown")
     target_url = (("" if locale == "zh-TW" else f"/{locale}") + _article_path(target)) if target else None
     from scripts import agy_gemini_coordinator as coordinator, pantheon_content_release_preservation as preservation
@@ -4639,14 +4642,14 @@ def locale_slot_owners(
             raise PublishBlocked(f"locale slot identity is unknown: {path}") from error
 
     def unrelated(ids: list[str], fact_locale: str | None, url: str | None = None) -> bool:
-        if fact_locale in ("zh-TW", "en", "ja", "ko") and fact_locale != locale:
+        if fact_locale in MATRIX_LOCALES and fact_locale != locale:
             return True
         return article_id not in ids and (target_url is None or (url is not None and url != target_url))
 
     def add(kind: str, ids: list[str], fact_locale: str | None, run_id: str | None, url: str | None = None) -> None:
         if run_id in exclude_run_ids or unrelated(ids, fact_locale, url):
             return
-        if fact_locale not in ("zh-TW", "en", "ja", "ko"):
+        if fact_locale not in MATRIX_LOCALES:
             raise PublishBlocked("locale slot related owner locale is unknown")
         if article_id in ids or (target_url is not None and url == target_url):
             owners.append({"kind": kind, "run_id": run_id, "article_ids": ids, "locale": fact_locale, "url": url})
@@ -4676,13 +4679,13 @@ def locale_slot_owners(
 
     def source_url(ids: list[str], fact_locale: str | None) -> str | None:
         paths = {row["url"] for row in published if row.get("locale") == "zh-TW" and row.get("article_id") in ids}
-        if len(paths) == 1 and fact_locale in ("zh-TW", "en", "ja", "ko"):
+        if len(paths) == 1 and fact_locale in MATRIX_LOCALES:
             return ("" if fact_locale == "zh-TW" else f"/{fact_locale}") + paths.pop()
         return None
 
     def published_url(source_id: str, fact_locale: str | None) -> str | None:
         # Native沒有中文來源；沿本次既有metadata逐篇核同(locale,id)的canonical。
-        if fact_locale in ("en", "ja", "ko"):
+        if fact_locale in NATIVE_LOCALES:
             matches = [row for row in published if row.get("article_id") == source_id and row.get("locale") == fact_locale]
             if (len(matches) != 1 or matches[0].get("origin") != "native"
                     or not isinstance(matches[0].get("url"), str)
@@ -4929,7 +4932,7 @@ def _validate_redraft_publication(
     """本輪新題只能消費同一新 run 的 Writer／Reviewer 成功原件。"""
     binding = state.get("create_input")
     locale = (binding.get("source") or {}).get("locale") if isinstance(binding, dict) else None
-    native = locale in {"en", "ja", "ko"}
+    native = locale in NATIVE_LOCALES
     run_id = str(state["run_id"])
     marked = "create_redraft" in state or run_id.startswith("redraft-new-v1-")
     if repo_root is None:
@@ -5992,9 +5995,9 @@ def _sync_web_test_release_fixture(repo_root: Path, *, cache_token: str, article
     # 母語頁使用自身route；舊中文公開文章契約不混入外語頁。
     groups = {
         "DAILY_PUBLIC_ARTICLE_PATHS": [pipeline._article_route(article) for article in articles
-                                       if article.get("locale") not in {"en", "ja", "ko"}],
+                                       if article.get("locale") not in NATIVE_LOCALES],
         "NATIVE_PUBLIC_ARTICLE_PATHS": [pipeline._article_route(article) for article in articles
-                                        if article.get("locale") in {"en", "ja", "ko"}],
+                                        if article.get("locale") in NATIVE_LOCALES],
     }
     for name, paths in groups.items():
         if not paths:
@@ -7664,7 +7667,7 @@ def _pages_snapshot(repo_root: Path, entry: dict, git: GitRunner) -> dict:
     if entry.get("locale"):
         records = [r for r in multilingual._locale_inventory(repo_root)
                    if r.get("articleId") == entry["article_id"] and r.get("locale") == entry["locale"]]
-        if len(records) != 1 or entry["locale"] not in {"en", "ja", "ko"}:
+        if len(records) != 1 or entry["locale"] not in NATIVE_LOCALES:
             raise PublishBlocked("pages translated article identity differs")
         record = records[0]
         path = f'/{entry["locale"]}{record["sourcePath"]}'

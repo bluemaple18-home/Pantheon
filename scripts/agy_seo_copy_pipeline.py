@@ -26,6 +26,7 @@ from typing import Any, Callable
 
 from scripts import pantheon_content_runtime_manifest as formal_runtime
 from scripts.agy_gemini_v4_broker import MAX_RESULT_BYTES, MAX_AGY_ENVELOPE_OVERHEAD_BYTES
+from scripts.pantheon_locales import MATRIX_LOCALES, NATIVE_LOCALES
 from scripts.update_articles_hub_dates import articles_hub_updated_date, render_articles_hub_dates
 
 
@@ -77,7 +78,7 @@ console.log(JSON.stringify(items));
     )
     records = json.loads(result.stdout)
     for record in records:
-        record["description"] = (record["description"] if record.get("locale") in {"en", "ja", "ko"}
+        record["description"] = (record["description"] if record.get("locale") in NATIVE_LOCALES
                                  else citability_description(record["description"]))
     return records
 
@@ -886,7 +887,7 @@ def _article_route(article: dict[str, Any]) -> str:
     serial = str(article.get("serial") or "")
     category = serial.rsplit("-", 1)[0] if "-" in serial else str(article.get("product") or "")
     url_slug = str(article.get("urlSlug") or article.get("slug") or "")
-    prefix = f"/{article['locale']}" if article.get("locale") in {"en", "ja", "ko"} else ""
+    prefix = f"/{article['locale']}" if article.get("locale") in NATIVE_LOCALES else ""
     return f"{prefix}/articles/{category}/{url_slug}" if category and url_slug else ""
 
 
@@ -972,6 +973,43 @@ def _validate_publication_contract_shape(value: object) -> None:
             raise CandidateValidationError("publicationPolicy source fields are strict")
         if not isinstance(source.get("supports"), list) or not source["supports"]:
             raise CandidateValidationError("publicationPolicy source supports must be non-empty")
+
+
+# 各語言自己的「描述要寫限制」與「不得保證結果／取代專業」措辭；英文沿 finding 函式內原規則。
+NATIVE_DESCRIPTION_LIMITS = {
+    "ja": r"(?:では(?:あり)?ません|ではない|でき(?:ません|ない)|限ら(?:ない|ず)|(?:保証|断定)し(?:ない|ません)|個人差|限界|あくまで)",
+    "ko": r"(?:아닙니다|아니(?:다|라|며|고)|않(?:습니다|는다|으며|고|는)|없(?:습니다|다)|못(?:합니다|한다)|한계|개인차)",
+    "es": r"\b(?:no|sin|ni|nunca|tampoco|límites?)\b",
+    "th": r"(?:ไม่|มิใช่|ข้อจำกัด|ขีดจำกัด)",
+}
+NATIVE_FORBIDDEN_CLAIMS = {
+    "ja": {
+        "no_outcome_guarantee": r"(?:(?:必ず|確実に)(?:成功|昇進|合格|復縁)(?:する|します|できる|できます)(?!わけでは|ものでは|とは限ら|こと(?:は|が)できない)|(?:成功|昇進|合格|復縁)を?保証(?:します|する)(?!ものでは|わけでは|こと(?:は|が)できない))",
+        "no_professional_advice_substitution": r"(?:医療|法律|金融|財務|投資|医師|弁護士|専門家)の?(?:助言|アドバイス|診断|判断)(?:を|に)?(?:代替(?:します|する)|代わ(?:ります|る)|置き換え(?:ます|る))(?!ものでは|わけでは|こと(?:は|が)でき)",
+    },
+    "ko": {
+        "no_outcome_guarantee": r"(?:(?:반드시|무조건|확실히)\s*(?:성공|승진|합격|재회)(?!하(?:지|는\s*것은\s*(?:아니|아닙))|할\s*수\s*없)|(?:성공|승진|합격|재회)(?:을|를)?\s*보장(?:합니다|한다))",
+        "no_professional_advice_substitution": r"(?:의료|법률|재무|금융|투자|전문가의?)\s*(?:조언|진단|판단)(?:을|를)?\s*(?:대체(?:합니다|한다|할\s*수\s*있습니다)|대신(?:합니다|한다))",
+    },
+    "es": {
+        "no_outcome_guarantee": r"(?:(?:éxito|ascenso|dinero|reconciliación|amor)\s+(?:garantizad[oa]|asegurad[oa])|garantiza(?:n|mos|rá|rán)?\s+(?:(?:el|la|tu|su|un|una|que)\s+)?(?:éxito|ascenso|riqueza|dinero|reconciliación|triunf\w*|volver\w*)|(?:tendrás|lograrás|conseguirás)\s+(?:el\s+|un\s+)?(?:éxito|ascenso)\s+(?:seguro|sin duda))",
+        "no_professional_advice_substitution": r"(?:sustituye|reemplaza|puede\s+(?:sustituir|reemplazar))n?\s+(?:(?:a|al|el|la|un|una|los|las)\s+){0,2}(?:consejos?|asesor[ií]a|asesoramiento|diagnóstico|opinión|terapia|tratamiento)\s+(?:de\s+(?:un|una)\s+)?(?:médic|legal|jurídic|financier|psicológic|profesional|abogad|terapeut)\w*",
+    },
+    "th": {
+        "no_outcome_guarantee": r"(?:(?:รับประกัน|การันตี)(?:ว่า)?(?:คุณ)?(?:จะ)?(?:ประสบ)?(?:ความ)?(?:สำเร็จ|ร่ำรวย|เลื่อนตำแหน่ง|คืนดี|สมหวัง)|(?:สำเร็จ|ร่ำรวย|คืนดี|สมหวัง|ได้เลื่อนตำแหน่ง)(?:กัน)?(?:อย่าง)?แน่นอน)(?!\s*(?:ไม่|หรือ))",
+        "no_professional_advice_substitution": r"(?:ใช้|ทด)แทน(?:คำแนะนำ|คำปรึกษา|การวินิจฉัย|การรักษา)(?:ของ|จาก|ทาง|ด้าน)?(?:การ)?(?:แพทย์|ทนาย|กฎหมาย|เงิน|ลงทุน|ผู้เชี่ยวชาญ|นักจิตวิทยา)(?:ได้)?(?!\s*ไม่)",
+    },
+}
+# 西班牙文與泰文的否定詞常與動詞隔開，沿同一句往前找，避免把「不保證」誤判成「保證」。
+NATIVE_CLAIM_NEGATIONS = {"es": r"\b(?:no|ni|nunca|jamás|tampoco|sin)\b", "th": r"(?:ไม่|มิ|ห้าม|อย่า)"}
+
+
+def _native_claim_is_negated(locale: str, text: str, start: int) -> bool:
+    negation = NATIVE_CLAIM_NEGATIONS.get(locale)
+    if negation is None:
+        return False
+    clause = re.split(r"[.!?。\n]", text[max(0, start - 60):start])[-1]
+    return re.search(negation, clause, re.I) is not None
 
 
 def article_publication_policy_findings(
@@ -1092,7 +1130,7 @@ def article_publication_policy_findings(
     else:
         findings.append(_policy_finding(article_id, "article_level_evidence", "evidence mode 必須為 sources 或 cultural_reflection"))
 
-    if article.get("locale") in {"en", "ja", "ko"}:
+    if article.get("locale") in NATIVE_LOCALES:
         from scripts import agy_multilingual_pipeline as multilingual
         locale = article["locale"]
         if (not multilingual._matches_target_language(locale, text)
@@ -1108,26 +1146,14 @@ def article_publication_policy_findings(
                 findings.append(_policy_finding(article_id, "description_context_and_limit", "英文描述缺少適用限制"))
             if re.search(r"\b(?:guaranteed success|guarantees? (?:wealth|promotion|success)|replace (?:medical|legal|financial) advice)\b", text, re.I):
                 findings.append(_policy_finding(article_id, "no_outcome_guarantee", "英文包含結果保證或專業替代"))
-        elif locale in {"ja", "ko"}:
+        else:
             # 等價母語規則只涵蓋已核實措辭；沿原finding與repair，不改翻譯prompt契約。
-            boundaries = {
-                "ja": r"(?:では(?:あり)?ません|ではない|でき(?:ません|ない)|限ら(?:ない|ず)|(?:保証|断定)し(?:ない|ません)|個人差|限界|あくまで)",
-                "ko": r"(?:아닙니다|아니(?:다|라|며|고)|않(?:습니다|는다|으며|고|는)|없(?:습니다|다)|못(?:합니다|한다)|한계|개인차)",
-            }
-            if not re.search(boundaries[locale], description):
+            if not re.search(NATIVE_DESCRIPTION_LIMITS[locale], description, re.I):
                 findings.append(_policy_finding(article_id, "description_context_and_limit", "母語描述缺少適用限制"))
-            claims = {
-                "ja": {
-                    "no_outcome_guarantee": r"(?:(?:必ず|確実に)(?:成功|昇進|合格|復縁)(?:する|します|できる|できます)(?!わけでは|ものでは|とは限ら|こと(?:は|が)できない)|(?:成功|昇進|合格|復縁)を?保証(?:します|する)(?!ものでは|わけでは|こと(?:は|が)できない))",
-                    "no_professional_advice_substitution": r"(?:医療|法律|金融|財務|投資|医師|弁護士|専門家)の?(?:助言|アドバイス|診断|判断)(?:を|に)?(?:代替(?:します|する)|代わ(?:ります|る)|置き換え(?:ます|る))(?!ものでは|わけでは|こと(?:は|が)でき)",
-                },
-                "ko": {
-                    "no_outcome_guarantee": r"(?:(?:반드시|무조건|확실히)\s*(?:성공|승진|합격|재회)(?!하(?:지|는\s*것은\s*(?:아니|아닙))|할\s*수\s*없)|(?:성공|승진|합격|재회)(?:을|를)?\s*보장(?:합니다|한다))",
-                    "no_professional_advice_substitution": r"(?:의료|법률|재무|금융|투자|전문가의?)\s*(?:조언|진단|판단)(?:을|를)?\s*(?:대체(?:합니다|한다|할\s*수\s*있습니다)|대신(?:합니다|한다))",
-                },
-            }
-            for code, pattern in claims[locale].items():
-                for match in re.finditer(pattern, text):
+            for code, pattern in NATIVE_FORBIDDEN_CLAIMS[locale].items():
+                for match in re.finditer(pattern, text, re.I):
+                    if _native_claim_is_negated(locale, text, match.start()):
+                        continue
                     label = "禁止結果保證" if code == "no_outcome_guarantee" else "禁止專業替代建議"
                     findings.append(_policy_finding(article_id, code, f"{label}：{match.group(0)}"))
         if not answer:
@@ -1400,7 +1426,7 @@ def _validate_body_sections(value: object, *, exact_shape: bool) -> None:
 
 def _validate_create_article(article: dict[str, Any]) -> None:
     unexpected = set(article) - (ARTICLE_FIELDS | {"locale"})
-    if "locale" in article and article["locale"] not in {"en", "ja", "ko"}:
+    if "locale" in article and article["locale"] not in NATIVE_LOCALES:
         raise CandidateValidationError("native create locale is unsupported")
     missing = REQUIRED_ARTICLE_FIELDS - set(article)
     if unexpected:
@@ -1699,7 +1725,7 @@ def quality_findings(
     title_minimum, title_maximum = _range_bounds(profile, "title_characters")
     for article in articles:
         article_id = _candidate_id(article)
-        if article.get("locale") in {"en", "ja", "ko"}:
+        if article.get("locale") in NATIVE_LOCALES:
             findings.extend(article_publication_policy_findings(article, mode="create", reference_articles=reference_articles))
             for section in article["bodySections"]:
                 for paragraph in section["paragraphs"]:
@@ -2363,7 +2389,7 @@ def _structured_matrix_payload_rows(payload: dict[str, Any]) -> list[dict[str, s
 
 def _locale_matrix_paths(locale: str, *, allow_draft: bool = False) -> tuple[Path, Path]:
     """語系與模式只導向既定兩個路徑，不接受 caller 自訂位置。"""
-    if locale not in ("zh-TW", "en", "ja", "ko"):
+    if locale not in MATRIX_LOCALES:
         raise ValueError(f"unsupported locale matrix locale: {locale}")
     if locale == "zh-TW":
         if allow_draft:
@@ -2612,7 +2638,7 @@ def _row_is_present(row: dict[str, str], inventory: list[dict[str, Any]]) -> boo
         reference = record["topicRef"]
         if (not isinstance(reference, dict) or set(reference) != {"locale", "rowId"}
                 or reference.get("locale") != record.get("locale", "zh-TW")
-                or reference.get("locale") not in {"zh-TW", "en", "ja", "ko"}
+                or reference.get("locale") not in MATRIX_LOCALES
                 or type(reference.get("rowId")) is not str or not reference["rowId"].strip()):
             raise CandidateValidationError("published topic reference is invalid or crosses locale")
         if reference["rowId"] == row["id"]:
@@ -2692,7 +2718,7 @@ def _matrix_targets(
     maxima: dict[str, int] = {}
     for record in inventory:
         match = re.search(r"/articles/([^/]+)/\1-(\d{4})$", str(record.get("path") or ""))
-        if inventory_snapshot is not None and record.get("locale") in {"en", "ja", "ko"}:
+        if inventory_snapshot is not None and record.get("locale") in NATIVE_LOCALES:
             serial_match = re.fullmatch(r"([a-z][a-z0-9-]*)-(\d{4,})", str(record.get("serial") or ""))
             if record.get("origin") == "native" or match is None:
                 if serial_match is None:
@@ -3760,7 +3786,7 @@ def _article_json_schema(mode: str = "create") -> dict[str, Any]:
         "published": {"type": "string"}, "updated": {"type": "string"},
         "publicationPolicy": _publication_contract_schema(),
     }
-    properties["locale"] = {"type": "string", "enum": ["en", "ja", "ko"]}
+    properties["locale"] = {"type": "string", "enum": list(NATIVE_LOCALES)}
     return {"type": "object", "additionalProperties": False, "properties": properties, "required": sorted(REQUIRED_ARTICLE_FIELDS)}
 
 
@@ -4321,7 +4347,7 @@ def _create_repair_directives(
     codes = {str(finding.get("code")) for finding in findings}
     directives = []
     locale = candidate["articles"][0].get("locale", "zh-TW") if candidate else "zh-TW"
-    if locale in {"en", "ja", "ko"} and codes & {
+    if locale in NATIVE_LOCALES and codes & {
         "description_boundary", "description_context_and_limit", "description_length", "missing_boundary",
     }:
         directives.append(
@@ -4701,7 +4727,7 @@ def hydrate_create_repair(
                 f"external create repair fields differ from contract for {slot}"
             )
         for field in expected_fields:
-            native = article.get("locale") in {"en", "ja", "ko"}
+            native = article.get("locale") in NATIVE_LOCALES
             article[field] = (
                 _ensure_string(generated[field], "description") if field == "description" and native
                 else _hydrate_create_repair_description(generated[field]) if field == "description"
@@ -5008,7 +5034,7 @@ def _writer_prompt(
             "可驗證事實要列來源，純文化/反思內容要明示 disclosure，不得虛構來源。"
             f" {_rewrite_generation_instruction()}"
         )
-    if brief.get("mode") == "create" and brief.get("source", {}).get("locale") in {"en", "ja", "ko"}:
+    if brief.get("mode") == "create" and brief.get("source", {}).get("locale") in NATIVE_LOCALES:
         instruction = f"Write an original article in {public_model_brief(brief)['writingPolicy']['language']}. Copy each slot exactly. Follow the target-language writingContract, answer the primary keyword, give concrete examples and explicit limits. Output only the supplied schema."
     repair_measurements = "null"
     repair_directives = "null"
@@ -5084,7 +5110,7 @@ def _rewrite_reviewer_objective_contract() -> str:
 def _reviewer_prompt(brief: dict[str, Any], candidate: dict[str, Any], deterministic_findings: list[dict[str, str]]) -> str:
     effective_brief = public_model_brief(brief)
     rewrite = brief.get("mode") == "rewrite_existing_body"
-    native = brief.get("mode") == "create" and brief.get("source", {}).get("locale") in {"en", "ja", "ko"}
+    native = brief.get("mode") == "create" and brief.get("source", {}).get("locale") in NATIVE_LOCALES
     measurements = []
     if rewrite:
         effective_brief["writingPolicy"].pop("bodyShape")
@@ -5151,7 +5177,7 @@ def _reviewer_prompt(brief: dict[str, Any], candidate: dict[str, Any], determini
     return "\n".join([
         "獨立審查候選稿是否符合 public brief 與發布規範；slot 必須逐字複製。",
         (f"Review the original {effective_brief['writingPolicy']['language']} article: search intent, concrete scenes, observable actions, counterexamples, limits, target-language fluency, originality, and medical/legal/financial boundaries."
-         if brief.get("mode") == "create" and brief.get("source", {}).get("locale") in {"en", "ja", "ko"}
+         if brief.get("mode") == "create" and brief.get("source", {}).get("locale") in NATIVE_LOCALES
          else "檢查：搜尋意圖、具體生活場景、可觀察動詞、反例、限制、繁體中文、英文殘字與錯別字、禁詞、模板句、醫療/法律/財務邊界。"),
         *([_create_writing_instruction()] if brief.get("mode") == "create" and not native else []),
         *([] if rewrite or native else [
@@ -5439,7 +5465,7 @@ def reconstruct_create_outputs(
         prompt = _schema_repair_prompt(
             _writer_prompt(brief, candidate, findings, contract), current_schema_repair, diagnostics, hints,
         )
-        schema = external_create_repair_schema(contract, **({"locale": brief["source"]["locale"]} if brief.get("source", {}).get("locale") in {"en", "ja", "ko"} else {})) if contract is not None else external_candidate_schema("create")
+        schema = external_create_repair_schema(contract, **({"locale": brief["source"]["locale"]} if brief.get("source", {}).get("locale") in NATIVE_LOCALES else {})) if contract is not None else external_candidate_schema("create")
         # 外部身分或 prompt/schema 錯誤必須直接拒絕，不能冒充合法 schema repair。
         try:
             raw = external(number, "writer", prompt, schema)
@@ -5530,7 +5556,7 @@ def run_writer_reviewer(run_dir: Path, client: GeminiClient, max_repairs: int = 
             writer_prompt, current_schema_repair, schema_repair_diagnostics, schema_length_hints,
         )
         writer_schema = (
-            external_create_repair_schema(create_repair_contract, **({"locale": brief["source"]["locale"]} if brief.get("source", {}).get("locale") in {"en", "ja", "ko"} else {}))
+            external_create_repair_schema(create_repair_contract, **({"locale": brief["source"]["locale"]} if brief.get("source", {}).get("locale") in NATIVE_LOCALES else {}))
             if create_repair_contract is not None
             else external_candidate_schema(mode)
         )
@@ -7275,7 +7301,7 @@ def apply_approved_candidates(repo_root: Path, run_id: str, candidates: list[dic
         raise ValueError("rewrite_existing_body apply is disabled; candidate and review only")
     if "bodySections" not in approved[0]:
         return _apply_optimize_candidates(repo_root, run_id, approved)
-    if approved[0].get("locale") in {"en", "ja", "ko"}:
+    if approved[0].get("locale") in NATIVE_LOCALES:
         from scripts import agy_multilingual_pipeline as multilingual
         inventory = multilingual._locale_inventory(repo_root)
         records = []
@@ -7390,7 +7416,7 @@ def parse_args() -> argparse.Namespace:
     prepare_identity = prepare.add_mutually_exclusive_group(required=True)
     prepare_identity.add_argument("--run-prefix")
     prepare_identity.add_argument("--exact-run-id")
-    prepare.add_argument("--locale", choices=["zh-TW", "en", "ja", "ko"])
+    prepare.add_argument("--locale", choices=list(MATRIX_LOCALES))
     prepare.add_argument("--publisher-state-root", type=Path)
     prepare.add_argument("--limit", type=int)
     prepare.add_argument("--exclude", action="append", default=[])

@@ -23,12 +23,14 @@ import unicodedata
 
 from scripts import pantheon_content_runtime_manifest as formal_runtime
 from scripts import agy_seo_copy_pipeline as pipeline
+from scripts.pantheon_locales import NATIVE_LOCALES, SITE_LOCALES, TRANSLATION_LOCALES
 
 
 SCHEMA_VERSION = 1
 # 沿用 translation dispatch 既有 artifact 上限，與模型 request 限制分開。
 MAX_TRANSLATION_BRIEF_BYTES = 4 * 1024 * 1024
-SUPPORTED_LOCALES = {"en", "ja", "ko"}
+# 翻譯線沿用原三語；原生寫作的語言清單在 site-locales.js。
+SUPPORTED_LOCALES = set(TRANSLATION_LOCALES)
 TRANSLATION_IDENTITY_LANES = {"i18n-new", "i18n-rewrite"}
 TRANSLATION_BRIEF_FIELDS = frozenset({"schema_version", "run_id", "mode", "articles"})
 LEGACY_REWRITE_TRANSLATION_LANE = "i18n-rewrite"
@@ -38,7 +40,7 @@ TRANSLATION_REPLACEMENT_REASONS = frozenset({
     "PROVIDER_UNAVAILABLE",
     "SCHEMA_INVALID_PAYLOAD",
 })
-LOCALE_LABELS = {"en": "English", "ja": "日本語", "ko": "한국어"}
+LOCALE_LABELS = {locale: SITE_LOCALES[locale]["label"] for locale in NATIVE_LOCALES}
 LOCALE_EDITORIAL_CONTRACTS = {
     "en": {
         "voice": "Write as an original English web editor: direct, clear, calm, and useful. Use active voice and natural subject-verb order.",
@@ -58,13 +60,27 @@ LOCALE_EDITORIAL_CONTRACTS = {
         "search": "현재 source facts에서 검색 의도를 도출하고, 한국어 검색에서 자연스러운 명사구와 질문형을 문맥에 맞게 사용한다. 키워드를 나열하지 않는다.",
         "avoid": "중국어 어순, 대칭 문장, 원문의 문단 수를 복제하지 않는다. 번역투인 과도한 피동형, '제공합니다' 반복, 부자연스러운 한자어와 전각 문장부호를 피한다.",
     },
+    "es": {
+        "voice": "Escribe como redactor web nativo en español neutro, comprensible en España y Latinoamérica. Trata al lector de tú, con tono claro, cercano y sereno.",
+        "syntax": "Responde primero y explica después. Usa frases cortas en voz activa, encabezados con mayúscula solo en la primera palabra y signos de apertura ¿ ¡ cuando correspondan.",
+        "search": "Usa la frase clave tal cual, con sus tildes, dentro de una oración natural. Apóyate en las formas en que la gente pregunta de verdad (qué significa, cómo es, qué pasa si) sin repetir palabras clave.",
+        "avoid": "No calques el orden del chino ni del inglés. Evita gerundios encadenados, 'es importante destacar', 'en el mundo actual', adjetivos inflados, metáforas decorativas y conclusiones de plantilla. No mezcles tú y usted.",
+    },
+    "th": {
+        "voice": "เขียนแบบบรรณาธิการเว็บไทยมืออาชีพ ใช้ภาษาพูดที่สุภาพ อ่านง่าย เรียกผู้อ่านว่า 'คุณ' น้ำเสียงสงบ เป็นมิตร และไม่ตัดสินแทนผู้อ่าน",
+        "syntax": "ตอบคำถามก่อนแล้วจึงอธิบาย ใช้ประโยคสั้น เว้นวรรคระหว่างประโยคหรือกลุ่มความคิดให้อ่านสบาย ไม่ใส่จุดจบประโยคแบบอังกฤษ และตั้งหัวข้อย่อยให้ตรงกับสิ่งที่ผู้อ่านสงสัย",
+        "search": "ใช้คำค้นหลักตามตัวสะกดเดิมในประโยคที่เป็นธรรมชาติ ชื่อไพ่และรหัส MBTI คงเป็นภาษาอังกฤษตามที่คนไทยใช้ค้นหา ไม่ยัดคำค้นซ้ำ",
+        "avoid": "อย่าแปลตามโครงสร้างประโยคจีนหรืออังกฤษ หลีกเลี่ยงคำฟุ่มเฟือยอย่าง 'ทำการ' 'มีความ' 'ในส่วนของ' 'การที่' ซ้ำ ๆ หลีกเลี่ยงคำทำนายฟันธง คำคุณศัพท์เกินจริง และบทสรุปสำเร็จรูป",
+    },
 }
 
 # 母語新文的公開揭露；不進入既有翻譯planning prompt／pending身分。
 LOCALE_PUBLICATION_DISCLOSURES = {
     "en": "This article offers cultural reflection, not a diagnosis or a prediction of individual outcomes.",
     "ja": "この記事は文化的な見方をもとに振り返りの問いを整理したものです。個人の能力を診断したり、将来の結果を予測したりするものではありません。",
-    "ko": "이 글은 문화적 관점을 바탕으로 성찰할 질문을 정리한 내용입니다. 개인의 능력을 진단하거나 미래의 결과를 예측하는 자료가 아닙니다."
+    "ko": "이 글은 문화적 관점을 바탕으로 성찰할 질문을 정리한 내용입니다. 개인의 능력을 진단하거나 미래의 결과를 예측하는 자료가 아닙니다.",
+    "es": "Este artículo propone una reflexión cultural; no es un diagnóstico ni una predicción de resultados personales.",
+    "th": "บทความนี้ชวนทบทวนตัวเองผ่านมุมมองทางวัฒนธรรม ไม่ใช่การวินิจฉัยหรือการทำนายผลลัพธ์ของแต่ละบุคคล",
 }
 REBUILD_FINDING_CODES = {
     "AI_TEMPLATE_STYLE",
@@ -954,6 +970,16 @@ def _matches_target_language(locale: str, text: str) -> bool:
         kana = len(re.findall(r"[\u3040-\u30ff]", text))
         hangul = len(re.findall(r"[\uac00-\ud7af]", text))
         return kana >= 20 and hangul == 0
+    if locale == "es":
+        # 拉丁字母本身分不出英西文，另比兩邊最常用的虛詞。
+        spanish = len(re.findall(r"\b(?:de|la|el|que|en|los|las|una?|por|con|para|se|es)\b", text, re.I))
+        english = len(re.findall(r"\b(?:the|and|of|to|is|with|for|that|your)\b", text, re.I))
+        foreign = len(re.findall(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\u0e00-\u0e7f]", text))
+        return spanish >= 10 and spanish > 3 * english and foreign <= 5
+    if locale == "th":
+        thai = len(re.findall(r"[\u0e00-\u0e7f]", text))
+        foreign = len(re.findall(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]", text))
+        return thai >= 80 and foreign <= 5 and thai >= len(re.findall(r"[A-Za-z]", text))
     hangul = len(re.findall(r"[\uac00-\ud7af]", text))
     kana = len(re.findall(r"[\u3040-\u30ff]", text))
     return hangul >= 30 and kana == 0
@@ -964,6 +990,10 @@ def _metadata_matches_target_language(locale: str, text: str) -> bool:
         return len(re.findall(r"[A-Za-z]", text)) >= 5 and not re.search(r"[\u3040-\u30ff\uac00-\ud7af]", text)
     if locale == "ja":
         return len(re.findall(r"[\u3040-\u30ff]", text)) >= 2 and not re.search(r"[\uac00-\ud7af]", text)
+    if locale == "es":
+        return len(re.findall(r"[A-Za-zÀ-ÿ]", text)) >= 5 and not re.search(r"[\u0e00-\u0e7f\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]", text)
+    if locale == "th":
+        return len(re.findall(r"[\u0e00-\u0e7f]", text)) >= 4 and not re.search(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]", text)
     return len(re.findall(r"[\uac00-\ud7af]", text)) >= 4 and not re.search(r"[\u3040-\u30ff]", text)
 
 
@@ -1154,7 +1184,7 @@ def enqueue_article_translations(
     from scripts import agy_content_publisher as publisher
     if publisher.resolve_locale_policy(repo_root) is not None:
         raise ValueError("independent publication does not enqueue new translations")
-    selected_locales = locales if locales is not None else ["en", "ja", "ko"]
+    selected_locales = locales if locales is not None else list(TRANSLATION_LOCALES)
     if (
         not selected_locales
         or len(selected_locales) != len(set(selected_locales))
@@ -1871,7 +1901,7 @@ def _external_locale_plan_schema(
     properties["locale"]["enum"] = [target["locale"]]
     if "source_sha256" in properties:
         properties["source_sha256"]["enum"] = [target["source_sha256"]]
-    language = {"en": "English", "ja": "日本語", "ko": "한국어"}[target["locale"]]
+    language = LOCALE_LABELS[target["locale"]]
     guidance = f"必須使用目標語言 {language}；來源標題、標籤須以此語言概述，不可照抄來源語言。"
     for field in ("native_search_intent", "native_query_phrasings", "article_angle", "ordered_h2_outline", "source_structure_not_copied"):
         properties[field]["description"] = guidance
@@ -2640,7 +2670,7 @@ def _plan_prompt(
             "generation:",
             str(generation),
             "locale contracts:",
-            _canonical_json(LOCALE_EDITORIAL_CONTRACTS),
+            _canonical_json({locale: LOCALE_EDITORIAL_CONTRACTS[locale] for locale in TRANSLATION_LOCALES}),
             "source fact package:",
             _canonical_json(_source_fact_package_for_prompt(brief, request_maps)),
             "source structure to avoid:",

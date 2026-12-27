@@ -32,6 +32,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts import pantheon_content_runtime_manifest as manifest  # noqa: E402
+from scripts.pantheon_locales import NATIVE_LOCALES  # noqa: E402
 
 AGENTS = Path.home() / "Library/LaunchAgents"
 GUARD = "com.pantheon.content-capacity-guard"
@@ -358,7 +359,7 @@ def command_verify(args: argparse.Namespace) -> None:
     need(barrier_path(current["staged"]).is_file(), "服務只有載入、還在等啟動閘門，發文沒有恢復；請用 recover 收尾")
     git("fetch", "-q", "origin", "main")
     git("merge-base", "--is-ancestor", state["sha"], "origin/main")
-    for path in ("/articles", "/en/articles", "/ja/articles", "/ko/articles", "/topics/mbti", "/sitemap-index.xml"):
+    for path in ("/articles", *(f"/{locale}/articles" for locale in NATIVE_LOCALES), "/topics/mbti", "/sitemap-index.xml"):
         request = urllib.request.Request(SITE + path, headers={"User-Agent": "Mozilla/5.0"})
         with urllib.request.urlopen(request, timeout=30) as response:
             need(response.status == 200, f"{path} 回應 {response.status}")

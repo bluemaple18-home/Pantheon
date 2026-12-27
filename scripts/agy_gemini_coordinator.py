@@ -26,6 +26,7 @@ from scripts import agy_editorial_contracts as editorial_contracts
 from scripts import agy_multilingual_pipeline as multilingual
 from scripts import agy_seo_copy_pipeline as pipeline
 from scripts import pantheon_content_runtime_manifest as formal_runtime
+from scripts.pantheon_locales import MATRIX_LOCALES, TRANSLATION_LOCALES
 from scripts.agy_gemini_outbox import (
     ExternalJobFailed,
     ExternalJobPending,
@@ -4545,7 +4546,7 @@ def build_campaign_dry_run_workset(
     state_root: Path,
     *,
     campaign_version: str,
-    locales: Iterable[str] = ("en", "ja", "ko"),
+    locales: Iterable[str] = TRANSLATION_LOCALES,
 ) -> dict[str, Any]:
     """讀取既有來源與狀態，回傳四 lane 的純 dry-run campaign workset。"""
     if not isinstance(campaign_version, str):
@@ -7738,7 +7739,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--locale-policy", type=Path)
     parser.add_argument("--new-matrix-run-root", type=Path, default=Path(".work/gsc-copy"))
     parser.add_argument("--new-matrix-sweep", action="store_true")
-    parser.add_argument("--new-matrix-locales", action="append", choices=["zh-TW", "en", "ja", "ko"], help="可重複指定語系；未指定沿舊中文取題")
+    parser.add_argument("--new-matrix-locales", action="append", choices=list(MATRIX_LOCALES), help="可重複指定語系；未指定沿舊中文取題")
     parser.add_argument("--publisher-state-root", type=Path)
     parser.add_argument("--new-matrix-min-active-runs", type=int, default=DEFAULT_NEW_MATRIX_MIN_ACTIVE_RUNS)
     parser.add_argument("--new-matrix-max-new-runs-per-cycle", type=int, default=DEFAULT_NEW_MATRIX_MAX_NEW_RUNS_PER_CYCLE)
@@ -8030,7 +8031,7 @@ def main() -> int:
             queue_root,
             args.state_root.resolve(),
             campaign_version=args.campaign_version,
-            locales=args.locale or ("en", "ja", "ko"),
+            locales=args.locale or TRANSLATION_LOCALES,
         )
         if args.output is not None:
             output = args.output.resolve()

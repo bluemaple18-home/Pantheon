@@ -38,7 +38,7 @@ def public_url_valid(url: object) -> bool:
     parsed = urlsplit(url)
     return (url.startswith(PUBLIC_ORIGIN + "/") and parsed.netloc == "www.mysticpantheon.com"
             and not parsed.query and not parsed.fragment
-            and re.fullmatch(r"/(?:en/|ja/|ko/)?articles/[A-Za-z0-9_/-]+", parsed.path) is not None
+            and re.fullmatch(r"/(?:[a-z]{2}/)?articles/[A-Za-z0-9_/-]+", parsed.path) is not None
             and ".." not in parsed.path)
 
 
