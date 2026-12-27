@@ -334,10 +334,14 @@ console.log(JSON.stringify({ originals: listArticleRecords().filter(r => r.id ==
         assert article_jsonld["inLanguage"] == locale
         assert not (root / "app/web/seo/articles/astrology" / target["urlSlug"] / "index.html").exists()
         assert f"https://www.mysticpantheon.com{path}" in (root / "app/web/sitemap.xml").read_text(encoding="utf-8")
-        hub_markup = (root / "app/web/articles.html").read_text(encoding="utf-8")
-        hub_paths = re.findall(r'<a class="home-article-card" href="([^"]+)"', hub_markup)
-        assert len(hub_paths) == 12
+        # 各語言首頁只放自己的文章：新文要出現在該語言首頁，不得出現在中文首頁。
+        card = r'<a class="home-article-card"[^>]* href="([^"]+)"'
+        assert path not in re.findall(card, (root / "app/web/articles.html").read_text(encoding="utf-8"))
+        hub_markup = (root / f"app/web/seo/{locale}/articles/index.html").read_text(encoding="utf-8")
+        hub_paths = re.findall(card, hub_markup)
+        assert hub_paths and all(item.startswith(f"/{locale}/") for item in hub_paths)
         assert hub_paths.count(path) == 1
+        assert '<meta name="robots" content="noindex' not in hub_markup
         _event("article_hub", locale=locale, canonical=path, native_card_count=hub_paths.count(path),
                total_cards=len(hub_paths))
         assert len(list((queue / "runs").glob("*.json"))) == 1

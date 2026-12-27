@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
+from scripts.pantheon_locales import MATRIX_LOCALES
 from scripts import agy_content_publisher as publisher
 from scripts import agy_gemini_coordinator as coordinator
 from scripts import agy_gemini_outbox as outbox
@@ -29,7 +30,7 @@ def queued_pair(native_vertical_repo,tmp_path,monkeypatch):
         source=pipeline.build_locale_matrix_source(root,lang,sha)
         p=pipeline.prepare_matrix_runs(root,rid,output_root=tmp_path/'runs',limit=1,exact_run_id=rid,
             matrix_source=source,inventory_snapshot=[],as_of_date=publisher.datetime.now(publisher.CONTINUOUS_TIMEZONE).date())[0]
-        run=coordinator.register_run(p.parent,queue,publisher_state_root=state,daily_total=60,enabled_locales=['zh-TW','en','ja','ko'])
+        run=coordinator.register_run(p.parent,queue,publisher_state_root=state,daily_total=60,enabled_locales=list(MATRIX_LOCALES))
         assert coordinator._advance(queue,run,outbox.run_pipeline_tick,job_queue_root=queue/'lanes/new')=='pending'
         runs[lang]=run
     return root,queue,state,runs

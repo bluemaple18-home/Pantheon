@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from scripts.pantheon_locales import MATRIX_LOCALES
 from scripts import agy_content_publisher as publisher
 from scripts import agy_gemini_coordinator as coordinator
 from scripts import agy_gemini_outbox as outbox
@@ -13,7 +14,7 @@ from test_locale_isolation_quota import _prepare, snapshot_repo
 from test_locale_matrix_native_vertical import native_vertical_repo, _fixture_payload
 from test_locale_matrix_native_entry import _advance_fixture_main
 
-LOCALES=['zh-TW','en','ja','ko']
+LOCALES = list(MATRIX_LOCALES)
 
 @pytest.fixture
 def locale():return 'en'

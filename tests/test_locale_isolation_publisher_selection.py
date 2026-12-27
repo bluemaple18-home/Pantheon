@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from scripts.pantheon_locales import MATRIX_LOCALES
 from scripts import agy_content_publisher as publisher
 from scripts import agy_gemini_coordinator as coordinator
 from scripts import agy_gemini_outbox as outbox
@@ -14,7 +15,7 @@ from test_locale_isolation_quota import _published
 from test_locale_matrix_native_entry import _approve_locale_fixture, _advance_fixture_main
 from test_locale_matrix_native_vertical import ROW_ID, _fixture_payload, native_vertical_repo
 
-LOCALES=("zh-TW","en","ja","ko")
+LOCALES = MATRIX_LOCALES
 
 
 def _complete(queue, state, payload):

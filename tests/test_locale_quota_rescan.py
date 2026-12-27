@@ -284,7 +284,7 @@ def test_rejected_or_failed_runs_never_occupy_daily_quota(snapshot_repo, tmp_pat
     """名額只算已上線與在途；退稿、失敗只留紀錄，重開後才重新占位。"""
     root, queue, state = _full_queue(snapshot_repo, tmp_path, monkeypatch)
     before = _usage(root, queue, state)
-    assert {l: len(ids) for l, ids in before["in_flight"].items()} == dict.fromkeys(LOCALES, 2)
+    assert {l: len(ids) for l, ids in before["in_flight"].items() if ids} == dict.fromkeys(LOCALES, 2)
     _set_run(queue, "en-0", status="complete")
     assert len(_usage(root, queue, state)["in_flight"]["en"]) == 2  # 寫完待發仍占位
     ledger = publisher._load_ledger(state)
@@ -292,7 +292,7 @@ def test_rejected_or_failed_runs_never_occupy_daily_quota(snapshot_repo, tmp_pat
     pipeline.write_json(state / "ledger.json", ledger)
     _set_run(queue, "ko-0", status="failed", last_job_id="job")
     after = _usage(root, queue, state)
-    assert {l: len(ids) for l, ids in after["in_flight"].items()} == {"zh-TW": 2, "en": 1, "ja": 2, "ko": 1}
+    assert {l: len(ids) for l, ids in after["in_flight"].items() if ids} == {**dict.fromkeys(LOCALES, 2), "en": 1, "ko": 1}
     assert not {"en-0", "ko-0"} & set(after["eligible_run_ids"])
     # 題目所有權不變，讓出名額不會造成重複取題。
     assert after["owned_in_flight"] == before["owned_in_flight"]
