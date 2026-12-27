@@ -1972,7 +1972,7 @@ def test_cloudflare_pages_wildcard_rewrite_uses_prerendered_topic_hubs() -> None
 
 def test_prerender_article_descriptions_meet_citability_length_gate() -> None:
     for article in PRERENDER_ARTICLES:
-        if article.get("locale") in {"en", "ja", "ko"}:
+        if article.get("locale") in NATIVE_LOCALES:
             from scripts import agy_multilingual_pipeline as multilingual
             assert article["description"] and multilingual._metadata_matches_target_language(
                 article["locale"], article["description"],
