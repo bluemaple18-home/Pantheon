@@ -176,7 +176,7 @@ body.article-screen .article-primary-nav a.ui-button { display: none; }
   padding: 8px !important;
   border: 0 !important;
   border-radius: 14px !important;
-  background: rgba(20, 25, 36, 0.97) !important;
+  background: #141924 !important;
   box-shadow: 0 0 0 1px var(--rf-gold-line), 0 24px 60px rgba(0, 0, 0, 0.55);
   animation: rf-menu 0.32s var(--rf-out);
 }
@@ -297,7 +297,7 @@ body.articles-hub-screen .content-topic-panel a {
   text-decoration: none;
   transition: color 0.25s, border-color 0.25s, padding 0.45s var(--rf-out);
 }
-body.articles-hub-screen .content-topic-panel a::after { content: ""; flex: none; width: 7px; height: 7px; border: solid var(--rf-gold); border-width: 1.2px 1.2px 0 0; opacity: 0.55; transform: rotate(45deg); transition: transform 0.45s var(--rf-out), opacity 0.25s; }
+body.articles-hub-screen .content-topic-panel a::after { content: ""; flex: none; width: 7px; height: 7px; margin-right: 4px; border: solid var(--rf-gold); border-width: 1.2px 1.2px 0 0; opacity: 0.55; transform: rotate(45deg); transition: transform 0.45s var(--rf-out), opacity 0.25s; }
 body.articles-hub-screen .content-topic-panel a:hover { padding-left: 6px; border-color: var(--rf-gold-line); background: none; color: var(--rf-gold-bright); }
 body.articles-hub-screen .content-topic-panel a:hover::after { opacity: 1; transform: translateX(3px) rotate(45deg); }
 body.articles-hub-screen .content-hero > .content-topic-panel > p { display: none; }
@@ -377,7 +377,7 @@ body.articles-hub-screen .home-article-card:first-child { grid-column: span 2; g
 body.articles-hub-screen .home-article-card:first-child::after { top: -30px; right: -46px; bottom: auto; width: 420px; height: 420px; background: var(--rf-foil); opacity: 0.62; }
 body.articles-hub-screen .home-article-card:first-child:hover::after { opacity: 0.9; }
 body.articles-hub-screen .home-article-card:first-child strong { max-width: 17em; font-size: 32px; line-height: 1.4; letter-spacing: -0.005em; text-shadow: 0 2px 26px rgba(10, 13, 20, 0.9); }
-body.articles-hub-screen .home-article-card:first-child p { max-width: 38em; color: var(--rf-soft); font-size: 15px; text-shadow: 0 1px 14px rgba(10, 13, 20, 0.9); }
+body.articles-hub-screen .home-article-card:first-child p { max-width: 30em; color: var(--rf-soft); font-size: 15px; text-shadow: 0 1px 14px rgba(10, 13, 20, 0.9); }
 
 /* ── 四個主題入口：刻版圖立牌 ── */
 body.articles-hub-screen .content-hub-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; }

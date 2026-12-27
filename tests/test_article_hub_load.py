@@ -119,6 +119,7 @@ def generator():
 def isolated_hub(tmp_path, monkeypatch, generator):
     target = tmp_path / "articles.html"
     target.write_bytes((ROOT / "app/web/articles.html").read_bytes())
+    (tmp_path / "404.html").write_bytes((ROOT / "app/web/404.html").read_bytes())
     monkeypatch.setattr(generator, "WEB_DIR", tmp_path)
     # 只走原入口尾段，不產生全站文章、redirect 或 sitemap。
     monkeypatch.setattr(generator, "PRERENDER_PAGES", [])
@@ -205,7 +206,11 @@ export function createArticleContentBatch() {
 def test_prerender_updates_cards_preserves_seo_and_is_idempotent(generator, isolated_hub, monkeypatch):
     target = isolated_hub
     before = target.read_text()
-    assert generator.prerender() == [target]
+    # 首頁與 404 頁的語言入口同樣由產生器維護；內容沒變就不重寫。
+    missing = target.with_name("404.html")
+    missing_before = missing.read_text()
+    assert set(generator.prerender()) == {target, missing}
+    assert missing.read_text() == missing_before
     first = target.read_text()
     assert Cards(first).cards == expected_cards()
     assert outside_cards(first, generator) == outside_cards(before, generator)

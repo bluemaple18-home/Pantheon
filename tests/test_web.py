@@ -30,6 +30,7 @@ from main import (
     article_updated_date,
 )
 from scripts.competitor_seo_tool import endpoint_label
+from scripts.pantheon_locales import SITE_LOCALES, language_menu_html
 from scripts.prerender_article_shells import (
     ARTICLE_PRERENDER_REWRITE,
     LEGACY_REDIRECTS,
@@ -4529,7 +4530,8 @@ def _fanout_renderer(monkeypatch):
           "Any": Any, "urlsplit": __import__("urllib.parse", fromlist=["urlsplit"]).urlsplit,
           "WEB_DIR": FANOUT_ROOT / "app/web", "SITE_ORIGIN": FANOUT_ORIGIN,
           "ARTICLE_PUBLISHED_DATE": "2026-07-10", "ARTICLE_UPDATED_DATE": "2026-07-12",
-          "HTMLResponse": lambda markup: SimpleNamespace(body=markup.encode())}
+          "HTMLResponse": lambda markup: SimpleNamespace(body=markup.encode()),
+          "SITE_LOCALES": SITE_LOCALES, "language_menu_html": language_menu_html}
     _fanout_load_functions("main.py", ["json_script", "build_raw_jsonld", "replace_meta_content",
         "build_prerender_internal_links", "build_prerender_visible_links", "render_article_shell_from_meta",
         "_article_hydration_metadata_index", "_article_hydration_payload", "render_locale_chrome"], ns)
@@ -4665,7 +4667,7 @@ def test_article_fanout_original_cache_bump_two_releases(tmp_path, entry_mode):
         hydration_entry = (tmp_path / "app/web/static/article-hydration-entry-v1.js").read_text()
         assert f'export {{ articleHydrationV1 }} from "./article.js?v={token}";' in hydration_entry
         assert f'article-registry.js?v={token}' in meta and f'article-locales.js?v={token}' in meta
-        assert "article-content-loader.js?v=article-loader-20261216-2" in entry
+        assert "article-content-loader.js?v=article-loader-20261227-1" in entry
         assert (tmp_path / "app/web/static/article-content-loader.js").read_bytes() == loader
 
 
