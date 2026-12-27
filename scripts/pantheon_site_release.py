@@ -44,6 +44,7 @@ CODE_PATHS = ("scripts", "ops", "config")
 SITE = "https://www.mysticpantheon.com"
 COPY_NAME = "pantheon-release-next.noindex"  # 演練時備好的下一版執行目錄；定版時改成正式名稱
 REHEARSAL_HOURS = 6
+STOPPED = ("stopping", "stopped", "preparing", "prepared")  # 服務已停、還沒開始上線
 REHEARSAL_SLOWDOWN = 2  # 12-27 實測：同一份完整性檢查，停機後約 97 秒，演練時低優先又和發文並行要 235 秒
 REHEARSAL_WORKERS = 2  # 12-27 實測：外接碟被測試占滿時，寫稿的一次查詢會從幾秒拖到四分鐘
 YIELD = ("taskpolicy", "-d", "utility", "nice", "-n", "10")  # 演練一律讓路給正在進行的發文
@@ -162,7 +163,9 @@ def state_of(folder: Path) -> dict[str, Any]:
 def save(folder: Path, **changes: Any) -> dict[str, Any]:
     path = folder / "state.json"
     state = (json.loads(path.read_text()) if path.exists() else {}) | changes
-    path.write_text(json.dumps(state, ensure_ascii=False, indent=2))
+    fresh = path.with_suffix(".tmp")
+    fresh.write_text(json.dumps(state, ensure_ascii=False, indent=2))
+    fresh.replace(path)  # 寫到一半被中斷也要讀得到上一步，才能恢復
     return state
 
 
@@ -177,13 +180,21 @@ def command_check(args: argparse.Namespace) -> None:
 
 
 @contextmanager
-def only_one(copy: Path) -> Iterator[None]:
-    """備用目錄同一時間只給一個流程用。"""
-    with open(copy.with_suffix(".lock"), "w") as handle:
+def only_one(copy: Path, release: Path | None = None) -> Iterator[None]:
+    """備用目錄同一時間只給一個流程用；停機後到上線前的空檔也算占用，不論從哪一份工作目錄執行。"""
+    with open(copy.with_suffix(".lock"), "a+") as handle:
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise Stop("另一個換版流程正在使用備用目錄，等它做完再試") from None
+        handle.seek(0)
+        owner = Path(handle.read() or "/")
+        if owner != release and (owner / "state.json").exists():
+            need(state_of(owner)["step"] not in STOPPED, f"另一個換版已停機、還沒做完，先完成或恢復它：{owner}")
+        if release:
+            handle.truncate(0)
+            handle.write(str(release))
+            handle.flush()
         yield
 
 
@@ -287,11 +298,17 @@ def discard(folder: Path) -> None:
 
 def command_rehearse(args: argparse.Namespace) -> None:
     """發文照常進行；全部通過才會留下可以停機的紀錄。"""
-    facts, current = survey(args.branch), live()
+    current = live()
+    copy = Path(current["data"]["actor_root"]).parent / COPY_NAME
+    with only_one(copy):
+        rehearse(args, current, copy)
+
+
+def rehearse(args: argparse.Namespace, current: dict[str, Any], copy: Path) -> None:
+    facts = survey(args.branch)
     slug = re.sub(r"[^a-z0-9]+", "-", args.branch.lower()).strip("-")
     folder = ROOT / ".work/releases" / f"{datetime.now():%Y%m%d-%H%M%S}-{slug}"
     logs, scratch, trial = folder / "rehearsal", folder / "scratch.noindex", folder / "trial.noindex"
-    copy = Path(current["data"]["actor_root"]).parent / COPY_NAME
     for path in (logs, scratch):
         path.mkdir(parents=True)
     folder.chmod(0o700)
@@ -307,23 +324,23 @@ def command_rehearse(args: argparse.Namespace) -> None:
         seconds[name] = round(time.monotonic() - started)
         print(f"{datetime.now():%H:%M:%S} {'未通過' if name in failed else '通過'} {name}（{seconds[name]} 秒）", flush=True)
 
-    with only_one(copy):
-        for old in folder.parent.iterdir():  # 上次演練被強制中斷時留下的暫存
-            if old != folder:
-                discard(old)
-        try:
-            git("worktree", "add", "-q", "--detach", str(trial), facts["base"])
-            git("cherry-pick", f"{facts['fork']}..{facts['branch_sha']}", cwd=trial)
-            run(current["data"]["uv_executable"], "sync", "--frozen", "-q", cwd=trial, env=trial_environment(current, scratch))
-            checks = rehearsal_checks(current, trial, scratch, logs, copy)
-            with ThreadPoolExecutor(REHEARSAL_WORKERS) as pool:
-                list(pool.map(lambda item: timed(*item), checks.items()))
-        finally:
-            discard(folder)
-            save(folder, step="rehearsal_failed")
+    for old in folder.parent.iterdir():  # 上次演練被強制中斷時留下的暫存
+        if old != folder:
+            discard(old)
+    try:
+        git("worktree", "add", "-q", "--detach", str(trial), facts["base"])
+        git("cherry-pick", f"{facts['fork']}..{facts['branch_sha']}", cwd=trial)
+        run(current["data"]["uv_executable"], "sync", "--frozen", "-q", cwd=trial, env=trial_environment(current, scratch))
+        checks = rehearsal_checks(current, trial, scratch, logs, copy)
+        with ThreadPoolExecutor(REHEARSAL_WORKERS) as pool:
+            list(pool.map(lambda item: timed(*item), checks.items()))
+    finally:
+        discard(folder)
+        save(folder, step="rehearsal_failed")
     need(not failed, "演練沒過，發文沒有受影響：\n" + "\n".join(f"- {name}：{reason}" for name, reason in failed.items()))
     save(folder, step="rehearsed", rehearsal={"at": time.time(), "base": facts["base"], "branch_sha": facts["branch_sha"],
-                                              "copy": str(copy), "seconds": seconds})
+                                              "copy": str(copy), "copy_id": copy.stat().st_ino,
+                                              "seconds": seconds})
     print(f"演練通過，可以停機換版：{folder}")
 
 
@@ -335,11 +352,16 @@ def as_rehearsed(state: dict[str, Any]) -> dict[str, Any]:
     """停機前與定版前都要成立：同一份內容、之後主線只多了新文章、新版的名稱還沒被用過。"""
     proof, facts = state["rehearsal"], survey(state["branch"])
     need(facts["branch_sha"] == proof["branch_sha"], "演練後又改了內容，請重新演練")
-    need(Path(proof["copy"]).is_dir(), "備好的新目錄不見了或已被別次換版用掉，請重新演練")
+    copy = Path(proof["copy"])
+    need(copy.is_dir() and copy.stat().st_ino == proof["copy_id"], "備好的新目錄不見了或已被別次演練、換版用掉，請重新演練")
     git("merge-base", "--is-ancestor", proof["base"], facts["base"])
     later = git("log", "--format=%s", f"{proof['base']}..{facts['base']}").splitlines()
     others = [subject for subject in later if not subject.startswith(CONTENT_COMMIT)]
     need(not others, "演練後主線多了文章以外的修改，請重新演練：" + "；".join(others[:3]))
+    try:
+        git("merge-tree", "--write-tree", "--merge-base", facts["fork"], facts["base"], facts["branch_sha"])
+    except Stop as reason:
+        raise Stop(f"新發的文章和這次修改改到同一處，請更新分支再演練：{reason}") from None
     current, tag = live(), f"v0.3.{facts['version']}"
     for repository in (ROOT, Path(current["promotion"]["source_repo"])):
         need(not git("tag", "-l", tag, cwd=repository), f"{repository} 已有 {tag}，是上次沒做完的定版留下的，先處理再換版")
@@ -352,16 +374,19 @@ def command_stop(args: argparse.Namespace) -> None:
     state = state_of(folder)
     need(state["step"] == "rehearsed", f"目前步驟是 {state['step']}；要先演練通過才能停機")
     need(time.time() - state["rehearsal"]["at"] < REHEARSAL_HOURS * 3600, f"演練已超過 {REHEARSAL_HOURS} 小時，請重新演練")
+    with only_one(Path(state["rehearsal"]["copy"]), folder):
+        stop(folder, state, args.timeout)
+
+
+def stop(folder: Path, state: dict[str, Any], timeout: int) -> None:
     as_rehearsed(state)
-    copy = Path(state["rehearsal"]["copy"])
-    with only_one(copy):  # 停機後才會用到的補差異，先在發文照常時做一次
-        refresh_copy(copy, Path(live()["promotion"]["source_repo"]))
+    refresh_copy(Path(state["rehearsal"]["copy"]), Path(live()["promotion"]["source_repo"]))  # 先補一次，停機後要補的更少
     backup = folder / "plists-before"
     backup.mkdir(exist_ok=True)
     for label in manifest.SERVICE_LABELS:
         shutil.copy2(AGENTS / f"{label}.plist", backup)
     save(folder, step="stopping")
-    domain, deadline = f"gui/{os.getuid()}", time.monotonic() + args.timeout
+    domain, deadline = f"gui/{os.getuid()}", time.monotonic() + timeout
     # 守門員最後停：前面還在收尾時仍要有人看容量。
     for group in ([label for label in manifest.SERVICE_LABELS if label != GUARD], [GUARD]):
         waiting = list(group)
@@ -474,7 +499,7 @@ def command_prepare(args: argparse.Namespace) -> None:
     folder = release_dir(args.release)
     state = state_of(folder)
     need(state["step"] == "stopped", f"目前步驟是 {state['step']}，不能準備")
-    with only_one(Path(state["rehearsal"]["copy"])):
+    with only_one(Path(state["rehearsal"]["copy"]), folder):
         prepare(folder, state)
 
 
@@ -570,7 +595,10 @@ def command_verify(args: argparse.Namespace) -> None:
 
 def not_yet_pushed(folder: Path, state: dict[str, Any]) -> bool:
     """apply 在推送前就失敗：主線、標籤、現場設定都沒變，等於還沒換版，可以恢復舊服務。"""
-    if state["step"] != "applying" or run("pgrep", "-f", str(folder / "request-promotion.json"), check=False):
+    if state["step"] != "applying":
+        return False
+    # 換版程序和它送出的推送是兩個獨立程序，任一個還在就不能當作沒推。
+    if run("pgrep", "-f", f"{folder / 'request-promotion.json'}|refs/tags/v0.3.{state['version']}:", check=False):
         return False
     return (git("ls-remote", "origin", "refs/heads/main", f"refs/tags/v0.3.{state['version']}").split()
             == [state["base"], "refs/heads/main"] and not barrier_path(folder / "staged").exists()

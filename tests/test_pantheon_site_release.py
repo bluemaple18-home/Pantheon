@@ -381,6 +381,43 @@ def test_停機後情況變了就不准定版(site, event, reason):
     assert release.state_of(folder)["step"] == "stopped"
 
 
+def test_停機後到上線前不能再演練_恢復後才行(site, monkeypatch):
+    folder = rehearse()
+    stop(folder)
+    before = sorted(folder.parent.iterdir())
+    time.sleep(1.1)  # 紀錄資料夾以秒命名
+    with pytest.raises(release.Stop, match="另一個換版已停機"):
+        rehearse()
+    assert sorted(folder.parent.iterdir()) == before, "不能留下新紀錄，否則後續步驟會選錯"
+    release.save(folder, step="restored")
+    rehearse()
+
+
+def test_別次演練重建過備用目錄後舊的通過紀錄失效(site, monkeypatch):
+    first = rehearse()
+    time.sleep(1.1)  # 紀錄資料夾以秒命名
+    rehearse()
+    monkeypatch.setattr(release, "loaded", lambda: pytest.fail("不應碰服務"))
+    with pytest.raises(release.Stop, match="已被別次演練"):
+        stop(first)
+
+
+def test_新文章和修改撞到同一處會在停機前擋下(site, monkeypatch):
+    folder = rehearse()
+    site.article(path="page.txt")
+    monkeypatch.setattr(release, "loaded", lambda: pytest.fail("不應碰服務"))
+    with pytest.raises(release.Stop, match="改到同一處"):
+        stop(folder)
+
+
+def test_紀錄寫到一半中斷仍讀得到上一步(tmp_path, monkeypatch):
+    release.save(tmp_path, step="stopping")
+    monkeypatch.setattr(Path, "replace", lambda *a: (_ for _ in ()).throw(KeyboardInterrupt))
+    with pytest.raises(KeyboardInterrupt):
+        release.save(tmp_path, step="stopped")
+    assert release.state_of(tmp_path)["step"] == "stopping"
+
+
 @pytest.mark.parametrize("where", ["root", "source", "actor"])
 def test_上次沒做完的定版會在停機前就擋下(site, monkeypatch, where):
     folder = rehearse()
