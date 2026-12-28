@@ -1950,7 +1950,12 @@ def test_cloudflare_pages_wildcard_rewrite_uses_prerendered_article_shells() -> 
         assert f'rel="canonical" href="https://www.mysticpantheon.com{route}"' in html
         assert 'id="article-jsonld">' in html
         assert 'id="breadcrumb-jsonld">' in html
-        assert 'id="faq-jsonld">' in html
+        if route in {hub["route"] for hub in PRERENDER_HUBS}:
+            # 舊快照仍有問答，新產物已移除；結構化資料必須與可見內容同步。
+            faq_panel = re.search(r'<section[^>]*data-article-faq[^>]*>(.*?)</section>', html, re.S)
+            assert ('id="faq-jsonld">' in html) == bool(faq_panel and "<summary>" in faq_panel[1]), route
+        else:
+            assert 'id="faq-jsonld">' in html
         assert 'id="article-jsonld"></script>' not in html
     assert redirects.count(" /seo/articles/") == 1
     assert redirects.count(" /seo/topics/") == 1
