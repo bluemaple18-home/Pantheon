@@ -713,3 +713,48 @@ def test_restoration_proof_requires_nonnull_stable_fingerprint(moved_history,mon
     monkeypatch.setattr(preservation,"_fingerprint",lambda path:None if path==proof else actual(path))
     with pytest.raises(promotion.PromotionError):
         preservation._reserved_registry(case[1],case[2],{},historical=True)
+
+
+@pytest.mark.parametrize("warm", ["prepare", "query"])
+@pytest.mark.parametrize("change", ["copy", "content", "delete", "symlink"])
+def test_warm_history_query_exit_keeps_restoration_authority(moved_history,warm,change):
+    import shutil
+    case,proof=moved_history
+    queue,path,row,*_=case
+    if warm=="prepare":preservation.prepare_history(queue,case[-1],lambda:None)
+    else:preservation._reserved_registry(path,row,{},historical=True)
+    views={}
+    preservation._reserved_registry(path,row,views,historical=True)
+    if change=="copy":
+        twin=proof.with_suffix(".copy");shutil.copy2(proof,twin);twin.replace(proof)
+    elif change=="content":proof.write_text("{}")
+    elif change=="delete":proof.unlink()
+    else:
+        original=proof.rename(proof.with_suffix(".original"));proof.symlink_to(original)
+    with pytest.raises(ValueError):coordinator._assert_closed_history_unchanged({"receipts":views})
+
+
+@pytest.mark.parametrize("provided_views", [False,True])
+@pytest.mark.parametrize("warm", [False,True])
+@pytest.mark.parametrize("change", ["copy","content","delete","symlink"])
+def test_scope_proof_reuse_rechecks_actual_restoration(moved_history,provided_views,warm,change):
+    import shutil
+    case,proof=moved_history
+    queue,path,row,_,_,journal,state=case
+    if warm:preservation.prepare_history(queue,state,lambda:None)
+    rejected=False
+    with pytest.raises(promotion.PromotionError):
+        with journal.state_scope(state):
+            verify(case)
+            if change=="copy":
+                twin=proof.with_suffix(".copy");shutil.copy2(proof,twin);twin.replace(proof)
+            elif change=="content":proof.write_text("{}")
+            elif change=="delete":proof.unlink()
+            else:
+                original=proof.rename(proof.with_suffix(".original"));proof.symlink_to(original)
+            context=preservation.history_proof_context(journal.repo_root,queue,state)
+            try:preservation._reserved_registry(path,row,{} if provided_views else None,historical=True,proof_context=context)
+            except promotion.PromotionError:
+                rejected=True
+                raise
+    assert rejected,"proof快路徑應即時拒絕，不能等下一次查詢才發現"

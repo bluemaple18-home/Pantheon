@@ -137,6 +137,12 @@ def _restoration_unchanged(view):
     return proof is None or (proof[1] is not None and _fingerprint(proof[0]) == proof[1])
 
 
+def _same_history_view(first, other):
+    """快取、跨列與scope只可引用同一份收據及復原證明權威。"""
+    return (first['identity'] == other['identity']
+            and first.get('restoration') == other.get('restoration'))
+
+
 def historical_view_unchanged(view):
     """沿原查詢出口同時核收據與既有復原證明，不另建權威。"""
     return (_controller()._pg_activation().file_identity_matches(view['identity'])
@@ -210,7 +216,7 @@ def historical_proof_scope(journal, locks, repos):
                         'preserved registry changed during lock scope')
                 _reserved_registry(path, proof['row'], views, historical=True, expected_stamps=proof['stamps'])
             require(views.keys() == scope['receipts'].keys()
-                    and all(view['identity'] == views[path]['identity']
+                    and all(_same_history_view(view, views[path])
                             and historical_view_unchanged(view)
                             for path, view in scope['receipts'].items()),
                     'preserved receipt changed during scope recheck')
@@ -274,14 +280,13 @@ def _unchanged_since_verified(known, row, views):
         return False
     receipt = Path(known['receipt']['path'])
     if receipt in views:
-        if views[receipt]['identity'] != known['receipt']:
+        if not _same_history_view(views[receipt], known['view']):
             return False
     elif not _controller()._pg_activation().file_identity_matches(known['receipt']):
         return False
     if any(_fingerprint(path) != value for path, value in known['fingerprints']):
         return False
-    views.setdefault(receipt, {'identity': known['receipt'], 'state_root': known['state_root'],
-                               'queue_root': known['queue_root']})
+    views.setdefault(receipt, known['view'])
     return True
 
 
@@ -321,11 +326,13 @@ def _reserved_registry(path, row, receipt_views=None, *, historical=False, proof
         require(row == proof['row'] and c._pg_activation().file_identity_matches(proof['registry']),
                 'preserved registry changed during lock scope')
         receipt = proof['view']['identity']
+        require(_restoration_unchanged(proof['view']), 'historical restoration proof changed')
         if receipt_views is None:
-            require(c._pg_activation().file_identity_matches(receipt), 'preserved registry receipt drift')
+            require(historical_view_unchanged(proof['view']), 'preserved registry receipt drift')
         else:
             prior_view = receipt_views.setdefault(Path(receipt['path']), proof['view'])
-            require(prior_view['identity'] == receipt, 'preserved receipt changed during lock scope')
+            require(_same_history_view(prior_view, proof['view']) and _restoration_unchanged(prior_view),
+                    'preserved receipt changed during lock scope')
         return row['identity_envelope']
     views = receipt_views if receipt_views is not None else {}
     verified = _verified_history() if historical else None
@@ -361,9 +368,12 @@ def _reserved_registry(path, row, receipt_views=None, *, historical=False, proof
         for event in prior['events']:
             if event['action'] == 'preserve-inflight':
                 events.setdefault(event.get('source'), []).append(event)
-        views[receipt_path] = {'identity': identity, 'restoration': restoration, 'state_root': prior['plan'].get('state_root'),
-                               'queue_root': prior['plan']['inflight_preservation'].get('queue_root'), 'sources': sources,
-                               'destinations': destinations, 'events': events}
+        candidate_view = {'identity': identity, 'restoration': restoration, 'state_root': prior['plan'].get('state_root'),
+                          'queue_root': prior['plan']['inflight_preservation'].get('queue_root'), 'sources': sources,
+                          'destinations': destinations, 'events': events}
+        require(receipt_path not in views or _same_history_view(views[receipt_path], candidate_view),
+                'preserved receipt changed during view reuse')
+        views[receipt_path] = candidate_view
     view = views[receipt_path]
     require(_restoration_unchanged(view), 'historical restoration proof changed')
     matches = view['sources'].get(str(path), [])
@@ -413,7 +423,7 @@ def _reserved_registry(path, row, receipt_views=None, *, historical=False, proof
         if all(value is not None for _, value in fingerprints):
             verified[path] = {'row': copy.deepcopy(row), 'receipt': view['identity'],
                               'state_root': view['state_root'], 'queue_root': view['queue_root'],
-                              'fingerprints': fingerprints, 'stamps': observed}
+                              'fingerprints': fingerprints, 'stamps': observed, 'view': view}
     _remember_proof(path, row, view, scope, proofs, proof_context, observed)
     return row['identity_envelope']
 
@@ -424,7 +434,8 @@ def _remember_proof(path, row, view, scope, proofs, proof_context, observed):
             and proof_context['queue'] == Path(str(view['queue_root']))):
         receipt_path = Path(view['identity']['path'])
         first_view = scope['receipts'].setdefault(receipt_path, view)
-        require(first_view['identity'] == view['identity'], 'preserved receipt changed during lock scope')
+        require(_same_history_view(first_view, view) and _restoration_unchanged(first_view),
+                'preserved receipt changed during lock scope')
         proofs[path] = {'row': copy.deepcopy(row),
                         'registry': _controller()._pg_activation().capture_file_identity(path),
                         'view': first_view, 'stamps': copy.deepcopy(observed)}
