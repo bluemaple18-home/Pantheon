@@ -2,6 +2,15 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.2147] - 2026-12-28
+
+- Release tag：`v0.3.2147`
+- 公開文章總數：1385
+- 發布範圍：修復容量誤判與歷史原件跨碟驗證並接回通知。不含新文章，寫法規範與審稿標準不變。
+- 內容：fix(runtime): parameterize sealed attended incident window；test(runtime): cover incident token format and work admission；fix(release): forward attended admission and configure existing alerts；test(release): verify attended window reaches canonical promotion；fix(release): serialize full rehearsal disk workloads；fix: 以完整內容驗證跨磁碟歷史副本並維持程序內封緘；fix: 維持歷史收據與復原證明的程序內物件連續性；fix: 歷史共用快取與查詢出口即時複驗復原證明；fix: 容量保護只歸因本服務並隔離恢復驗證期間的領稿；fix: 歷史快取沿用完整原件權威而非縮減投影
+- 驗證：專項測試、回歸與未修改主線對照、release record gate。
+- 證據：`/Volumes/VibeCode/Development/Codex-Worktrees/pantheon-history-copy-repair-20261228/.work/releases/20261228-221002-codex-history-copy-repair-20261228`
+
 ## [0.3.2146] - 2026-12-28
 
 - Release tag：`v0.3.2146`
