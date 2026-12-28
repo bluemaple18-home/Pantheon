@@ -185,12 +185,12 @@ D648_TARGET_NAME = "d648-ordinary-manifest.json"
 
 def _attended_window_fields(window: str) -> tuple[int, int, str, int, int]:
     if not isinstance(window, str) or not re.fullmatch(
-        r"[0-9]{1,20}:[0-9]{1,20}:[0-9a-f]{64}:[0-9]{10}:[0-9]{10}", window
+        r"[0-9]{1,20}:[0-9]{1,20}:[0-9a-f]{64}:[0-9]{10}:[0-9]{10}(?::capacity-[0-9a-f]{20})?", window
     ):
         raise RuntimeManifestError("attended capacity window is invalid")
-    device, inode, digest, start, end = window.split(":")
+    device, inode, digest, start, end = window.split(":")[:5]
     opened, expires = int(start), int(end)
-    if not 0 < expires - opened <= 3600:
+    if not 0 < expires - opened <= 7200:
         raise RuntimeManifestError("attended capacity window duration is invalid")
     return int(device), int(inode), digest, opened, expires
 
@@ -249,8 +249,10 @@ def attended_capacity_window_open(window: str, state_root: Path) -> bool:
 def validate_attended_capacity_window(
     window: str, queue_root: Path, state_root: Path, *, require_open: bool = True
 ) -> dict[str, Any]:
-    """只認領封定的 d648，不改原收據或解除其他停點。"""
+    """認領權杖綁定的事故；舊格式僅相容原 d648，資格與原收據不變。"""
     device, inode, digest, opened, expires = _attended_window_fields(window)
+    fields = window.split(":")
+    expected_incident = fields[5] if len(fields) == 6 else ATTENDED_CAPACITY_INCIDENT
     if require_open and not opened <= time.time() < expires:
         raise RuntimeWorkBusy("attended capacity window is closed")
     if not queue_root.is_absolute() or not state_root.is_absolute():
@@ -280,7 +282,7 @@ def validate_attended_capacity_window(
     if (not isinstance(incident, dict) or receipt.get("status") != "OPERATOR_REQUIRED"
             or receipt.get("reasons") != [] or receipt.get("growth_streak") != 0
             or receipt.get("high_growth_streak") != 0
-            or incident.get("incident_id") != ATTENDED_CAPACITY_INCIDENT
+            or incident.get("incident_id") != expected_incident
             or incident.get("status") != "OPERATOR_REQUIRED"
             or incident.get("recovery_failure") != "restart_measurement_outside_reserve"
             or incident.get("authorization_blocker") != "partial_recovery_rollback_unknown"
@@ -292,7 +294,7 @@ def validate_attended_capacity_window(
         raise RuntimeWorkBusy("attended capacity incident is not eligible")
     if require_open and not attended_capacity_window_open(window, state_root):
         raise RuntimeWorkBusy("attended capacity window is closed")
-    return {"status": "ATTENDED_CAPACITY_WINDOW", "incident_id": ATTENDED_CAPACITY_INCIDENT,
+    return {"status": "ATTENDED_CAPACITY_WINDOW", "incident_id": expected_incident,
             "incident_status": "OPERATOR_REQUIRED", "expires_epoch": expires, "sha256": digest}
 
 
