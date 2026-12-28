@@ -114,8 +114,7 @@ def _restored_entries(identity, entries):
     require(sealed['sha256'] == _RESTORATION_SHA256, 'historical restoration proof changed')
     proof = activation.load_action_receipt(proof_path)
     require(activation.file_identity_matches(sealed)
-            and identity['sha256'] == proof['receipt_sha256']
-            and identity['inode'] == proof['receipt_inode'],
+            and identity['sha256'] == proof['receipt_sha256'],
             'historical restoration proof mismatch')
     numbers = proof['inodes']
 
@@ -131,16 +130,20 @@ def _restored_entries(identity, entries):
             (proof_path, fingerprint))
 
 
-def _historical_stamp_matches(observed, recorded):
+def _historical_stamp_matches(observed, recorded, *, archived=False):
     """已讀回的歷史保全比對持久欄位；本次交易仍沿 stamp 全欄位封印。"""
     if (not isinstance(recorded, dict) or observed.keys() != recorded.keys()
-            or type(recorded.get('device')) is not int or recorded['device'] <= 0):
+            or any(type(recorded.get(key)) is not int or recorded[key] <= 0
+                   for key in ('device', 'inode'))):
         return False
     expected = {**recorded, 'device': observed['device']}
+    # 封存副本可跨碟；完整內容、權限及子集合仍逐一比對。現役登記不適用。
+    if archived:
+        expected['inode'] = observed['inode']
     if observed['kind'] == 'directory':
         children = recorded.get('children')
         if (not isinstance(children, dict) or observed['children'].keys() != children.keys()
-                or not all(_historical_stamp_matches(value, children[name])
+                or not all(_historical_stamp_matches(value, children[name], archived=archived)
                            for name, value in observed['children'].items())):
             return False
         expected['children'] = observed['children']
@@ -193,7 +196,7 @@ def historical_proof_scope(journal, locks, repos):
             for path, proof in proofs.items():
                 require(_controller()._pg_activation().file_identity_matches(proof['registry']),
                         'preserved registry changed during lock scope')
-                _reserved_registry(path, proof['row'], views, historical=True)
+                _reserved_registry(path, proof['row'], views, historical=True, expected_stamps=proof['stamps'])
             require(views.keys() == scope['receipts'].keys()
                     and all(view['identity'] == views[path]['identity']
                             and _controller()._pg_activation().file_identity_matches(view['identity'])
@@ -295,7 +298,7 @@ def prepare_history(queue, state, stop_check):
     _VERIFIED_HISTORY['prepared'] = True
 
 
-def _reserved_registry(path, row, receipt_views=None, *, historical=False, proof_context=None):
+def _reserved_registry(path, row, receipt_views=None, *, historical=False, proof_context=None, expected_stamps=None):
     """只承認原 receipt 已讀回的 failed 身分，不建立另一份身分表。"""
     c = _controller()
     scope = proof_context["scope"] if historical and proof_context is not None else None
@@ -316,7 +319,9 @@ def _reserved_registry(path, row, receipt_views=None, *, historical=False, proof
     verified = _verified_history() if historical else None
     known = verified.get(path) if verified is not None else None
     if _unchanged_since_verified(known, row, views):
-        _remember_proof(path, row, views[Path(known['receipt']['path'])], scope, proofs, proof_context)
+        require(expected_stamps is None or known['stamps'] == expected_stamps,
+                'preserved historical object changed after verification')
+        _remember_proof(path, row, views[Path(known['receipt']['path'])], scope, proofs, proof_context, known['stamps'])
         return row['identity_envelope']
     stamp_matches = _historical_stamp_matches if historical else operator.eq
     marker = row.get('runtime_preservation')
@@ -361,16 +366,25 @@ def _reserved_registry(path, row, receipt_views=None, *, historical=False, proof
                     (path, Path(entry['destination']), Path(row['run_dir']))] if verified is not None else []
     if verified is not None and view.get('restoration') is not None:
         fingerprints.append(view['restoration'])
+    observed = {item: stamp(item) for item in
+                (path, Path(entry['destination']), Path(row['run_dir']))}
+    def archived_matches(value, recorded):
+        return (_historical_stamp_matches(value, recorded, archived=True)
+                if historical else value == recorded)
     events = view['events'].get(str(path), [])
     require(len(events) == 1 and events[0].get('outcome') == 'READBACK'
             and events[0].get('registry_reserved') is True
-            and stamp_matches(stamp(path), events[0].get('reservation_identity'))
-            and stamp_matches(stamp(Path(entry['destination'])), entry['identity']),
+            and stamp_matches(observed[path], events[0].get('reservation_identity'))
+            and archived_matches(observed[Path(entry['destination'])], entry['identity']),
             'preserved registry readback drift')
     artifacts = view['destinations'].get((row.get('run_dir'), row['run_id']), [])
     require(len(artifacts) == 1
-            and stamp_matches(stamp(Path(row['run_dir'])), artifacts[0]['identity']),
+            and archived_matches(observed[Path(row['run_dir'])], artifacts[0]['identity']),
             'preserved run artifact drift')
+    # 初次完整讀回後，程序／鎖內的觀測身分必須連續；同內容換 inode 仍拒絕。
+    for prior_stamps in (known['stamps'] if known is not None else None, expected_stamps):
+        require(prior_stamps is None or observed == prior_stamps,
+                'preserved historical object changed after verification')
     if receipt_views is None:
         require(c._pg_activation().file_identity_matches(view['identity']), 'preserved registry receipt drift')
     if verified is not None:
@@ -378,12 +392,12 @@ def _reserved_registry(path, row, receipt_views=None, *, historical=False, proof
         if all(value is not None for _, value in fingerprints):
             verified[path] = {'row': copy.deepcopy(row), 'receipt': view['identity'],
                               'state_root': view['state_root'], 'queue_root': view['queue_root'],
-                              'fingerprints': fingerprints}
-    _remember_proof(path, row, view, scope, proofs, proof_context)
+                              'fingerprints': fingerprints, 'stamps': observed}
+    _remember_proof(path, row, view, scope, proofs, proof_context, observed)
     return row['identity_envelope']
 
 
-def _remember_proof(path, row, view, scope, proofs, proof_context):
+def _remember_proof(path, row, view, scope, proofs, proof_context, observed):
     """同一把鎖內後續查詢共用；第一次看到的收據身分不可被替換。"""
     if (proofs is not None and view['state_root'] == str(scope['state'])
             and proof_context['queue'] == Path(str(view['queue_root']))):
@@ -392,7 +406,7 @@ def _remember_proof(path, row, view, scope, proofs, proof_context):
         require(first_view['identity'] == view['identity'], 'preserved receipt changed during lock scope')
         proofs[path] = {'row': copy.deepcopy(row),
                         'registry': _controller()._pg_activation().capture_file_identity(path),
-                        'view': first_view}
+                        'view': first_view, 'stamps': copy.deepcopy(observed)}
 
 def inventory(request, manifest):
     """唯讀列舉原 Coordinator registry 與 Runner 可執行檔，不以 published 跳過 namespace。"""

@@ -568,15 +568,11 @@ def moved_history(preserved, monkeypatch):
     return preserved, proof
 
 
-def test_only_verified_historical_copy_is_accepted(moved_history, monkeypatch):
+def test_verified_historical_copy_preserves_pinned_proof(moved_history):
     case, proof = moved_history
     _, path, row, *_ = case
     with pytest.raises(promotion.PromotionError):
         preservation._reserved_registry(path, row, historical=False)
-    with monkeypatch.context() as other:
-        other.setattr(preservation, '_RESTORED_RECEIPT', proof)
-        with pytest.raises(promotion.PromotionError):
-            preservation._reserved_registry(path, row, historical=True)
     assert preservation._reserved_registry(path, row, historical=True) == row['identity_envelope']
     proof.write_text('{}')
     with pytest.raises(promotion.PromotionError):
@@ -587,6 +583,7 @@ def test_only_verified_historical_copy_is_accepted(moved_history, monkeypatch):
 def test_restoration_rejects_later_changes(moved_history, change):
     case, proof = moved_history
     _, path, row, payload, receipt, *_ = case
+    preservation._reserved_registry(path, row, historical=True)
     if change == 'proof':
         proof.write_text('{}')
     elif change == 'proof_link':
@@ -605,4 +602,64 @@ def test_restoration_rejects_later_changes(moved_history, change):
         other.chmod(target.stat().st_mode & 0o777)
         other.replace(target)
     with pytest.raises((promotion.PromotionError, activation.RuntimeActivationError)):
+        preservation._reserved_registry(path, row, historical=True)
+
+
+@pytest.mark.parametrize('with_old_proof', [False, True])
+def test_second_cross_volume_copy_verifies_full_history(preserved, monkeypatch, with_old_proof):
+    """重播跨碟後再次複製；舊證明 inode 不再代表內容，但原證明位元仍封緘。"""
+    import hashlib
+    import json
+    import shutil
+    _, path, row, payload, receipt, *_ = preserved
+    if with_old_proof:
+        mapping = {}
+        entries = activation.load_action_receipt(receipt)['plan']['inflight_preservation']['entries']
+        def collect(item):
+            mapping[str(item['inode'])] = item['inode']
+            for child in item.get('children', {}).values():
+                collect(child)
+        for entry in entries:
+            collect(entry['identity'])
+        proof = receipt.with_name('v1583e-restore-20261227.json')
+        activation._write_private_json(proof, {'receipt_sha256': hashlib.sha256(receipt.read_bytes()).hexdigest(),
+            'receipt_inode': receipt.stat().st_ino, 'inodes': mapping})
+        monkeypatch.setattr(preservation, '_RESTORED_RECEIPT', receipt)
+        monkeypatch.setattr(preservation, '_RESTORATION_SHA256', hashlib.sha256(proof.read_bytes()).hexdigest())
+        clone = receipt.with_suffix('.copy')
+        shutil.copy2(receipt, clone)
+        clone.replace(receipt)
+    root = payload.parent.parent
+    backup = root.rename(root.with_name('external-original'))
+    shutil.copytree(backup, root)
+    with pytest.raises(promotion.PromotionError):
+        preservation._reserved_registry(path, row, historical=False)
+    assert preservation._reserved_registry(path, row, historical=True) == row['identity_envelope']
+    _replace_file(payload)
+    with pytest.raises(promotion.PromotionError, match='changed after verification'):
+        preservation._reserved_registry(path, row, historical=True)
+
+
+@pytest.mark.parametrize('drift', ['content', 'mode', 'extra', 'missing', 'symlink', 'hardlink'])
+def test_initial_copy_does_not_relax_archived_content(preserved, drift):
+    import shutil
+    _, path, row, payload, *_ = preserved
+    run = payload.parent
+    backup = run.rename(run.with_name('external-run'))
+    shutil.copytree(backup, run)
+    if drift == 'content':
+        payload.write_text('改壞舊稿')
+    elif drift == 'mode':
+        payload.chmod(payload.stat().st_mode ^ 0o100)
+    elif drift == 'extra':
+        payload.with_name('extra').write_text('多檔')
+    elif drift == 'missing':
+        payload.unlink()
+    elif drift == 'symlink':
+        payload.unlink()
+        payload.symlink_to(backup / payload.name)
+    else:
+        payload.unlink()
+        os.link(backup / payload.name, payload)
+    with pytest.raises(promotion.PromotionError):
         preservation._reserved_registry(path, row, historical=True)
