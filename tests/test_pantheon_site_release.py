@@ -252,7 +252,7 @@ def site(tmp_path, monkeypatch):
     monkeypatch.setattr(release, "live", lambda: current)
     monkeypatch.setattr(release, "loaded", dict)
     monkeypatch.setattr(release, "blockers", lambda current: [])
-    monkeypatch.setattr(release, "write_staged", lambda *a: staged / "new.json")
+    monkeypatch.setattr(release, "write_staged", lambda *a, **k: staged / "new.json")
     monkeypatch.setattr(release, "promote", lambda folder, state, action, *a: calls.append(action) or {"plan_digest": "d"})
     everything = release.rehearsal_checks
     checks = {}  # 網站與發文檢查另有專屬測試；這裡只真的做備妥新目錄這一項
@@ -540,3 +540,25 @@ def test_演練涵蓋每種語言與停機後才會遇到的檢查(tmp_path):
     assert {"備好新目錄", "發文前檢查", "網站建置與連結", "歷史稿件核對"} <= names
     assert environment["PATH"] == "/svc" and environment["TMPDIR"] == str(tmp_path)
     assert not any("/正式" in value for value in environment.values()), "試發不得碰正式資料"
+
+
+def test_有人在場窗口同時綁定新版本及原生換版請求(site, monkeypatch):
+    folder = rehearse()
+    stop(folder)
+    current = release.live()
+    current["data"].update(queue_root=str(site.root/"queue"), publisher_state_root=str(site.root/"state"))
+    token = "封緘窗口參數"
+    checks = []
+    monkeypatch.setattr(release.manifest, "validate_attended_capacity_window",
+        lambda window, queue, state: checks.append((window,queue,state)) or {"status":"ATTENDED_CAPACITY_WINDOW"})
+    stages = []
+    monkeypatch.setattr(release, "write_staged", lambda *args, **kwargs: stages.append(kwargs) or current["staged"]/"new.json")
+    release.command_prepare(argparse.Namespace(release=str(folder), attended_capacity_window=token))
+    promotion = json.loads((folder/"request-promotion.json").read_text())
+    quiesce = json.loads((folder/"request-quiesce.json").read_text())
+    assert checks and checks[0][0] == token
+    assert stages == [{"attended_capacity_window":token}]
+    for request in (promotion,quiesce):
+        assert request["attended_capacity_window"] == token
+        assert request["capacity_stop_handoff"] is False
+    assert release.state_of(folder)["step"] == "prepared"

@@ -563,8 +563,9 @@ def prepare(folder: Path, state: dict[str, Any], *, attended_capacity_window: st
     git("branch", "-q", "-f", "main", sha, cwd=copy)
     copy.rename(actor)
 
-    target = write_staged(folder, current, actor, sha, facts["version"],
-                          attended_capacity_window=attended_capacity_window)
+    window_options = ({"attended_capacity_window": attended_capacity_window}
+                      if attended_capacity_window is not None else {})
+    target = write_staged(folder, current, actor, sha, facts["version"], **window_options)
     promotion = current["promotion"] | {
         "old_manifest_path": str(current["manifest"]), "new_manifest_path": str(target), "transaction_root": str(transaction),
         "release_tag": f"v0.3.{facts['version']}", "before_sha": facts["base"], "target_sha": sha,
