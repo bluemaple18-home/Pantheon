@@ -368,6 +368,11 @@ def _reserved_registry(path, row, receipt_views=None, *, historical=False, proof
         fingerprints.append(view['restoration'])
     observed = {item: stamp(item) for item in
                 (path, Path(entry['destination']), Path(row['run_dir']))}
+    # 收據與既有復原證明也屬本程序／本鎖首次觀測，不可同內容換實體。
+    observed[receipt_path] = view['identity']
+    if view.get('restoration') is not None:
+        proof_path, proof_fingerprint = view['restoration']
+        observed[proof_path] = proof_fingerprint
     def archived_matches(value, recorded):
         return (_historical_stamp_matches(value, recorded, archived=True)
                 if historical else value == recorded)

@@ -293,7 +293,7 @@ def test_exit_receipt_swap_cannot_replace_first_identity(preserved, monkeypatch)
             activation.maintenance_atomic(preserved[4], preserved[4].read_bytes())
         return original(*args, **kwargs)
     monkeypatch.setattr(preservation, '_reserved_registry', swapped)
-    with pytest.raises(promotion.PromotionError, match='preserved receipt changed during scope recheck'):
+    with pytest.raises(promotion.PromotionError, match='preserved historical object changed after verification'):
         with journal.state_scope(state):
             verify(preserved)
     assert journal._locks is None
@@ -663,3 +663,21 @@ def test_initial_copy_does_not_relax_archived_content(preserved, drift):
         os.link(backup / payload.name, payload)
     with pytest.raises(promotion.PromotionError):
         preservation._reserved_registry(path, row, historical=True)
+
+
+@pytest.mark.parametrize("target", ["receipt", "proof"])
+@pytest.mark.parametrize("inside_scope", [False, True])
+def test_same_bytes_receipt_and_proof_cannot_rebind_after_verification(moved_history, target, inside_scope):
+    import shutil
+    from contextlib import nullcontext
+    case, proof = moved_history
+    _, path, row, _, receipt, journal, state = case
+    replace = receipt if target == "receipt" else proof
+    scope = journal.state_scope(state) if inside_scope else nullcontext()
+    with pytest.raises((promotion.PromotionError, ValueError)):
+        with scope:
+            verify(case)
+            twin = replace.with_suffix(".copy")
+            shutil.copy2(replace, twin)
+            twin.replace(replace)
+            verify(case)
