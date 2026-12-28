@@ -562,3 +562,33 @@ def test_有人在場窗口同時綁定新版本及原生換版請求(site, monk
         assert request["attended_capacity_window"] == token
         assert request["capacity_stop_handoff"] is False
     assert release.state_of(folder)["step"] == "prepared"
+
+
+def test_正式容量交接沿原生被動停線且移除舊窗口(site, monkeypatch):
+    from scripts import pantheon_capacity_stop_handoff as capacity_handoff
+    folder = rehearse()
+    current = release.live()
+    current["promotion"].update(attended_capacity_window="已到期舊窗口", capacity_stop_handoff=False)
+    current["quiesce"].update(attended_capacity_window="已到期舊窗口", capacity_stop_handoff=False)
+    monkeypatch.setattr(release, "loaded", lambda: dict.fromkeys(release.manifest.SERVICE_LABELS, "-"))
+    monkeypatch.setattr(capacity_handoff, "inspect", lambda data: {"closed":False})
+    release.command_prepare(argparse.Namespace(release=str(folder), attended_capacity_window=None, capacity_stop_handoff=True))
+    promotion=json.loads((folder/"request-promotion.json").read_text())
+    quiesce=json.loads((folder/"request-quiesce.json").read_text())
+    assert promotion["capacity_stop_handoff"] is quiesce["capacity_stop_handoff"] is True
+    assert quiesce["admission_mode"] == "passive"
+    assert "attended_capacity_window" not in promotion and "attended_capacity_window" not in quiesce
+    assert site.calls == ["quiesce", "plan", "prepare"]
+    assert len(list((folder/"plists-before").glob("*.plist"))) == len(release.manifest.SERVICE_LABELS)
+
+
+@pytest.mark.parametrize("fault", ["active", "missing", "window"])
+def test_正式交接前提錯誤不碰服務或版本(tmp_path, monkeypatch, fault):
+    services=dict.fromkeys(release.manifest.SERVICE_LABELS, "-")
+    if fault == "active":services[release.GUARD]="123"
+    if fault == "missing":services.pop(release.GUARD)
+    monkeypatch.setattr(release, "loaded", lambda:services)
+    monkeypatch.setattr(release, "live", lambda:pytest.fail("前置拒絕不得碰現役"))
+    with pytest.raises(release.Stop):
+        release.prepare(tmp_path, {}, capacity_stop_handoff=True,
+                        attended_capacity_window="不准另開" if fault == "window" else None)

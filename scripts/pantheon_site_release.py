@@ -524,19 +524,33 @@ def promote(folder: Path, state: dict[str, Any], action: str, request: str, *ext
 
 def command_prepare(args: argparse.Namespace) -> None:
     with my_turn(args.release) as (folder, state):
-        need(state["step"] == "stopped", f"目前步驟是 {state['step']}，不能準備")
-        prepare(folder, state, attended_capacity_window=getattr(args, "attended_capacity_window", None))
+        handoff = getattr(args, "capacity_stop_handoff", False)
+        need(state["step"] == ("rehearsed" if handoff else "stopped"), f"目前步驟是 {state['step']}，不能準備")
+        options = {"capacity_stop_handoff": True} if handoff else {}
+        prepare(folder, state, attended_capacity_window=getattr(args, "attended_capacity_window", None), **options)
 
 
-def prepare(folder: Path, state: dict[str, Any], *, attended_capacity_window: str | None = None) -> None:
-    need(not loaded(), "服務沒有停妥")
+def prepare(folder: Path, state: dict[str, Any], *, attended_capacity_window: str | None = None,
+            capacity_stop_handoff: bool = False) -> None:
+    need(not (capacity_stop_handoff and attended_capacity_window is not None), "正式交接不得另開臨時窗口")
+    services = loaded()
+    need((set(services) == set(manifest.SERVICE_LABELS) and all(pid == "-" for pid in services.values()))
+         if capacity_stop_handoff else not services, "服務沒有停妥")
     current = live()
+    if capacity_stop_handoff:
+        from scripts import pantheon_capacity_stop_handoff as capacity_handoff
+        need(not capacity_handoff.inspect(current["data"])["closed"], "原事故已結案，不另開交接")
     if attended_capacity_window is not None:
         manifest.validate_attended_capacity_window(attended_capacity_window,
             Path(current["data"]["queue_root"]), Path(current["data"]["publisher_state_root"]))
     found = blockers(current)
     need(not found, "還有程序在碰執行目錄，先關掉再試：\n" + "\n".join(found))
     facts = as_rehearsed(state)
+    if capacity_stop_handoff:
+        backup = folder / "plists-before"
+        backup.mkdir(mode=0o700)
+        for label in manifest.SERVICE_LABELS:
+            shutil.copy2(AGENTS / f"{label}.plist", backup)
     source, actor = Path(current["promotion"]["source_repo"]), next_actor(current, facts["version"])
     transaction = Path(current["promotion"]["transaction_root"]).parent / f"release-v{facts['version']}-{datetime.now():%H%M%S}"
     need(not transaction.exists(), "交易編號已存在")
@@ -575,6 +589,11 @@ def prepare(folder: Path, state: dict[str, Any], *, attended_capacity_window: st
     if attended_capacity_window is not None:
         promotion.update(attended_capacity_window=attended_capacity_window, capacity_stop_handoff=False)
         quiesce.update(attended_capacity_window=attended_capacity_window, capacity_stop_handoff=False)
+    if capacity_stop_handoff:
+        for request in (promotion, quiesce):
+            request.pop("attended_capacity_window", None)
+            request["capacity_stop_handoff"] = True
+        quiesce["admission_mode"] = "passive"
     (folder / "request-promotion.json").write_text(json.dumps(promotion, ensure_ascii=False, indent=2))
     (folder / "request-quiesce.json").write_text(json.dumps(quiesce, ensure_ascii=False, indent=2))
     state = save(folder, version=facts["version"], sha=sha, base=facts["base"], actor=str(actor),
@@ -669,7 +688,9 @@ def main(argv: list[str] | None = None) -> int:
         if name == "stop":
             sub.add_argument("--timeout", type=int, default=1500)
         if name == "prepare":
-            sub.add_argument("--attended-capacity-window", help="已核資格且由操作員持有的限時窗口權杖")
+            admission = sub.add_mutually_exclusive_group()
+            admission.add_argument("--attended-capacity-window", help="已核資格且由操作員持有的限時窗口權杖")
+            admission.add_argument("--capacity-stop-handoff", action="store_true", help="沿已審事故正式交接，由原生交易停線")
     args = parser.parse_args(argv)
     try:
         args.action(args)
