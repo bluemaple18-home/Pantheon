@@ -2461,9 +2461,14 @@ def _pg_window_pair(request, old, new):
     cap = _pg_capacity_stop() if request.capacity_stop_handoff else None
     if cap and old.get("attended_capacity_window") is not None:
         _pg_require(request.controlled_quiesce and request.attended_capacity_window is None
-                    and old["manifest_digest"] == cap.D648_OLD_MANIFEST
-                    and old["attended_capacity_window"] == cap.D648_WINDOW
-                    and "attended_capacity_window" not in new, "d648 terminal manifest pair differs")
+                    and "attended_capacity_window" not in new, "terminal manifest pair differs")
+        if old["manifest_digest"] == cap.D648_OLD_MANIFEST or old["attended_capacity_window"] == cap.D648_WINDOW:
+            _pg_require(old["manifest_digest"] == cap.D648_OLD_MANIFEST
+                        and old["attended_capacity_window"] == cap.D648_WINDOW, "d648 terminal manifest pair differs")
+        else:
+            observed = cap.inspect(old, require_capacity=False)
+            _pg_require(not observed["closed"] and observed["authority"]["incident_id"] == runtime_manifest.FF9_CAPACITY_INCIDENT,
+                        "本次正式交接缺同事故關窗原件")
         return
     _pg_require(old.get("attended_capacity_window") is None
                 and new.get("attended_capacity_window") == request.attended_capacity_window,
@@ -2650,9 +2655,10 @@ def _pg_spec(request: PublisherGuardRequest, commands, *, receipt=None, restorin
         if published:
             _pg_capacity_stop_barrier(receipt, new)
         stop = _pg_capacity_stop_observation(new, allow_closed=published)
-        _pg_require((stop["authority"]["incident_id"] == runtime_manifest.ATTENDED_CAPACITY_INCIDENT)
+        _pg_require((stop["authority"]["incident_id"] in {
+                        runtime_manifest.ATTENDED_CAPACITY_INCIDENT, runtime_manifest.FF9_CAPACITY_INCIDENT})
                     == ("attended_capacity_window" in old), "terminal stop authority differs from old manifest")
-        if "attended_capacity_window" in old:
+        if stop["authority"]["incident_id"] == runtime_manifest.ATTENDED_CAPACITY_INCIDENT:
             _pg_require(request.new_manifest_path == request.transaction_root / runtime_manifest.D648_TARGET_NAME,
                         "terminal guard must resolve the same controller receipt after restart")
     elif closed_history is None:

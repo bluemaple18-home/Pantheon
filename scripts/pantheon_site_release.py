@@ -596,6 +596,8 @@ def prepare(folder: Path, state: dict[str, Any], *, attended_capacity_window: st
         quiesce["admission_mode"] = "passive"
     (folder / "request-promotion.json").write_text(json.dumps(promotion, ensure_ascii=False, indent=2))
     (folder / "request-quiesce.json").write_text(json.dumps(quiesce, ensure_ascii=False, indent=2))
+    for name in ("request-promotion.json", "request-quiesce.json"):
+        (folder / name).chmod(0o600)
     state = save(folder, version=facts["version"], sha=sha, base=facts["base"], actor=str(actor),
                  python=current["data"]["python_executable"])
     promote(folder, state, "quiesce", "request-quiesce.json")

@@ -48,6 +48,7 @@ RESTART_RESERVE_CAPACITY_INCIDENT = "capacity-027ad7125d0cc3455ca1"
 JA503_CAPACITY_INCIDENT = "capacity-2e2ad5a55b8d8aa215de"
 COORDINATOR_CAPACITY_INCIDENT = "capacity-39ecdc79a038aed61607"
 EB1B_CAPACITY_INCIDENT = "capacity-eb1b61f8c43fe1412da6"
+FF9_CAPACITY_INCIDENT = "capacity-ff9cfaa8650168b57669"
 
 
 class RuntimeManifestError(ValueError):
@@ -86,7 +87,7 @@ def _sync_attended_capacity_recovery(
     plists = incident.get("plists")
     terminal_window = incident.get("incident_id") == ATTENDED_CAPACITY_INCIDENT
     current_handoff = terminal_window or incident.get("incident_id") in {
-        FAILED_RESUME_CAPACITY_INCIDENT, RESTART_RESERVE_CAPACITY_INCIDENT, JA503_CAPACITY_INCIDENT, EB1B_CAPACITY_INCIDENT, COORDINATOR_CAPACITY_INCIDENT}
+        FAILED_RESUME_CAPACITY_INCIDENT, RESTART_RESERVE_CAPACITY_INCIDENT, JA503_CAPACITY_INCIDENT, EB1B_CAPACITY_INCIDENT, COORDINATOR_CAPACITY_INCIDENT, FF9_CAPACITY_INCIDENT}
     expected_result = "ATTENDED_FAILED_RESUME_HANDOFF" if current_handoff else "ATTENDED_POSTBOOT_RECONCILED"
     if terminal_window:
         expected_result = "ATTENDED_D648_TERMINAL_HANDOFF"
@@ -98,6 +99,8 @@ def _sync_attended_capacity_recovery(
         expected_result = "ATTENDED_DEFERRED_STOP_POSTBOOT_HANDOFF"
     if incident.get("incident_id") == COORDINATOR_CAPACITY_INCIDENT:
         expected_result = "ATTENDED_COORDINATOR_HANDOFF"
+    if incident.get("incident_id") == FF9_CAPACITY_INCIDENT:
+        expected_result = "ATTENDED_FF9_ORDINARY_HANDOFF"
     if current_handoff:
         # 沿用原 helper 的同事故權威與換版 proof；不另設放行開關。
         try:
@@ -366,7 +369,7 @@ def _assert_capacity_stop_not_pending(*, allow_recovery_probe: bool = False) -> 
             or "attended_recovery" in incident
             or incident.get("incident_id") in {
                 POSTBOOT_CAPACITY_INCIDENT, FAILED_RESUME_CAPACITY_INCIDENT, ATTENDED_CAPACITY_INCIDENT,
-                RESTART_RESERVE_CAPACITY_INCIDENT, JA503_CAPACITY_INCIDENT, EB1B_CAPACITY_INCIDENT, COORDINATOR_CAPACITY_INCIDENT}
+                RESTART_RESERVE_CAPACITY_INCIDENT, JA503_CAPACITY_INCIDENT, EB1B_CAPACITY_INCIDENT, COORDINATOR_CAPACITY_INCIDENT, FF9_CAPACITY_INCIDENT}
         ):
             if incident.get("incident_id") == ATTENDED_CAPACITY_INCIDENT:
                 try:
@@ -2021,16 +2024,20 @@ def main() -> int:
                     return False
                 if "attended_capacity_window" not in manifest:
                     from scripts import pantheon_capacity_stop_handoff as handoff
-                    receipt_path = args.barrier.parent / "publisher-guard-receipt.json"
                     if args.manifest.name == D648_TARGET_NAME:
                         receipt_path = args.manifest.with_name("publisher-guard-receipt.json")
-                    elif not receipt_path.exists():
-                        return False
                     else:
+                        # barrier 在共用 state，交易收據沿既有換版請求找，不能猜同一個 parent。
+                        request_path = args.manifest.parent.parent / "request-promotion.json"
+                        if not request_path.exists():
+                            return False
+                        request = _read_private_json(request_path, "capacity handoff request unreadable")
+                        if request.get("capacity_stop_handoff") is not True:
+                            return False
+                        receipt_path = Path(request["transaction_root"]) / "publisher-guard-receipt.json"
                         receipt = _read_private_json(receipt_path, "capacity handoff receipt unreadable")
                         plan = receipt.get("plan", {})
-                        if (not plan.get("request", {}).get("capacity_stop_handoff")
-                                or plan.get("guard_stop_authority", {}).get("incident_id") != handoff.FF9_PROOF.incident):
+                        if plan.get("guard_stop_authority", {}).get("incident_id") != FF9_CAPACITY_INCIDENT:
                             return False
                     try:
                         return handoff.terminal_guard_pending(args.manifest, manifest, receipt_path=receipt_path)

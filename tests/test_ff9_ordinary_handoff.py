@@ -130,3 +130,100 @@ def test_guard_parking_requires_exact_native_transaction(tmp_path, monkeypatch, 
     else:plan['request']['transaction_root']=str(tmp_path/'foreign')
     receipt=tmp_path/'publisher-guard-receipt.json';write(receipt,{'plan':plan,'plan_digest':cap.digest(plan)})
     with pytest.raises(cap.Preserve):cap.terminal_guard_pending(p,manifest,receipt_path=receipt)
+
+
+def test_native_window_pair_requires_same_closed_incident(monkeypatch):
+    from scripts import pantheon_content_runtime_promotion as promotion
+    request=SimpleNamespace(capacity_stop_handoff=True, controlled_quiesce=True, attended_capacity_window=None)
+    old={'manifest_digest':'a'*64,'attended_capacity_window':'原關閉窗口'}
+    observed={'closed':False,'authority':{'incident_id':cap.FF9_PROOF.incident}}
+    seen=[]
+    monkeypatch.setattr(cap,'inspect',lambda value,**kw:seen.append(value) or observed)
+    promotion._pg_window_pair(request,old,{})
+    assert seen == [old]
+    for fault in ('new_window','foreign','closed','uncontrolled'):
+        observed.update(closed=fault=='closed', authority={'incident_id':'capacity-foreign' if fault=='foreign' else cap.FF9_PROOF.incident})
+        request.controlled_quiesce=fault!='uncontrolled'
+        with pytest.raises(promotion.PromotionError):
+            promotion._pg_window_pair(request,old,{'attended_capacity_window':'不准另開'} if fault=='new_window' else {})
+
+
+def test_guard_resolves_native_receipt_from_release_request_not_shared_barrier(tmp_path, monkeypatch):
+    import types
+    rt=cap.runtime
+    release=tmp_path/'release';stage=release/'staged';stage.mkdir(parents=True)
+    manifest_path=stage/'formal-manifest.json';write(manifest_path,{'queue_root':str(tmp_path/'queue')})
+    transaction=tmp_path/'transactions'/'this';transaction.mkdir(parents=True)
+    state=tmp_path/'state';state.mkdir()
+    request_path=release/'request-promotion.json'
+    write(request_path,{'capacity_stop_handoff':True,'transaction_root':str(transaction)})
+    receipt_path=transaction/'publisher-guard-receipt.json'
+    write(receipt_path,{'plan':{'guard_stop_authority':{'incident_id':rt.FF9_CAPACITY_INCIDENT}}})
+    observed=[]
+    monkeypatch.setattr(cap,'terminal_guard_pending',lambda path,manifest,**kwargs:observed.append(kwargs['receipt_path']) or True)
+    node=next(n for n in ast.walk(ast.parse(Path(rt.__file__).read_text())) if isinstance(n,ast.FunctionDef) and n.name=='park_attended_guard')
+    namespace=dict(vars(rt));namespace.update(args=SimpleNamespace(service_label=rt.SERVICE_LABELS[-1],
+        manifest=manifest_path,barrier=state/'four-lane-activation.barrier'),state_root=state)
+    exec(compile(ast.Module(body=[node],type_ignores=[]),str(Path(rt.__file__)),'exec'),namespace)
+    assert namespace['park_attended_guard']({'queue_root':str(tmp_path/'queue')}) is True
+    assert observed == [receipt_path] and receipt_path.parent != state
+    write(request_path,{'capacity_stop_handoff':False,'transaction_root':str(transaction)})
+    assert namespace['park_attended_guard']({}) is False
+
+
+@pytest.mark.parametrize('finalizer_fault',[None,'over_budget','missing_baseline','foreign_plan'])
+def test_ff9_real_finalizer_and_real_normal_admission_share_one_proof(current_case,tmp_path,monkeypatch,finalizer_fault):
+    import time
+    from test_restart_reserve_handoff import test_completed_rollback_finalizer_and_real_runtime_reader_share_one_proof as chain
+    from scripts import pantheon_content_runtime_promotion as promotion
+    c=current_case
+    c.proof=SimpleNamespace(**vars(c.proof),completed_rollback=False,terminal_window=False,
+        reader=cap.guard._file_sha256(Path(cap.runtime.__file__)))
+    c.proof.mode='NATIVE_PROMOTION_FF9_POSTBOOT_OWNER';c.proof.result='ATTENDED_FF9_ORDINARY_HANDOFF'
+    monkeypatch.setattr(cap,'FF9_PROOF',c.proof)
+    resume_path=Path(c.incident['resume_action_receipt']['path'])
+    resume=json.loads(resume_path.read_bytes());journal=Path(resume['process_journal_path'])
+    lineage=json.loads(journal.read_bytes())
+    lineage.update(status='OBSERVED',sampled_at=cap.BOOT+200,active=[123],groups=[123],
+        processes={'123':{'birth':[cap.BOOT+150,0],'ppid':1,'pgid':123}})
+    write(journal,lineage)
+    c.proof.resume_journal=cap.guard._file_sha256(journal)
+    c.proof.original=cap.original_digest(c.incident)
+    source=cap.activation.capture_file_identity(journal)
+    monkeypatch.setattr(cap,'FF9_DEVICE',source['device'])
+    monkeypatch.setattr(cap,'_ff9_seal',lambda record:cap.activation.capture_file_identity(Path(record['path'])))
+    def witness():
+        expected={k:lineage[k] for k in ('processes','groups','seen_labels','active','resample_required')}
+        return {'epoch':{'device':source['device'],'volume_uuid':cap.FF9_VOLUME_UUID,'boot_uuid':cap.FF9_BOOT_UUID,
+                         'boot_epoch':c.proof.boot_epoch},'resume':cap.activation.capture_file_identity(resume_path),
+            'source':source,'source_sampled_at':lineage['sampled_at'],'cohort_sha256':cap.digest(expected),
+            'previous_active':lineage['active'],'process_count':1,'previous_processes':lineage['processes'],
+            'groups':lineage['groups'],'seen_labels':lineage['seen_labels'],'live':False,'current_pid_intersection':[]}
+    def boundary():
+        observed={'status':'OBSERVED','active':[],'resample_required':False,'processes':{},'groups':[],
+                  'seen_labels':list(cap.runtime.SERVICE_LABELS[:-1]),'sampled_at':time.time()}
+        return {**observed,'observation':observed,'previous_boot_lineage':witness()}
+    original_setattr=monkeypatch.setattr
+    def setattr_with_lineage(target,name,value,*args,**kwargs):
+        if target is cap and name=='_processes':value=lambda *a,**k:boundary()
+        return original_setattr(target,name,value,*args,**kwargs)
+    original_save=promotion._pg_save
+    def save(request,receipt):
+        if not any(e['action']=='capacity-previous-boot-observed' for e in receipt['events']):
+            observed=boundary()
+            receipt['events'].insert(0,{'action':'capacity-previous-boot-observed','outcome':'READBACK',
+                'boot_epoch':c.proof.boot_epoch,'process_boundary':observed,'proof_digest':cap.digest(observed)})
+        return original_save(request,receipt)
+    monkeypatch.setattr(promotion,'_pg_save',save)
+    proxy=SimpleNamespace(setattr=setattr_with_lineage,setenv=monkeypatch.setenv,delenv=monkeypatch.delenv)
+    chain(c,tmp_path,proxy,finalizer_fault)
+
+
+def test_current_bare_pass_without_formal_proof_stays_closed(tmp_path,monkeypatch):
+    write(tmp_path/'capacity-guard-state.json',{'status':'PASS','recovery_incident':{
+        'incident_id':cap.runtime.FF9_CAPACITY_INCIDENT,'status':'RECOVERED'}})
+    monkeypatch.setenv('PANTHEON_FORMAL_RUNTIME','1')
+    monkeypatch.setenv('PANTHEON_RUNTIME_SERVICE_LABEL',cap.runtime.SERVICE_LABELS[0])
+    monkeypatch.setenv('PANTHEON_RUNTIME_QUEUE_ROOT',str(tmp_path))
+    monkeypatch.delenv('PANTHEON_RUNTIME_MANIFEST',raising=False)
+    with pytest.raises(cap.runtime.RuntimeWorkBusy):cap.runtime._assert_capacity_stop_not_pending()

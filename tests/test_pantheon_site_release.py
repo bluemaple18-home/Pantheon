@@ -577,6 +577,7 @@ def test_正式容量交接沿原生被動停線且移除舊窗口(site, monkeyp
     quiesce=json.loads((folder/"request-quiesce.json").read_text())
     assert promotion["capacity_stop_handoff"] is quiesce["capacity_stop_handoff"] is True
     assert quiesce["admission_mode"] == "passive"
+    assert all((folder/name).stat().st_mode & 0o777 == 0o600 for name in ("request-promotion.json","request-quiesce.json"))
     assert "attended_capacity_window" not in promotion and "attended_capacity_window" not in quiesce
     assert site.calls == ["quiesce", "plan", "prepare"]
     assert len(list((folder/"plists-before").glob("*.plist"))) == len(release.manifest.SERVICE_LABELS)

@@ -1478,7 +1478,7 @@ def finalize(request, receipt, manifest, commands):
         if case.terminal_window or case.incident == FF9_PROOF.incident:
             prior_resume = activation.load_action_receipt(Path(incident["resume_action_receipt"]["path"]))
             historical_lineage = activation._load_boundary_record(Path(prior_resume["process_journal_path"]))
-            _epoch_event_evidence(receipt, [census, old_census, historical_census],
+            _epoch_event_evidence(receipt, [census, old_census] + ([historical_census] if case.terminal_window else []),
                                   historical_lineage, incident, expected_boot)
         require(incident["started_epoch"] <= old_census["observation"]["sampled_at"]
                 <= census["observation"]["sampled_at"] <= timestamp,
