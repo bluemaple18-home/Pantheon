@@ -2457,7 +2457,7 @@ def _pg_capacity_stop_match(manifest, authority, *, allow_closed=False, require_
     return observed
 
 
-def _pg_window_pair(request, old, new):
+def _pg_window_pair(request, old, new, *, receipt=None):
     cap = _pg_capacity_stop() if request.capacity_stop_handoff else None
     if cap and old.get("attended_capacity_window") is not None:
         _pg_require(request.controlled_quiesce and request.attended_capacity_window is None
@@ -2466,7 +2466,32 @@ def _pg_window_pair(request, old, new):
             _pg_require(old["manifest_digest"] == cap.D648_OLD_MANIFEST
                         and old["attended_capacity_window"] == cap.D648_WINDOW, "d648 terminal manifest pair differs")
         else:
-            observed = cap.inspect(old, require_capacity=False)
+            if receipt is not None and _pg_handoff_published(receipt):
+                observed = _pg_capacity_stop_observation(new, allow_closed=True, require_capacity=False)
+                _pg_require(observed["authority"]["incident_id"] == runtime_manifest.FF9_CAPACITY_INCIDENT,
+                            "結案重入不是本次事故")
+                if observed["closed"]:
+                    # 結案已換成新 PASS inode；不能拿舊窗口再讀現役收據。
+                    # 舊窗口仍須綁同交易原 manifest 與 finalize 前完整身分。
+                    plan = receipt["plan"]
+                    _, _, _, incident = cap._read_state(Path(new["queue_root"]))
+                    proof = incident["attended_recovery"]
+                    prior = plan["old_manifest"]
+                    _pg_require(proof["handoff"]["plan"] == plan
+                                and proof["handoff"]["plan_digest"] == receipt["plan_digest"] == _json_digest(plan)
+                                and _pg_activation().file_identity_matches(prior)
+                                and _pg_activation().load_action_receipt(Path(prior["path"])) == old,
+                                "結案重入的原 manifest 或交易漂移")
+                    dev, ino, raw, _, expires = runtime_manifest._attended_window_fields(old["attended_capacity_window"])
+                    fields = old["attended_capacity_window"].split(":")
+                    before = proof["before"]
+                    _pg_require(len(fields) == 6 and fields[5] == runtime_manifest.FF9_CAPACITY_INCIDENT
+                                and time.time() >= expires
+                                and before["path"] == str(Path(new["queue_root"]) / "capacity-guard-state.json")
+                                and (dev, ino, raw) == (before["device"], before["inode"], before["sha256"]),
+                                "結案重入的舊窗口與原件不符")
+                    return
+            observed = _pg_capacity_stop_observation(old, require_capacity=False)
             _pg_require(not observed["closed"] and observed["authority"]["incident_id"] == runtime_manifest.FF9_CAPACITY_INCIDENT,
                         "本次正式交接缺同事故關窗原件")
         return
@@ -2536,7 +2561,7 @@ def _pg_spec(request: PublisherGuardRequest, commands, *, receipt=None, restorin
         activation.capture_file_identity(path)
     old = _pg_load_manifest(request.old_manifest_path, commands)
     new = _pg_load_manifest(request.new_manifest_path, commands)
-    _pg_window_pair(request, old, new)
+    _pg_window_pair(request, old, new, receipt=receipt)
     helper = getattr(runtime_manifest, "activation_service_labels", None)
     labels = helper(new) if helper is not None else ()
     _pg_require(labels in (PUBGUARD_LABELS, runtime_manifest.SERVICE_LABELS, runtime_manifest.PUBLISHER_PAUSED_LABELS),

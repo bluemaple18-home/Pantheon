@@ -244,7 +244,7 @@ def test_replayed_restart_sample_cannot_move_baseline_after_bootstrap(completed_
 
 
 @pytest.mark.parametrize("finalizer_fault", [None, "over_budget", "missing_baseline", "foreign_plan"])
-def test_completed_rollback_finalizer_and_real_runtime_reader_share_one_proof(completed_rollback, tmp_path, monkeypatch, finalizer_fault):
+def test_completed_rollback_finalizer_and_real_runtime_reader_share_one_proof(completed_rollback, tmp_path, monkeypatch, finalizer_fault, separate_manifest=False):
     """原 finalizer→原事故判讀→正式准入均實跑；僅注入 OS/Git/未變的ACK感測。"""
     import time
     from scripts import pantheon_content_runtime_promotion as promotion
@@ -256,7 +256,8 @@ def test_completed_rollback_finalizer_and_real_runtime_reader_share_one_proof(co
     manifest = cap.runtime.build_manifest(actor_root=actor, queue_root=c.queue,
         publisher_state_root=Path(c.manifest["publisher_state_root"]), log_root=Path(c.manifest["log_root"]),
         identity="complete-rollback-next", generation="complete-rollback-next", actor_head=target)
-    manifest_path = root / "target.json"
+    manifest_path = (tmp_path / "release/staged/formal-manifest.json") if separate_manifest else root / "target.json"
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
     write(manifest_path, manifest)
     reader_sha = cap.guard._file_sha256(Path(cap.runtime.__file__))
     c.proof.reader = reader_sha
@@ -265,7 +266,7 @@ def test_completed_rollback_finalizer_and_real_runtime_reader_share_one_proof(co
     ready.mkdir()
     acknowledgements = {label: {"ack_digest": cap.digest(label)} for label in cap.runtime.SERVICE_LABELS}
     for label, ack in acknowledgements.items(): write(ready / (label + ".json"), ack)
-    barrier = root / "active.barrier"
+    barrier = (Path(manifest["publisher_state_root"]) / "four-lane-activation.barrier") if separate_manifest else root / "active.barrier"
     write(barrier, {"ack_digests": [a["ack_digest"] for a in acknowledgements.values()]})
     barrier_result = {"acknowledgements": list(acknowledgements.values())}
     monkeypatch.setattr(cap.runtime, "validate_barrier", lambda *a, **k: barrier_result)
@@ -289,13 +290,25 @@ def test_completed_rollback_finalizer_and_real_runtime_reader_share_one_proof(co
         if not path.exists(): write(path, {"Label": label})
         installed[label] = cap.activation.capture_file_identity(path)
     release = {"tag_ref": "refs/tags/v0.0.9", "tag_object_sha": "d" * 40, "tag_commit_sha": target}
-    plan = {"request": {"transaction_root": str(root), "capacity_stop_handoff": True},
+    plan = {"request": {"transaction_root": str(root), "capacity_stop_handoff": True, "new_manifest_path": str(manifest_path)},
         "guard_stop_authority": cap._authority(c.state, c.incident),
         "helpers": promotion._pg_helper_identities(request), "manifest": cap.activation.capture_file_identity(manifest_path),
         "manifest_digest": manifest["manifest_digest"], "actor_root": str(actor), "state_root": str(state),
         "target_labels": list(cap.runtime.SERVICE_LABELS), "shutdown_lease": lease,
         "ready_root": str(ready), "barrier": str(barrier),
         "staged_plists": installed, "release": release}
+    if separate_manifest:
+        old = deepcopy(c.manifest)
+        original = cap.activation.capture_file_identity(c.state)
+        opened = int(time.time()) - 2
+        old["attended_capacity_window"] = f"{original['device']}:{original['inode']}:{original['sha256']}:{opened}:{opened+1}:{c.incident['incident_id']}"
+        old["manifest_digest"] = cap.runtime._manifest_digest({k:v for k,v in old.items() if k != "manifest_digest"})
+        old_path = root / "old-manifest.json"
+        plan["old_manifest"] = write(old_path, old)
+        request.old_manifest_path = old_path
+        request.controlled_quiesce = True
+        request.attended_capacity_window = None
+        write(manifest_path.parent.parent / "request-promotion.json", plan["request"])
     receipt = {"plan": plan, "plan_digest": cap.digest(plan), "events": [],
         "permit_revoked": True, "ex_releases": [{"fd_closed": True}], "lease": lease}
     receipt["events"].append({"action": "source-push", "outcome": "READBACK", "target_sha": target,
@@ -322,6 +335,29 @@ def test_completed_rollback_finalizer_and_real_runtime_reader_share_one_proof(co
         assert argv == ["/usr/sbin/sysctl", "-n", "kern.boottime"]
         return SimpleNamespace(returncode=0, stderr="", stdout=f"{{ sec = {c.proof.boot_epoch}, usec = 0 }}")
     original = deepcopy(c.incident)
+    if separate_manifest:
+        import ast
+        rt = cap.runtime
+        node = next(n for n in ast.walk(ast.parse(Path(rt.__file__).read_text()))
+                    if isinstance(n, ast.FunctionDef) and n.name == "park_attended_guard")
+        namespace = dict(vars(rt))
+        namespace.update(args=SimpleNamespace(service_label=rt.SERVICE_LABELS[-1], manifest=manifest_path, barrier=barrier), state_root=state)
+        exec(compile(ast.Module(body=[node], type_ignores=[]), rt.__file__, 'exec'), namespace)
+        park_guard = namespace['park_attended_guard']
+        assert park_guard(manifest) is True
+        saved_plan = deepcopy(receipt["plan"])
+        saved_digest = receipt["plan_digest"]
+        for fault in ("new_manifest_path", "manifest", "transaction_root", "incident_id"):
+            receipt["plan"] = deepcopy(saved_plan)
+            if fault == "manifest": receipt["plan"]["manifest"]["inode"] += 1
+            elif fault == "incident_id": receipt["plan"]["guard_stop_authority"]["incident_id"] = "capacity-foreign"
+            else: receipt["plan"]["request"][fault] = str(tmp_path / "foreign")
+            receipt["plan_digest"] = cap.digest(receipt["plan"])
+            promotion._pg_save(request, receipt)
+            with pytest.raises(cap.Preserve):
+                cap.terminal_guard_pending(manifest_path, manifest, receipt_path=root / "publisher-guard-receipt.json")
+        receipt["plan"] = saved_plan; receipt["plan_digest"] = saved_digest
+        promotion._pg_save(request, receipt)
     if finalizer_fault is not None:
         if finalizer_fault == "over_budget":
             monkeypatch.setattr(cap.guard, "_snapshot", lambda *a, **k: sample(
@@ -341,6 +377,20 @@ def test_completed_rollback_finalizer_and_real_runtime_reader_share_one_proof(co
     assert closed["restart_measurement"] == original["restart_measurement"]
     assert closed["attempts_started"] == 1 and closed["automatic_recovery_authorized"] is False
     assert cap.original_digest(closed) == c.proof.original
+    if separate_manifest:
+        assert park_guard(manifest) is False
+        promotion._pg_window_pair(request, old, manifest, receipt=receipt)
+        for fault in ("old_window", "before", "new_window"):
+            changed_old = deepcopy(old); changed_new = deepcopy(manifest)
+            saved_result = deepcopy(result)
+            if fault == "old_window": changed_old["attended_capacity_window"] += ":foreign"
+            elif fault == "before":
+                result["recovery_incident"]["attended_recovery"]["before"]["inode"] += 1
+                write(c.state, result)
+            else: changed_new["attended_capacity_window"] = old["attended_capacity_window"]
+            with pytest.raises(promotion.PromotionError):
+                promotion._pg_window_pair(request, changed_old, changed_new, receipt=receipt)
+            result = saved_result; write(c.state, result)
     monkeypatch.setenv("PANTHEON_FORMAL_RUNTIME", "1")
     monkeypatch.setenv("PANTHEON_RUNTIME_SERVICE_LABEL", cap.runtime.SERVICE_LABELS[0])
     monkeypatch.setenv("PANTHEON_RUNTIME_QUEUE_ROOT", str(c.queue))
@@ -348,6 +398,7 @@ def test_completed_rollback_finalizer_and_real_runtime_reader_share_one_proof(co
     before = c.state.read_bytes()
     cap.runtime._assert_capacity_stop_not_pending()
     assert c.state.read_bytes() == before
+    closed = result["recovery_incident"]
     closed["attended_recovery"]["restart_measurement"]["measured_restart_bytes"] += 1
     write(c.state, result)
     with pytest.raises(cap.runtime.RuntimeWorkBusy):

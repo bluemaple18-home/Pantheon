@@ -586,6 +586,9 @@ def prepare(folder: Path, state: dict[str, Any], *, attended_capacity_window: st
         "staged_plists": [str(folder / "staged" / Path(path).name) for path in current["promotion"]["staged_plists"]]}
     quiesce = current["quiesce"] | {"old_manifest_path": str(current["manifest"]), "transaction_root": str(transaction),
                                     "admission_mode": "operator_stopped"}
+    for request in (promotion, quiesce):
+        request.pop("attended_capacity_window", None)
+        request["capacity_stop_handoff"] = False
     if attended_capacity_window is not None:
         promotion.update(attended_capacity_window=attended_capacity_window, capacity_stop_handoff=False)
         quiesce.update(attended_capacity_window=attended_capacity_window, capacity_stop_handoff=False)

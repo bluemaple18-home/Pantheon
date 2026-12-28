@@ -207,6 +207,16 @@ def sh(cwd, *command):
                           check=True, capture_output=True, text=True).stdout.strip()
 
 
+@pytest.fixture(autouse=True)
+def 禁止單元測試觸碰實機launchctl(monkeypatch):
+    original = subprocess.run
+    def isolated(argv, *args, **kwargs):
+        command = argv[0] if isinstance(argv, (tuple, list)) else str(argv).split()[0]
+        assert Path(command).name != "launchctl", "換版單元測試不得觸碰原生 launchctl"
+        return original(argv, *args, **kwargs)
+    monkeypatch.setattr(subprocess, "run", isolated)
+
+
 @pytest.fixture
 def site(tmp_path, monkeypatch):
     """真的 Git：遠端、淺層檔庫（與正式相同）、工作目錄、要上線的分支；只有服務與換版工具是假的。"""
@@ -251,6 +261,12 @@ def site(tmp_path, monkeypatch):
     monkeypatch.setattr(release, "AGENTS", agents)
     monkeypatch.setattr(release, "live", lambda: current)
     monkeypatch.setattr(release, "loaded", dict)
+    original_run = release.run
+    def fake_control(*command, **kwargs):
+        if command and Path(command[0]).name == "launchctl":
+            return ""
+        return original_run(*command, **kwargs)
+    monkeypatch.setattr(release, "run", fake_control)
     monkeypatch.setattr(release, "blockers", lambda current: [])
     monkeypatch.setattr(release, "write_staged", lambda *a, **k: staged / "new.json")
     monkeypatch.setattr(release, "promote", lambda folder, state, action, *a: calls.append(action) or {"plan_digest": "d"})
@@ -593,3 +609,32 @@ def test_正式交接前提錯誤不碰服務或版本(tmp_path, monkeypatch, fa
     with pytest.raises(release.Stop):
         release.prepare(tmp_path, {}, capacity_stop_handoff=True,
                         attended_capacity_window="不准另開" if fault == "window" else None)
+
+
+@pytest.mark.parametrize("old_window", [False, True])
+def test_正式交接後下一次一般換版不繼承交接模式(site, old_window):
+    folder = rehearse(); stop(folder)
+    current = release.live()
+    for request in (current["promotion"], current["quiesce"]):
+        request["capacity_stop_handoff"] = True
+        if old_window: request["attended_capacity_window"] = "舊窗口不得繼承"
+    release.command_prepare(options(folder))
+    promotion=json.loads((folder/"request-promotion.json").read_text())
+    quiesce=json.loads((folder/"request-quiesce.json").read_text())
+    assert promotion["capacity_stop_handoff"] is quiesce["capacity_stop_handoff"] is False
+    assert "attended_capacity_window" not in promotion and "attended_capacity_window" not in quiesce
+    assert quiesce["admission_mode"] == "operator_stopped"
+
+
+def test_換版測試不得碰實機launchctl(site,monkeypatch):
+    original = subprocess.run
+    native=[]
+    def isolated(*args,**kwargs):
+        argv=args[0]
+        if Path(argv[0]).name == "launchctl":
+            native.append(argv)
+            raise AssertionError("測試越界呼叫實機 launchctl")
+        return original(*args,**kwargs)
+    monkeypatch.setattr(subprocess,"run",isolated)
+    folder=rehearse();stop(folder)
+    assert native == []

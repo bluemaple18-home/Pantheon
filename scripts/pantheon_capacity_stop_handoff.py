@@ -456,7 +456,9 @@ def terminal_guard_pending(manifest_path, manifest, *, receipt_path=None):
     plan = receipt["plan"]
     require(receipt["plan_digest"] == digest(plan)
             and plan["request"]["capacity_stop_handoff"] is True
-            and Path(plan["request"]["transaction_root"]) == manifest_path.parent
+            and (Path(plan["request"]["transaction_root"]) == manifest_path.parent
+                 if plan["guard_stop_authority"]["incident_id"] == runtime.ATTENDED_CAPACITY_INCIDENT
+                 else Path(plan["request"].get("new_manifest_path", "")) == manifest_path)
             and activation.capture_file_identity(manifest_path) == plan["manifest"]
             and plan["manifest_digest"] == manifest["manifest_digest"]
             and receipt_path == Path(plan["request"]["transaction_root"]) / "publisher-guard-receipt.json"

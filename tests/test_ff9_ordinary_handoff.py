@@ -216,7 +216,7 @@ def test_ff9_real_finalizer_and_real_normal_admission_share_one_proof(current_ca
         return original_save(request,receipt)
     monkeypatch.setattr(promotion,'_pg_save',save)
     proxy=SimpleNamespace(setattr=setattr_with_lineage,setenv=monkeypatch.setenv,delenv=monkeypatch.delenv)
-    chain(c,tmp_path,proxy,finalizer_fault)
+    chain(c,tmp_path,proxy,finalizer_fault,separate_manifest=True)
 
 
 def test_current_bare_pass_without_formal_proof_stays_closed(tmp_path,monkeypatch):
