@@ -269,6 +269,9 @@ def _available_snapshot(bytes_used: int = 100 * guard.MIB) -> dict[str, object]:
         "swap_used_bytes": 0,
         "swap_available": True,
         "swap_error": None,
+        "service_swap_used_bytes": 0,
+        "service_swap_available": True,
+        "service_swap_error": None,
     }
 
 
@@ -2223,9 +2226,8 @@ def test_delayed_restart_peak_gates_each_resource_dimension(
             + 1
         )
     else:
-        snapshots[-1]["swap_used_bytes"] = (
-            guard.RECOVERY_SWAP_GROWTH_LIMIT_BYTES + 1
-        )
+        snapshots[-1]["service_swap_used_bytes"] = guard.RECOVERY_SWAP_GROWTH_LIMIT_BYTES + 1
+        snapshots[-1]["swap_used_bytes"] = guard.RECOVERY_SWAP_GROWTH_LIMIT_BYTES + 1
     samples = iter(snapshots)
     monkeypatch.setattr(
         guard,
@@ -2348,7 +2350,7 @@ def test_failed_stabilization_without_exclusive_rollback_lease_stays_unknown(
     assert result["status"] == "OPERATOR_REQUIRED"
     incident = result["recovery_incident"]
     assert incident["authorization_blocker"] == "partial_recovery_rollback_unknown"
-    assert incident["rollback"] == {
+    assert {k: incident["rollback"][k] for k in ("status", "services", "reason")} == {
         "status": "ROLLBACK_UNKNOWN",
         "services": {},
         "reason": "runtime_shutdown_lease_unavailable",
@@ -6332,7 +6334,7 @@ def test_real_shared_child_lease_preserves_original_rollback(tmp_path, monkeypat
             assert bootouts and loaded is False
         else:
             assert 0.12 <= elapsed < 5
-            assert incident["rollback"] == {"status": "ROLLBACK_UNKNOWN", "services": {},
+            assert {k: incident["rollback"][k] for k in ("status", "services", "reason")} == {"status": "ROLLBACK_UNKNOWN", "services": {},
                 "reason": "runtime_shutdown_lease_unavailable"}
             assert not incident.get("rollback_action_receipt")
             assert bootouts == [] and loaded is True

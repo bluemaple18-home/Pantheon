@@ -310,6 +310,9 @@ def _guard_command_kind(command: list[str]) -> str:
         and command[2] in targets
     ) or command == ["launchctl", "print-disabled", domain]:
         return "observe"
+    if (len(command) == 3 and command[:2] == ["/usr/bin/vmmap", "-summary"]
+            and re.fullmatch(r"[1-9][0-9]*", command[2])):
+        return "observe"
     if command == ["sysctl", "-n", "vm.swapusage"] or (
         len(command) == 5
         and command[:4] == ["ps", "-o", "pid=,rss=", "-p"]
@@ -506,11 +509,43 @@ def _file_identity(path: Path) -> dict[str, Any]:
         raise OSError(str(error)) from error
 
 
+def _kernel_boot_time_ns() -> int | None:
+    """直接讀本機核心開機時間；未知時不提供跨開機裝置編號相容。"""
+    if sys.platform != "darwin":
+        return None
+    class Timeval(ctypes.Structure):
+        _fields_ = [("seconds", ctypes.c_long), ("microseconds", ctypes.c_int32)]
+    try:
+        query = ctypes.CDLL(None, use_errno=True).sysctlbyname
+        query.argtypes = (ctypes.c_char_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_size_t),
+                          ctypes.c_void_p, ctypes.c_size_t)
+        query.restype = ctypes.c_int
+        value = Timeval()
+        size = ctypes.c_size_t(ctypes.sizeof(value))
+        if query(b"kern.boottime", ctypes.byref(value), ctypes.byref(size), None, 0) != 0:
+            return None
+        if size.value != ctypes.sizeof(value) or value.seconds <= 0 or not 0 <= value.microseconds < 1000000:
+            return None
+        epoch = value.seconds * 1000000000 + value.microseconds * 1000
+        return epoch if epoch <= time.time_ns() else None
+    except (AttributeError, OSError):
+        return None
+
+
 def _same_file_identity(expected: object) -> bool:
-    return runtime_activation.file_identity_matches(
-        expected,
-        require_private=False,
-    )
+    if runtime_activation.file_identity_matches(expected, require_private=False):
+        return True
+    if not runtime_activation.valid_file_identity_record(expected):
+        return False
+    boot = _kernel_boot_time_ns()
+    if boot is None or boot <= expected["mtime_ns"]:
+        return False
+    try:
+        observed = runtime_activation.capture_file_identity(Path(expected["path"]), require_private=False)
+    except runtime_activation.RuntimeActivationError:
+        return False
+    # 僅核心重開機後重配的 device 可變；SHA／inode／mtime／大小等全欄不變。
+    return observed["device"] != expected["device"] and observed == {**expected, "device": observed["device"]}
 
 
 def _valid_file_identity_record(value: object) -> bool:
@@ -1076,6 +1111,43 @@ def _service_rss_snapshot(
             "absent_labels": absent,
         },
     }
+
+
+def _process_swap_bytes(pid: int, runner: Runner = _run) -> dict[str, Any]:
+    """只讀該程序可寫區的置換量；程序消失或無權觀測不推認為零。"""
+    unavailable = {"value": None, "available": False, "error": "process_swap_unknown"}
+    if type(pid) is not int or pid <= 0:
+        return unavailable
+    result = runner(["/usr/bin/vmmap", "-summary", str(pid)])
+    if result.returncode != 0 or re.search(r"^Process:.*\[" + str(pid) + r"\]\s*$", result.stdout, re.MULTILINE) is None:
+        return unavailable
+    matches = re.findall(r"^Writable regions:.*?\bswapped_out=([0-9]+(?:\.[0-9]+)?)([BKMGTP])\(", result.stdout, re.MULTILINE)
+    if len(matches) != 1:
+        return unavailable
+    number, unit = matches[0]
+    return {"value": math.ceil(float(number) * (1024 ** "BKMGTP".index(unit))),
+            "available": True, "error": None}
+
+
+def _service_swap_bytes(rss: dict[str, Any], runner: Runner = _run) -> dict[str, Any]:
+    """與 RSS 使用同一批正式 label／PID，前後重驗拓樸，拒絕混入整機讀數。"""
+    unavailable = {"value": None, "available": False, "error": "service_swap_identity_unknown"}
+    identity = rss.get("identity", {})
+    loaded = identity.get("loaded_labels")
+    if rss.get("available") is not True or not isinstance(loaded, list):
+        return unavailable
+    total = 0
+    for item in loaded:
+        if item.get("label") not in SERVICE_LABELS or type(item.get("pid")) is not int:
+            return unavailable
+        swap = _process_swap_bytes(item["pid"], runner)
+        if swap["available"] is not True:
+            return swap
+        check = runner(["launchctl", "print", f"gui/{os.getuid()}/{item['label']}"])
+        if check.returncode != 0 or re.findall(r"^\s*pid = ([1-9][0-9]*)\s*$", check.stdout, re.MULTILINE) != [str(item["pid"])]:
+            return unavailable
+        total += swap["value"]
+    return {"value": total, "available": True, "error": None}
 
 
 class _DarwinSwapUsage(ctypes.Structure):
@@ -1911,6 +1983,7 @@ def _snapshot(
         else:
             rss = _service_rss_bytes(runner)
         swap = _swap_used_bytes(runner)
+    service_swap = _service_swap_bytes(rss, runner)
     total_bytes = sum(item[0] for item in measured)
     total_file_count = sum(item[1] for item in measured)
     return {
@@ -1928,6 +2001,9 @@ def _snapshot(
         "rss_available": rss["available"],
         "rss_error": rss["error"],
         "rss_identity": rss["identity"],
+        "service_swap_used_bytes": service_swap["value"],
+        "service_swap_available": service_swap["available"],
+        "service_swap_error": service_swap["error"],
         "swap_used_bytes": swap["value"],
         "swap_available": swap["available"],
         "swap_error": swap["error"],
@@ -2483,6 +2559,8 @@ def _collect_capacity_tick(
         telemetry_gaps.append("rss_telemetry_unknown")
     if current.get("swap_available") is not True:
         telemetry_gaps.append("swap_telemetry_unknown")
+    if current.get("service_swap_available") is not True:
+        telemetry_gaps.append("service_swap_telemetry_unknown")
 
     elapsed = max(1.0, timestamp - previous_sampled_epoch)
     # 成長率只看常駐量：單輪發文交易工作區會在量測根內短暫出現數百 MB，
@@ -2518,9 +2596,9 @@ def _collect_capacity_tick(
         reasons.append("no_stabilization_within_recovery_window")
 
     current_rss = current.get("rss_bytes")
-    current_swap = current.get("swap_used_bytes")
+    current_swap = current.get("service_swap_used_bytes")
     previous_rss = previous.get("rss_bytes")
-    previous_swap = previous.get("swap_used_bytes")
+    previous_swap = previous.get("service_swap_used_bytes")
     rss_growth = (
         int(current_rss) - int(previous_rss)
         if current_rss is not None and previous_rss is not None
@@ -2531,6 +2609,7 @@ def _collect_capacity_tick(
         if current_swap is not None and previous_swap is not None
         else 0
     )
+    # 全機 swap 只保留觀測，停線必須同時有本服務 RSS 與本服務置換增量。
     memory_risk = rss_growth > MEMORY_STEP_BYTES and swap_growth > MEMORY_STEP_BYTES
     memory_streak = int(previous.get("memory_streak", 0)) + 1 if memory_risk else 0
     if memory_streak >= 2:
@@ -3028,12 +3107,13 @@ def _check_once_state_locked(
                 timeout_seconds=RECOVERY_SHUTDOWN_TIMEOUT_SECONDS,
             ):
                 return rollback_and_require_operator(candidate, failure)
-        except formal_runtime.RuntimeWorkBusy:
+        except formal_runtime.RuntimeWorkBusy as error:
             candidate["recovery_failure"] = failure
             candidate["rollback"] = {
                 "status": "ROLLBACK_UNKNOWN",
                 "services": {},
                 "reason": "runtime_shutdown_lease_unavailable",
+                "lock_observation": getattr(error, "lock_observation", {"status": "UNKNOWN"}),
             }
             return operator_required(
                 "partial_recovery_rollback_unknown",
@@ -3051,6 +3131,7 @@ def _check_once_state_locked(
         baseline_bytes = baseline.get("bytes")
         baseline_rss = baseline.get("rss_bytes")
         baseline_swap = baseline.get("swap_used_bytes")
+        baseline_service_swap = baseline.get("service_swap_used_bytes")
         row = {
             "sample_index": len(rows),
             "sampled_epoch": timestamp,
@@ -3071,6 +3152,11 @@ def _check_once_state_locked(
                 max(0, int(current["rss_bytes"]) - int(baseline_rss))
                 if isinstance(baseline_rss, int)
                 and isinstance(current.get("rss_bytes"), int)
+                else None
+            ),
+            "service_swap_growth_bytes": (
+                max(0, int(current["service_swap_used_bytes"]) - int(baseline_service_swap))
+                if type(baseline_service_swap) is int and type(current.get("service_swap_used_bytes")) is int
                 else None
             ),
             "swap_growth_bytes": (
@@ -3096,6 +3182,7 @@ def _check_once_state_locked(
         max_project_growth = high_water("project_growth_bytes")
         max_rss_growth = high_water("rss_growth_bytes")
         max_swap_growth = high_water("swap_growth_bytes")
+        max_service_swap_growth = high_water("service_swap_growth_bytes")
         measured_restart_bytes = (
             max(max_admission_drop, max_project_growth)
             if isinstance(max_admission_drop, int)
@@ -3122,6 +3209,8 @@ def _check_once_state_locked(
             "pre_swap_used_bytes": baseline_swap,
             "post_swap_used_bytes": current.get("swap_used_bytes"),
             "swap_growth_bytes": max_swap_growth,
+            "service_swap_growth_bytes": max_service_swap_growth,
+            "swap_scope": "service_labels",
             "stop_floor_bytes": stop_floor,
             "rss_growth_limit_bytes": RECOVERY_RSS_GROWTH_LIMIT_BYTES,
             "swap_growth_limit_bytes": RECOVERY_SWAP_GROWTH_LIMIT_BYTES,
@@ -3142,8 +3231,9 @@ def _check_once_state_locked(
             <= int(candidate.get("restart_projected_bytes", RECOVERY_PROJECTED_RESTART_BYTES))
             and isinstance(max_rss_growth, int)
             and max_rss_growth <= RECOVERY_RSS_GROWTH_LIMIT_BYTES
-            and isinstance(max_swap_growth, int)
-            and max_swap_growth <= RECOVERY_SWAP_GROWTH_LIMIT_BYTES
+            and current.get("service_swap_available") is True
+            and isinstance(max_service_swap_growth, int)
+            and max_service_swap_growth <= RECOVERY_SWAP_GROWTH_LIMIT_BYTES
         )
         return measurement, post_safe
 

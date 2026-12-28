@@ -1142,6 +1142,8 @@ def retired_maintenance_resources(binding, reference=None):
             command[0] = '/usr/sbin/sysctl'
         elif command[0] == 'ps':
             command[0] = '/bin/ps'
+        elif command[0] == '/usr/bin/vmmap':
+            pass
         else:
             raise RuntimeActivationError('maintenance telemetry command outside original guard')
         return subprocess.run(command, capture_output=True, text=True, timeout=5)
@@ -1152,15 +1154,17 @@ def retired_maintenance_resources(binding, reference=None):
                  and sample['value'] >= 0 and sample.get('error') is None,
                  f'maintenance {name} telemetry UNKNOWN')
     _require(rss['value'] == 0, 'maintenance RSS indicates an active service')
+    controller_swap = guard._process_swap_bytes(os.getpid(), run)
+    _require(controller_swap.get('available') is True, 'maintenance controller swap UNKNOWN')
     own = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     _require(type(own) is int and own > 0, 'maintenance controller RSS UNKNOWN')
     limits = {'rss_growth_bytes': guard.RECOVERY_RSS_GROWTH_LIMIT_BYTES,
               'swap_growth_bytes': guard.RECOVERY_SWAP_GROWTH_LIMIT_BYTES}
     if reference is not None:
         _require(own - reference['controller_rss_bytes'] <= limits['rss_growth_bytes']
-                 and swap['value'] - reference['swap']['value'] <= limits['swap_growth_bytes'],
+                 and controller_swap['value'] - reference['controller_swap']['value'] <= limits['swap_growth_bytes'],
                  'maintenance RSS/swap growth stop-loss')
-    return {'rss': rss, 'swap': swap, 'controller_rss_bytes': own,
+    return {'rss': rss, 'swap': swap, 'controller_swap': controller_swap, 'controller_rss_bytes': own,
             'limits': limits, 'purpose': binding['purpose']}
 
 

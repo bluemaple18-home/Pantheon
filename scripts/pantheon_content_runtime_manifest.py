@@ -322,7 +322,7 @@ def _configured_attended_capacity_manifest() -> dict[str, Any] | None:
     return manifest
 
 
-def _assert_capacity_stop_not_pending() -> None:
+def _assert_capacity_stop_not_pending(*, allow_recovery_probe: bool = False) -> bool | None:
     """Guard 已持久化待停機時，拒絕新的正式工作入口。"""
     if os.environ.get("PANTHEON_FORMAL_RUNTIME") != "1" or os.environ.get(
         "PANTHEON_RUNTIME_SERVICE_LABEL"
@@ -388,6 +388,12 @@ def _assert_capacity_stop_not_pending() -> None:
             os.close(descriptor)
     if status in {"STOPPING", "STOP_FAILED", "OPERATOR_REQUIRED", "ROLLBACK_IN_PROGRESS"}:
         raise RuntimeWorkBusy("capacity stop is unresolved; new work is closed")
+    if status in {"RECOVERY_PENDING", "RECOVERY_IN_PROGRESS", "RECOVERY_VERIFYING"}:
+        # 啟動探測只核對程式身分與 barrier；恢復驗證完成之前禁止領取真實工作。
+        if allow_recovery_probe:
+            return True
+        raise RuntimeWorkBusy("capacity recovery is unverified; new work is closed")
+    return False
 
 
 @contextmanager
@@ -573,6 +579,27 @@ def stopped_exact_publish_lease(queue: Path, state: Path, run_id: str, proof: Pa
         yield receipt
 
 
+def _runtime_lock_observation(path: Path) -> dict[str, Any]:
+    """逾時時只讀該鎖的開檔程序；未證明持鎖時保留為 opener，不臆稱根因。"""
+    try:
+        result = subprocess.run(["/usr/sbin/lsof", "-Fpcfl", str(path)],
+                                capture_output=True, text=True, timeout=2, check=False)
+        rows: list[dict[str, Any]] = []
+        current: dict[str, Any] | None = None
+        for line in result.stdout.splitlines():
+            if line.startswith("p") and line[1:].isdigit():
+                current = {"pid": int(line[1:]), "command": None, "locks": []}
+                rows.append(current)
+            elif current is not None and line.startswith("c"):
+                current["command"] = line[1:]
+            elif current is not None and line.startswith("l"):
+                current["locks"].append(line[1:])
+        return {"status": "OBSERVED" if result.returncode in (0, 1) else "UNKNOWN",
+                "path": str(path), "openers": rows[:64], "returncode": result.returncode}
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return {"status": "UNKNOWN", "path": str(path), "error": type(error).__name__}
+
+
 @contextmanager
 def runtime_shutdown_lease(
     state_root: Path,
@@ -610,9 +637,9 @@ def runtime_shutdown_lease(
                 break
             except BlockingIOError as error:
                 if time.monotonic() >= deadline:
-                    raise RuntimeWorkBusy(
-                        "runtime work did not quiesce before shutdown deadline"
-                    ) from error
+                    busy = RuntimeWorkBusy("runtime work did not quiesce before shutdown deadline")
+                    busy.lock_observation = _runtime_lock_observation(path)
+                    raise busy from error
                 time.sleep(min(poll_seconds, max(0.0, deadline - time.monotonic())))
         _verify_work_lease(fd, path)
         context_token = _SHUTDOWN_LEASE.set(fd)
@@ -2006,13 +2033,14 @@ def main() -> int:
 
             capacity_guard_ready = False
             try:
-                with runtime_work_lease(state_root) as lease_fd:
+                with _shared_runtime_lock(state_root) as lease_fd:
+                    recovery_probe = _assert_capacity_stop_not_pending(allow_recovery_probe=True)
                     manifest = load_and_validate_runtime()
                     acknowledge_and_wait(manifest)
                     os.environ["PANTHEON_RUNTIME_ACTIVATION_TOKEN"] = str(
                         args.barrier
                     )
-                    if args.activation_only:
+                    if args.activation_only or recovery_probe:
                         return activation_only_result(manifest)
                     if args.service_label == "com.pantheon.content-capacity-guard":
                         if os.environ.get("PANTHEON_RUNTIME_WORK_LEASE_FD") is not None:
@@ -2049,16 +2077,19 @@ def main() -> int:
                     return activation_only_result(manifest)
                 # ACK／barrier 不代表 Guard 已解除；原准入若仍拒絕就讓本次 wrapper 排空。
                 try:
-                    _assert_capacity_stop_not_pending()
+                    _assert_capacity_stop_not_pending(allow_recovery_probe=True)
                 except RuntimeWorkBusy:
                     return 75
                 while True:
                     try:
                         capacity_guard_ready = False
-                        with runtime_work_lease(state_root) as lease_fd:
+                        with _shared_runtime_lock(state_root) as lease_fd:
+                            recovery_probe = _assert_capacity_stop_not_pending(allow_recovery_probe=True)
                             manifest = load_and_validate_runtime()
                             validate_barrier(args.barrier, manifest)
                             validate_execution_python_identity(manifest, command)
+                            if recovery_probe:
+                                return activation_only_result(manifest)
                             os.environ["PANTHEON_RUNTIME_ACTIVATION_TOKEN"] = str(
                                 args.barrier
                             )

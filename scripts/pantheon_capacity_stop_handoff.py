@@ -24,7 +24,7 @@ INCIDENT = "capacity-9cda989bd741e1446ef5"
 ORIGINAL = "5a0a6a78711916a5f782a7519dde9965cc01d3b300a8b6f8533b34da7aec552b"
 JOURNAL = "1b04af8d139be9dff90b543e76cce5e71ebaefa3afef9ca1d6091266f3f0bdcd"
 READER = "35439ee7ccd7a6e535c30f18e2bb2acb8d473f203e1e16224569c980400d7250"
-GUARD_CODE = "f731a00095039b13b72011a2d39a05a74a36febb8e2c5fe4dfbdcbc282322b79"
+GUARD_CODE = "91f99c3344f333bffdffb6f83351c46e581c87ae19a6a5c04ae5d56b0cdf28dd"
 STOP_JOURNAL = "1a9183ae872a646cff13114a5d0e2a3e0691a3282197caf1e89c9978517e2ee6"
 BOOT = 1796025651
 PUBLISHER = runtime.SERVICE_LABELS[0]
@@ -1267,14 +1267,14 @@ def _restart_measurement(receipt, manifest, *, complete=True):
         phases = {row.get("phase") for row in rows}
         require({"after-bootstrap:" + label for label in runtime.SERVICE_LABELS} <= phases
                 and rows[-1].get("phase") == "finalize", "七服務啟動後量測未齊")
-    fields = ("admission_available_bytes", "bytes", "file_count", "rss_bytes", "swap_used_bytes", "disk_total_bytes")
+    fields = ("admission_available_bytes", "bytes", "file_count", "rss_bytes", "swap_used_bytes", "service_swap_used_bytes", "disk_total_bytes")
     for row in rows:
         sample = row.get("sample", {})
         require(row.get("outcome") == "READBACK" and row.get("plan_digest") == receipt["plan_digest"]
                 and row.get("manifest_digest") == manifest["manifest_digest"]
                 and row.get("incident_id") == incident_id
                 and all(type(sample.get(key)) is int and sample[key] >= 0 for key in fields)
-                and all(sample.get(key) is True for key in ("capacity_available", "rss_available", "swap_available")),
+                and all(sample.get(key) is True for key in ("capacity_available", "rss_available", "swap_available", "service_swap_available")),
                 "同交易啟動量測未知或身分不符")
         floor = max(guard.HOST_RESERVE_MIN_BYTES, (sample["disk_total_bytes"] + 9) // 10)
         require(sample["disk_total_bytes"] > 0 and sample["bytes"] <= guard.MAX_BYTES
@@ -1287,11 +1287,12 @@ def _restart_measurement(receipt, manifest, *, complete=True):
     measured = max(drop, peak("bytes"))
     require(measured <= guard.RECOVERY_PROJECTED_RESTART_BYTES
             and peak("rss_bytes") <= guard.RECOVERY_RSS_GROWTH_LIMIT_BYTES
-            and peak("swap_used_bytes") <= guard.RECOVERY_SWAP_GROWTH_LIMIT_BYTES,
+            and peak("service_swap_used_bytes") <= guard.RECOVERY_SWAP_GROWTH_LIMIT_BYTES,
             "新啟動量測仍超出原預留")
     return {"samples": rows, "measured_restart_bytes": measured,
             "projected_restart_bytes": guard.RECOVERY_PROJECTED_RESTART_BYTES,
-            "rss_growth_bytes": peak("rss_bytes"), "swap_growth_bytes": peak("swap_used_bytes")}
+            "rss_growth_bytes": peak("rss_bytes"), "swap_growth_bytes": peak("swap_used_bytes"),
+            "service_swap_growth_bytes": peak("service_swap_used_bytes"), "swap_scope": "service_labels"}
 
 
 def record_restart_sample(request, receipt, manifest, phase):

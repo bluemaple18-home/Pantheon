@@ -107,7 +107,8 @@ def test_completed_rollback_keeps_missing_or_changed_proofs_closed(completed_rol
 def sample(**changes):
     return {"bytes": 100, "file_count": 10, "disk_total_bytes": 200 * cap.guard.GIB,
         "admission_available_bytes": 80 * cap.guard.GIB, "rss_bytes": 0, "swap_used_bytes": 0,
-        "capacity_available": True, "rss_available": True, "swap_available": True, **changes}
+        "capacity_available": True, "rss_available": True, "swap_available": True,
+        "service_swap_used_bytes": 0, "service_swap_available": True, **changes}
 
 
 def transaction(c, tmp_path):
@@ -139,7 +140,7 @@ def test_original_transaction_records_new_restart_proof_without_changing_inciden
 @pytest.mark.parametrize("change", [
     {"admission_available_bytes": 80 * cap.guard.GIB - cap.guard.RECOVERY_PROJECTED_RESTART_BYTES - 1},
     {"rss_bytes": cap.guard.RECOVERY_RSS_GROWTH_LIMIT_BYTES + 1},
-    {"swap_used_bytes": cap.guard.RECOVERY_SWAP_GROWTH_LIMIT_BYTES + 1},
+    {"service_swap_used_bytes": cap.guard.RECOVERY_SWAP_GROWTH_LIMIT_BYTES + 1},
     {"rss_available": False}, {"bytes": cap.guard.MAX_BYTES + 1},
     {"file_count": cap.guard.MAX_FILE_COUNT + 1}, {"admission_available_bytes": None},
 ])
