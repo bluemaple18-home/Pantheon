@@ -51,8 +51,8 @@ function initCardLight() {
 }
 
 // 沿既有 producer 注入查詢函式，瀏覽器不再載入全站 registry。
-export function projectArticleHubCards(articles, { getArticlePath, getProductThemeRecord }) {
-  return pickLatestArticles(articles).map((article, position) => {
+export function projectArticleHubCards(articles, { getArticlePath, getProductThemeRecord, limit = ARTICLE_HUB_DISPLAY_LIMIT }) {
+  return pickBalancedArticles(articles, limit).map((article, position) => {
     const productTheme = getProductThemeRecord(article.product);
     return {
       position,

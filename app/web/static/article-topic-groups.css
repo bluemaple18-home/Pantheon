@@ -78,3 +78,82 @@
   margin: 0;
   font-size: 20px;
 }
+
+/* 使用首頁四系列各自的圖騰與色票。主要入口、子主題與跨系列索引分層。 */
+.article-topic-index {
+  padding-block: clamp(18px, 3vw, 36px);
+  gap: 18px;
+  border-top: 1px solid var(--rf-gold-line);
+  color: var(--rf-ink);
+}
+.article-topic-index h2 { font-size: clamp(21px, 2.4vw, 30px); letter-spacing: .04em; }
+.article-topic-index nav { display: grid; gap: 18px; }
+.topic-directory-tiles, .topic-directory-list {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 195px), 1fr)); gap: 12px;
+}
+.topic-directory-tile {
+  position: relative; isolation: isolate; overflow: hidden; min-width: 0;
+  padding: 16px 18px; border: 1px solid rgba(var(--rf-accent-rgb), .36); border-radius: 12px;
+  background: linear-gradient(125deg, rgba(var(--rf-accent-rgb), .13), transparent 80%), rgba(10, 14, 24, .78);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.05);
+}
+.topic-directory-tile .topic-motif {
+  display: block; width: 52px; height: 52px; margin: 0 0 10px;
+  background: linear-gradient(120deg, var(--rf-gold-bright), var(--rf-accent));
+  -webkit-mask: var(--rf-motif) center / contain no-repeat;
+  mask: var(--rf-motif) center / contain no-repeat;
+}
+.topic-tile-title, .topic-directory-link {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  min-height: 42px; color: var(--rf-ink); text-decoration: none;
+}
+.topic-tile-title { font-size: 20px; font-weight: 650; }
+.topic-tile-title small, .topic-directory-link small {
+  font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--rf-soft); white-space: nowrap;
+}
+.topic-directory-link { border-top: 1px solid var(--rf-hair); font-size: 15px; }
+.topic-directory-list { column-gap: 24px; row-gap: 0; }
+.topic-directory-list a { min-height: 46px; }
+.topic-tile-title:hover, .topic-directory-link:hover { color: var(--rf-gold-bright); text-decoration: underline; text-underline-offset: 4px; }
+.topic-directory-tile:focus-within { border-color: var(--rf-accent); }
+.topic-directory-tags { display: flex; flex-wrap: wrap; gap: 3px 16px; margin-block: 10px; }
+:is(.articles-hub-screen, .article-screen) .topic-directory-tags a.ui-chip {
+  display: inline-flex; min-height: 36px; align-items: center; padding: 2px 0;
+  border: 0; border-bottom: 1px solid var(--rf-gold-line); border-radius: 0;
+  background: transparent; box-shadow: none; color: var(--rf-gold-bright);
+}
+@media (max-width: 600px) {
+  .topic-directory-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .topic-directory-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; }
+  .topic-directory-tile { padding: 10px 12px; }
+  .topic-tile-title { flex-wrap: wrap; column-gap: 6px; font-size: 17px; }
+  .topic-directory-link { flex-wrap: wrap; gap: 2px 6px; }
+  .topic-directory-tile .topic-motif { width: 40px; height: 40px; margin-bottom: 2px; }
+  .topic-directory-tags a.ui-chip { min-height: 44px; }
+}
+
+/* 同一個類型入口同時提供短預覽與完整文章清單。 */
+.archive-preview-directory { display: grid; gap: 12px; }
+.archive-preview-grid { display: grid; gap: 8px; align-items: start; grid-template-columns: repeat(auto-fit, minmax(min(100%, 285px), 1fr)); }
+.archive-preview-heading { margin: 18px 0 2px; color: var(--rf-accent); }
+.archive-preview summary { min-height: 48px; }
+.archive-preview[open] { border-color: var(--rf-gold-line); }
+.archive-preview .article-link-list { display: grid; grid-template-columns: 1fr; margin: 0; padding: 0 16px; }
+.archive-preview .archive-preview-all { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 16px; color: var(--rf-gold-bright); text-decoration: none; }
+.archive-preview .archive-preview-all:hover { text-decoration: underline; text-underline-offset: 4px; }
+body.article-screen .archive-preview .article-link-list { margin-inline: 16px; padding-inline: 0; }
+@media (max-width: 720px) {
+  /* 頁首圖騰超出容器的光暈只在頁首內呈現，避免收合時整頁橫移。 */
+  body.article-screen:has(.archive-preview-directory) .article-page-header { overflow: clip; }
+}
+
+/* 有正式延伸閱讀時，側欄僅顯示該組連結。 */
+.article-sidebar:has([data-article-related]:not([hidden])) .archive-reading { display:none; }
+.article-screen .archive-reading > a { display:block; padding:10px 0; border-top:1px solid var(--rf-hair); color:var(--rf-ink); text-decoration:none; line-height:1.6; }
+.article-screen .archive-reading > a:hover { color:var(--rf-accent); text-decoration:underline; }
+
+/* 每篇文章在正文及類型連結後提供該篇的延伸閱讀。 */
+.article-page > [data-article-related] { grid-column: 1 / -1; }
+.article-page > [data-article-related] .article-link-list {
+  display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,230px),1fr)); gap: 8px 22px;
+}

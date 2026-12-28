@@ -84,3 +84,16 @@ def test_reject_duplicate_and_foreign_urls(tmp_path):
         f'<urlset xmlns="{SITEMAP_NS}"><url><loc>https://example.org/a</loc></url></urlset>')
     with pytest.raises(ValueError):
         split_sitemap(tmp_path)
+
+
+def test_new_locale_appears_with_first_page(tmp_path, monkeypatch):
+    from scripts import build_pages_seo
+
+    monkeypatch.setattr(build_pages_seo, "LOCALES", (*LOCALES, "fr"))
+    for paths in (["/articles"], ["/articles", "/fr/articles"]):
+        write_source(tmp_path, paths)
+        split_sitemap(tmp_path)
+        index = ET.parse(tmp_path / "sitemap-index.xml")
+        indexed = [n.text for n in index.findall("s:sitemap/s:loc", NS)]
+        assert (f"{SITE_ORIGIN}/sitemap-fr.xml" in indexed) == (len(paths) == 2)
+    assert locations(tmp_path / "sitemap-fr.xml") == [f"{SITE_ORIGIN}/fr/articles"]

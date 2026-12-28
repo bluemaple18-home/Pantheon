@@ -1,5 +1,8 @@
 // Pantheon 質感外衣：會回應手指與捲動的星圖背景＋跟手反光。不改頁面內容與排版。
 {
+const pageScene = document.body.dataset.familyScene;
+const familyKinds = {fortune: 0, personality: 1, tarot: 2, astro: 3};
+const familyKind = familyKinds[document.body.dataset.productTheme] ?? 1;
 const calm=matchMedia('(prefers-reduced-motion: reduce)').matches,$$=q=>[...document.querySelectorAll(q)];
 const dm=(a,b,k,dt)=>a+(b-a)*(1-Math.exp(-k*dt)),cl=(x,a,b)=>x<a?a:x>b?b:x;
 // 反光層
@@ -118,6 +121,15 @@ function place(){
  const m=W<=820, r=Math.min(W/390,1.25);
  OT=Math.max(H*2.2,1900);
  // 依首頁的空白區落點，讓各語系標題換行或控制列折行時仍保有操作空間。
+ let L;
+ if (pageScene) {
+  // 內頁沿兩側放置該產品的原始圖層，正文、搜尋與右欄保留清楚的中央區。
+  const sprite = [0, 1, 4, 2][familyKind];
+  const scale = pageScene === 'product' ? 1 : pageScene === 'topic' ? .82 : .62;
+  const radius = (m ? 58 : 105) * scale;
+  L = [[familyKind, sprite, W*.97, H*.23, radius, .6, .15, -.25, .12],
+       [familyKind, familyKind === 2 ? 6 : sprite, W*.025, H*.91, radius*.76, .42, -.25, .18, -.21]];
+ } else {
  const bounds=el=>el.getBoundingClientRect();
  const copy=bounds(document.querySelector('.content-hero-copy'));
  const box=bounds(vis);
@@ -128,7 +140,7 @@ function place(){
  const first=copy.left+copy.width*.26, second=copy.left+copy.width*.76;
  const above=top+gap, below=copy.bottom+scrollY+Math.min(112,Math.max(70, gap+12));
  const s=Math.min(92,copy.width*.165,gap*.94);
- const L=m?[
+ L=m?[
   [0,0,edge,high,38*r,.55,.12,-.24,0],
   [3,2,W-edge,high,38*r,.59,.14,.17,0],
   [1,1,edge,low,35*r,.49,-.16,.16,0],
@@ -147,6 +159,7 @@ function place(){
  if(!m)L.push([0,0,W*.93,1070,161,.52,.28,-.38,0],[2,5,W*.064,1140,58,.68,.23,.4,-.15],
  [1,1,W*.95,1540,144,.57,-.34,-.43,0],[3,2,W*.05,1560,152,.48,.36,.34,0],[2,7,W*.935,1320,55,.68,.23,-.34,.13]);
 
+ }
  const previous=OB;
  OB=L.map(([k,e,x,y,s,z,rx,ry,rz],i)=>({k,e,x,y,s,z,rx,ry,rz,X:rx,Y:ry,fl:0,w:0,a:0,i,goal:0})).sort((a,b)=>a.z-b.z);
  for (const b of OB) {
@@ -268,9 +281,10 @@ function sky(){let s=7;const rnd=()=>(s=(s*16807)%2147483647)/2147483647,c=Math.
  const seen=new Set();nodes.forEach((a,i)=>{nodes.map((b,j)=>[j,Math.hypot(a.x-b.x,Math.min(Math.abs(a.y-b.y),HH-Math.abs(a.y-b.y)))]).filter(e=>e[0]!==i&&e[1]<150).sort((x,y)=>x[1]-y[1]).slice(0,i%3?2:3).forEach(([j])=>{const k=i<j?i+'_'+j:j+'_'+i;if(!seen.has(k)){seen.add(k);links.push([i,j])}})})}
 function size(){const w0=W;W=cv.clientWidth||innerWidth;H=cv.clientHeight||innerHeight;D=Math.min(devicePixelRatio||1,1.5)*q;cv.width=W*D|0;cv.height=H*D|0;if(vis){const r=vis.getBoundingClientRect();orb={x:r.left+r.width/2,y:r.top+scrollY+r.height/2,r:Math.min(r.width,r.height)*.44}}if(txt.length){const b=txt.map(e=>e.getBoundingClientRect());tr=[Math.min(...b.map(r=>r.left)),Math.min(...b.map(r=>r.top))+scrollY,Math.max(...b.map(r=>r.right)),Math.max(...b.map(r=>r.bottom))+scrollY]}if(U){if(w0!==W||!nodes.length)sky();place();grid()}}
 size();
-new ResizeObserver(size).observe(document.querySelector('.content-hero'));
+const hero = document.querySelector('.content-hero,.archive-hero,.article-page-header');
+if (hero) new ResizeObserver(size).observe(hero);
 addEventListener('resize',size);
-if(!U){
+if(!U && !pageScene){
  // 不支援 WebGL 時保留原刻紋，以靜態畫布顯示
  const layer=document.createElement('canvas');
  layer.id='pantheon-sky';layer.style.position='absolute';layer.setAttribute('aria-hidden','true');
@@ -332,7 +346,7 @@ function move(e,start){
  illuminate(el);
  if(start){
   // 前景連結優先，保留瀏覽器的垂直捲動、縮放與點擊
-  const item=el.closest('a,button,summary')?null:OB.slice().reverse().find(b=>{
+  const item=el.closest('a,button,summary,input,select,textarea,label')?null:OB.slice().reverse().find(b=>{
    const X=(x-b.cx)/b.s,Y=(y-b.cy)/b.s;
    return b.k===2?Math.abs(X)<1.08&&Math.abs(Y)<1.77:X*X+Y*Y<1.1;
   });
@@ -381,7 +395,7 @@ if(!calm&&U){
 }
 
 function wave(x,y,s){if(calm)s*=.5;waves.push({x,y,t:0,s});if(waves.length>3)waves.shift();still=0;ink(x-6,y,x+6,y,0,0,s*.62,52);en=Math.max(en,1)}
-const INK=[[1.,.30,.14],[1.,.58,.18],[.40,.22,1.],[.03,.64,.58]],Q=[];let hue=1;const KD={fortune:0,personality:1,tarot:2,astro:3};const turn=el=>{
+const INK=[[1.,.30,.14],[1.,.58,.18],[.40,.22,1.],[.03,.64,.58]],Q=[];let hue=pageScene ? familyKind : 1;const KD=familyKinds;const turn=el=>{
  const a=el?.closest?.('[data-product-theme],.topbar-actions a');
  const key=a?.dataset.productTheme||a?.pathname?.split('/').filter(Boolean).pop();
  P.kd=Object.hasOwn(KD,key)?KD[key]:-1;
@@ -414,13 +428,22 @@ function stars2(dt){let o=0;const HH=H+120,put=(x,y,a,b,c,k)=>{buf[o++]=x;buf[o+
 let hand=null,next=1.25;const auto=dt=>{if(calm||P.on>0||still>50)return;if(!hand&&T>next){if(next>2)turn();const first=next<2,l=Math.random()<.5;hand={t:0,d:first?2.1:2.6,s:first?.52:.38,y:first?(W<760?.28:.27):.22+Math.random()*.5,w:first?.055:.08+Math.random()*.10,r:first?1:l?1:-1,ph:first?0:Math.random()*6}}
  if(hand){const f=t=>{const u=t/hand.d,x=hand.r>0?u:1-u;return[W*(-.05+1.1*x),H*(hand.y+hand.w*Math.sin(u*6.6+hand.ph))]},a=f(hand.t);hand.t+=dt;const b=f(hand.t);P.x=b[0];P.y=b[1];P.vx=(b[0]-a[0])/dt*.6;P.vy=(b[1]-a[1])/dt*.6;ink(...a,...b,P.vx*1.25,P.vy*1.25,.07+hand.s*.11,W<700?44:62);if(hand.t>hand.d){hand=null;next=T+5.5}}};
 let ac=0,an=0,base=0,lock=false;
+let motionPaused = false;
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+if (pageScene) reducedMotion.addEventListener('change', () => {
+ if (!reducedMotion.matches && motionPaused && U) {
+  motionPaused = false;
+  requestAnimationFrame(frame);
+ }
+});
 function frame(t){
+ if (pageScene && reducedMotion.matches) { motionPaused = true; return; }
  if(gl.isContextLost())return; if(!calm)requestAnimationFrame(frame);if(document.hidden){last=t;return}const raw=(t-last)/1000||.016;last=t;const dt=cl(raw,.004,.04);T+=dt;still+=dt;n++;fps=fps*.95+.05/raw;
  const ds=scrollY-sy;sy=scrollY;sv=dm(sv,cl(ds/dt,-5200,5200),Math.abs(ds)>.5?16:5,dt);if(Math.abs(ds)>.5)still=0;
  if(grip)P.on=2.2;else P.on-=dt;P.vx*=Math.exp(-dt*9);P.vy*=Math.exp(-dt*9);
  if(P.on>0){hand=null;next=Math.max(next,T+3.2);const mx=P.tx-P.px,my=P.ty-P.py,m=Math.hypot(mx,my);if(m>.4){P.vx=mx/dt;P.vy=my/dt;const sp=Math.hypot(P.vx,P.vy);ink(P.px,P.py,P.tx,P.ty,P.vx*.85,P.vy*.85,cl(.12+sp/5000,.12,.42),W<700?46:60);P.px=P.tx;P.py=P.ty}
   P.x=grip?P.tx:dm(P.x,P.tx,32,dt);P.y=grip?P.ty:dm(P.y,P.ty,32,dt)}
- else{auto(dt);if(!hand&&!calm){P.x=dm(P.x,W*(.5+.42*Math.sin(calm?1:T*.31)),1.2,dt);P.y=dm(P.y,H*(.42+.26*Math.sin(calm?1:T*.23+1)),1.2,dt)}}
+ else{if(!pageScene)auto(dt);if(!hand&&!calm){P.x=dm(P.x,W*(.5+.42*Math.sin(calm?1:T*.31)),1.2,dt);P.y=dm(P.y,H*(.42+.26*Math.sin(calm?1:T*.23+1)),1.2,dt)}}
  // 捲動的慣性也會帶起水流
  if(!calm&&Math.abs(sv)>240&&Math.abs(ds)>.5){const k=cl(Math.abs(sv)/2600,0,1);for(const f of[.16,.84]){const x=W*(f+.10*Math.sin(T*2.3+f*9)),y=H*(.5+.34*Math.sin(T*1.7+f*5));ink(x,y,x,y-ds*.5,60*Math.sin(T*4+f*7),-sv*.42,.06+k*.16,W<700?48:66)}}
 

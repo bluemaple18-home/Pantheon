@@ -17,7 +17,7 @@ TYPES = terms.MBTI_TYPES
 
 def make_article(web, path, title, paragraphs, *, locale="zh-Hant", tags=(), related=(), dated=True):
     content = {"title": title, "locale": locale, "canonicalPath": path, "productThemeLabel": "人格",
-               "uiMessages": {"related": "延伸閱讀"},
+               "uiMessages": {"related": "延伸閱讀", "faq": "常見問題"},
                "bodySections": [{"heading": "段落", "paragraphs": list(paragraphs)}],
                "displayTagLinks": [{"label": t, "href": f"/topics/{t}"} for t in tags],
                "relatedLinks": [{"label": "舊", "href": h, "kind": "延伸閱讀"} for h in related]}
@@ -123,7 +123,7 @@ def test_主題頁列出全部文章並分組(web):
 def test_入口文章列出該主題全部文章_隱藏區塊與待補齊字樣移除(web):
     links.apply_internal_links(web)
     entry, _ = read(web, "/articles/personality/personality-0007")
-    section = entry[entry.index("article-entity-links"):entry.index("</article>")]
+    section = entry.split("article-entity-links", 1)[1].split("</section>", 1)[0]
     assert section.count("<li>") == 31
     markup, _ = read(web, "/articles/personality/personality-0032")
     assert "待真實資料補齊" not in markup and "data-prerender-internal-links" not in markup
@@ -212,3 +212,20 @@ console.log(JSON.stringify([
 ]));""" % source[start:end]
     result = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True)
     assert json.loads(result.stdout) == [["😀 ", ["/a", "INFJ"], "好"], ["INFJ"], ["INFJ"]]
+
+
+@pytest.mark.parametrize("locale,card,card_key,palace", [
+    ("zh-Hant", "錢幣侍者", "tarot:pentacles-10", "事業宮"),
+    ("en", "page of pentacles", "tarot:pentacles-10", "Career Palace"),
+    ("ja", "金貨のペイジ", "tarot:pentacles-10", "官禄宮"),
+    ("ko", "펜타클 시종", "tarot:pentacles-10", "관록궁"),
+    ("es", "Sota de Oros", "tarot:pentacles-10", "Palacio de la Carrera"),
+    ("th", "ไพ่ Page of Pentacles", "tarot:pentacles-10", "เรือนการงาน"),
+])
+def test_六語系原始標籤可獨立提供分類(locale, card, card_key, palace):
+    from scripts.article_tag_archives import memberships
+    for family, label, expected in (("tarot", card, card_key.replace(":", "-")),
+                                    ("fortune", palace, "ziwei-palace-career")):
+        content = {"title": "…", "displayTags": [], "tags": [label], "product": family}
+        article = links.Article("/x", Path(), locale, content, family, 1)
+        assert set(memberships(article)) == {expected}

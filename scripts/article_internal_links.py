@@ -14,15 +14,19 @@ import re
 from typing import Any
 
 try:
+    from scripts import article_archive_names as names
     from scripts import article_link_terms as T
+    from scripts.pantheon_locales import SITE_LOCALES
 except ModuleNotFoundError:  # 直接以檔案路徑執行時
+    from pantheon_locales import SITE_LOCALES
+    import article_archive_names as names
     import article_link_terms as T  # type: ignore[no-redef]
 
 MAX_INLINE = 4
 GENERAL = ("love", "career", "wealth", "interpersonal", "life-direction")
 MAX_RELATED = 5
 MIN_INLINE = 2
-STYLESHEET = "/static/article-topic-groups.css?v=1"
+STYLESHEET = "/static/article-topic-groups.css?v=5"
 HYDRATION = re.compile(r'(<script type="application/json" id="article-hydration">)(.*?)(</script>)', re.S)
 BODY = re.compile(r'(<section class="article-body"[^>]*data-article-body[^>]*>)(.*?)(</section>)', re.S)
 RELATED = re.compile(r'(<section class="article-related[^>]*data-article-related[^>]*><h2>[^<]*</h2><ul[^>]*>)(.*?)(</ul></section>)', re.S)
@@ -65,15 +69,7 @@ def title_entities(article: Article, terms: dict[str, re.Pattern[str]]) -> list[
             found.append((match.start() + 1, f"mbti:{match[1]}"))
         found += [(m.start(), key) for key, rx in terms.items() if key.startswith("mbti:") for m in rx.finditer(title)]
     if article.category == "tarot":
-        found += [(m.start(), key) for key, rx in terms.items() if key.startswith("tarot:") for m in rx.finditer(title)]
-        if not found:
-            # 大牌名稱有些是一般名詞，只在塔羅文章、且標題沒有小牌時才判定。
-            majors = [(m.start(), -len(m[0]), f"tarot:major-{i}")
-                      for i, forms in enumerate(T.cells(T.MAJORS, locale))
-                      for m in re.finditer(T.alternation(forms, locale), title)]
-            if majors:
-                start, _, key = min(majors)
-                found.append((start, key))
+        found.extend((0, key) for key in names.cards_in(title, locale))
     if article.category == "astrology":
         found += [(m.start(), key) for key, rx in terms.items() if key.startswith("sign:") for m in rx.finditer(title)]
         if locale == "zh-Hant" and not found:
@@ -93,12 +89,12 @@ def title_entities(article: Article, terms: dict[str, re.Pattern[str]]) -> list[
                 found.append((match.start(), f"planet:{index}"))
     if article.category == "fortune":
         for index, forms in enumerate(T.cells(T.STARS, locale)):
-            for match in re.finditer(T.alternation(forms, locale), title):
+            for match in re.finditer(T.alternation(forms, locale), title, re.I):
                 if locale in ("zh-Hant", "ja") and title[match.end():match.end() + 2] in ("斗數", "斗数"):
                     continue
                 if index == 12 and re.search(T.BAZI_HINT[locale], title):
                     continue  # 八字也有「七殺」，不是同一件事
-                if index == 0 and re.match(r" ?[Dd]ou", title[match.end():]):
+                if index == 0 and re.match(r"\s*(?:dou|astrology)", title[match.end():], re.I):
                     continue
                 if locale == "ko" and title[match.end():match.end() + 2] == "두수":
                     continue
@@ -570,12 +566,20 @@ def apply_internal_links(web: Path) -> dict[str, int]:
                        f"<h2>{esc(heading)}</h2>{link_list(sorted(listing, key=rank))}</section>")
             markup = insert_before_article_end(markup, section)
             totals["entries"] += 1
+        related_section = RELATED.search(markup)
+        if related_section:
+            # 所有正式文章的延伸閱讀收在文章末尾；保留同一個可供 hydration 使用的節點。
+            markup = insert_before_article_end(markup[:related_section.start()] + markup[related_section.end():],
+                                               related_section[0])
+            faq_label = esc(article.content["uiMessages"]["faq"])
+            markup = re.sub(r'(<aside class="article-sidebar" aria-label=")[^"]+(")',
+                            lambda m: m[1] + faq_label + m[2], markup, count=1)
         outputs[article.file] = add_stylesheet(MISSING_DATE.sub("", HIDDEN.sub("", markup)))
 
     for key, file in pages.items():
         locale, _ = key
         markup, match = markups[key], BODY.search(markups[key])
-        if not match or not members[key]:
+        if not match or (not members[key] and key[1] not in ("ziwei", "bazi")):
             continue
         heading = re.search(r"<h2>.*?</h2>", match[2], re.S)
         blocks = "".join(group_block(anchor, group_label(anchor, locale, items[0]), items, locale, len(groups[key]) <= 3)
@@ -590,9 +594,14 @@ def apply_internal_links(web: Path) -> dict[str, int]:
     for file, locale, category in hub_pages(web):
         markup = file.read_text(encoding="utf-8")
         section = hub_section(locale, category, members, groups, names)
-        anchor = '<section class="content-topic-panel" id="editorial-policy"'
-        if section and markup.count(anchor) == 1:
-            markup = add_stylesheet(markup.replace(anchor, section + anchor, 1))
+        if category:
+            markup = product_reading_order(markup, locale, category, section)
+        else:
+            anchor = '<section class="content-topic-panel" id="editorial-policy"'
+            if section and markup.count(anchor) == 1:
+                markup = markup.replace(anchor, section + anchor, 1)
+        if section:
+            markup = add_stylesheet(markup)
             totals["hubs"] += 1
         outputs[file] = HIDDEN.sub("", markup)
 
@@ -640,25 +649,148 @@ def topic_name(markup: str, locale: str) -> str:
     return title.replace(" 相關文章", "").replace("相關文章", "") if locale == "zh-Hant" else title.split(":", 1)[-1].strip()
 
 
+# 四個產品是主導覽；讀者情境可橫跨產品，但不能決定產品有哪些子類型。
+PRODUCT_TOPICS = {"fortune": ("fortune", "ziwei", "bazi"), "personality": ("personality", "mbti"),
+                  "tarot": ("tarot", "upright", "reversed"), "astro": ("astrology",)}
+
+
+DIRECTORY_LABELS = {
+    "zh-Hant": ("閱讀情境", "命格索引", "人格類型", "塔羅牌索引", "星座索引"),
+    "en": ("Reading themes", "Destiny index", "Personality types", "Tarot card index", "Zodiac index"),
+    "ja": ("関心テーマ", "命格一覧", "性格タイプ", "タロットカード一覧", "星座一覧"),
+    "ko": ("관심 주제", "명격 목록", "성격 유형", "타로 카드 목록", "별자리 목록"),
+    "es": ("Temas de lectura", "Índice de destinos", "Tipos de personalidad", "Índice de cartas", "Índice zodiacal"),
+    "th": ("ประเด็นที่สนใจ", "ดัชนีชะตา", "ประเภทบุคลิกภาพ", "ดัชนีไพ่ทาโรต์", "ดัชนีราศี"),
+}
+
+
+PRODUCT_READING_LABELS = {
+    "zh-Hant": ("最新文章", "全站閱讀情境", "找我的人格類型", "查看{index}", "{name}主題總覽"),
+    "en": ("Latest articles", "Site-wide reading themes", "Find my personality type", "Browse: {index}", "{name} topic overview"),
+    "ja": ("最新記事", "サイト全体のテーマ", "自分の性格タイプを探す", "{index}を見る", "{name}の総合ガイド"),
+    "ko": ("최신 글", "사이트 전체 관심 주제", "내 성격 유형 찾기", "{index} 보기", "{name} 주제 모음"),
+    "es": ("Artículos recientes", "Temas de todo el sitio", "Buscar mi tipo de personalidad", "Explorar: {index}", "Guía de {name}"),
+    "th": ("บทความล่าสุด", "ประเด็นจากทั้งเว็บไซต์", "ค้นหาประเภทบุคลิกภาพของฉัน", "ดู{index}", "รวมเรื่อง{name}"),
+}
+FORTUNE_METHODS = {
+    "zh-Hant": ("紫微斗數", "八字"), "en": ("Zi Wei Dou Shu", "BaZi"),
+    "ja": ("紫微斗数", "四柱推命"), "ko": ("자미두수", "사주"),
+    "es": ("Zi Wei Dou Shu", "BaZi"), "th": ("จื่อเวยโต่วซู", "ปาจื้อ"),
+}
+
+PRODUCT_INDEX_LABEL = {"fortune": 1, "personality": 2, "tarot": 3, "astro": 4}
+
+
+def product_reading_order(markup, locale, category, directory):
+    """產品識別、文章與索引各自使用獨立區塊，所有文章依原順序列出。"""
+    latest = PRODUCT_READING_LABELS[locale][0]
+    markup = re.sub(r'<div class="content-hero-actions ui-actions"[^>]*>.*?</div>', "", markup, count=1, flags=re.S)
+    markup = re.sub(r'<nav class="content-hub-grid"[^>]*>.*?</nav>', "", markup, count=1, flags=re.S)
+    aside = re.search(r'<aside class="content-topic-panel[^"]*"[^>]*>.*?</aside>', markup, re.S)
+    if aside:
+        markup = markup[:aside.start()] + markup[aside.end():]
+    intro = re.search(r'<div class="content-hero">\s*<div class="content-hero-copy">.*?'
+                      r'<span class="content-title-line">(.*?)</span>.*?</h2>\s*'
+                      r'<p>(.*?)</p>\s*</div>\s*</div>', markup, re.S)
+    if not intro:
+        raise ValueError(f"缺少產品導讀：{locale}/{category}")
+    subtitle, description = intro.groups()
+    markup = markup[:intro.start()] + markup[intro.end():]
+    markup = markup.replace('aria-labelledby="content-home-title"', 'aria-labelledby="product-name"', 1)
+    if directory:
+        rail = f'<aside class="product-reading-rail" aria-label="{esc(T.UI[locale]["topics"])}">{directory}</aside>'
+        start = '<section class="article-entry-section"'
+        end = r'(<!-- END GENERATED ARTICLE HUB CARDS -->\s*</div>\s*</section>)'
+        if markup.count(start) != 1 or not re.search(end, markup):
+            raise ValueError("產品閱讀區結構不完整")
+        markup = markup.replace(start, '<div class="product-reading-layout">' + rail + start, 1)
+        markup = re.sub(end, r'\1</div>', markup, count=1)
+    if 'class="home-article-card"' not in markup:
+        markup = re.sub(r'(<section class="article-entry-section")(?! hidden)', r'\1 hidden', markup, count=1)
+    # 產品識別固定使用同一位引路人，文章標題仍連到對應的內頁。
+    image = f"/static/product-guides/{category}.jpg"
+    name = SITE_LOCALES[locale]["ui"][category]
+    guide = {"zh-Hant": "{name}主題引路人", "en": "{name} guide", "ja": "{name}の案内役",
+             "ko": "{name} 안내 캐릭터", "es": "Guía de {name}", "th": "ผู้นำทางสำหรับ{name}"}[locale]
+    alt = esc(guide.format(name=name))
+    portrait = f'<img class="product-guide-portrait" src="{image}" width="800" height="1000" alt="{alt}" fetchpriority="high">'
+    masthead = (f'<header class="product-masthead" aria-labelledby="product-name">{portrait}'
+                f'<div class="product-masthead-copy">')
+    methods = ""
+    if category == "fortune":
+        names = FORTUNE_METHODS[locale]
+        items = "".join(f'<a href="{prefix(locale)}/topics/{slug}">{esc(label)}<span aria-hidden="true"> ↗</span></a>'
+                        for slug, label in zip(PRODUCT_TOPICS["fortune"][1:], names, strict=True))
+        methods = f'<nav class="fortune-methods" aria-label="{esc(T.UI[locale]["topics"])}">{items}</nav>'
+    markup = re.sub(r'(<nav class="articles-hub-breadcrumb[^"]*"[^>]*>.*?</nav>)',
+                    lambda m: masthead + m[1] + f'<h1 id="product-name">{esc(name)}</h1>'
+                    f'<p class="product-subtitle">{subtitle}</p><p class="product-introduction">{description}</p>{methods}</div></header>',
+                    markup, count=1, flags=re.S)
+    markup = re.sub(r'(<div class="topbar-title-copy">)\s*<p class="eyebrow">.*?</p>\s*<h1>.*?</h1>',
+                    lambda m: m[1] + f'<a class="product-home-link" href="{prefix(locale)}/articles">Pantheon</a>',
+                    markup, count=1, flags=re.S)
+    for field, key in (("property", "og:image"), ("name", "twitter:image")):
+        markup = re.sub(rf'(<meta {field}="{key}" content="https?://[^/"]+)/[^"]+(" */?>)',
+                        lambda m: m[1] + image + m[2] + f'<meta {field}="{key}:alt" content="{alt}">', markup, count=1)
+    markup = markup.replace('as="image" href="/static/pantheon-orb-alpha-poster.webp" type="image/webp"',
+                            f'as="image" href="{image}" type="image/jpeg"', 1)
+    return re.sub(r'<h2 id="latest-articles-title">.*?</h2>',
+                  lambda _: f'<h2 id="latest-articles-title">{esc(latest)}</h2>', markup, count=1, flags=re.S)
+
+
 def hub_section(locale, category, members, groups, names) -> str:
-    """首頁列全部主題；分類頁列「過半文章屬於這一類」的主題，再列各分組入口。"""
+    """首頁從四產品進入；產品頁僅列所屬主題與有本站文章支撐的跨產品情境。"""
     base, ui = prefix(locale), T.UI[locale]
     hub = f"{base}/articles/{category}"
     topics = [(topic, items) for (item_locale, topic), items in members.items() if item_locale == locale and items
-              and (not category or sum(a.content.get("productHref") == hub for a in items) * 2 > len(items))]
+              and (not category or topic in PRODUCT_TOPICS.get(category, ())
+                   or (topic in GENERAL and any(a.content.get("productHref") == hub for a in items)))]
     topics.sort(key=lambda item: (-len(item[1]), item[0]))
     if not topics:
         return ""
-    wide = locale in ("zh-Hant", "ja")
-    chips = [(f"{base}/topics/{topic}", f"{names[locale, topic]}" + (f"（{len(items)}）" if wide else f" ({len(items)})"))
-             for topic, items in topics]
+    counts = {topic: len(items) for topic, items in topics}
+    families = [(topics[0], product, topics[1:]) for product, topics in PRODUCT_TOPICS.items()]
+    tiles, used = [], set()
+    def topic_link(topic, primary=False, destination=None):
+        label = esc(names[locale, topic])
+        if category and topic == PRODUCT_TOPICS[category][0]:
+            label = esc(PRODUCT_READING_LABELS[locale][4].format(name=names[locale, topic]))
+        count = esc(ui["n"].format(n=counts[topic]))
+        css = "topic-tile-title" if primary else "topic-directory-link"
+        href = destination or f"{base}/topics/{topic}"
+        return (f'<a class="{css}" href="{href}"><span>{label}</span>'
+                + (f'<small>{count}</small>' if not destination else "") + "</a>")
+
     if category:
-        for anchor, items in groups[locale, topics[0][0]]:
-            if anchor.startswith("general-"):
-                continue
-            label = group_label(anchor, locale, items[0])
-            entry = next((a for a in items if a.entry_for and entity_label(a.entry_for, locale) == label), None)
-            chips.append((entry.path if entry else f"{base}/topics/{topics[0][0]}#{anchor}", label))
-    links = "".join(f'<a class="ui-chip" href="{esc(href)}">{esc(label)}</a>' for href, label in chips)
-    return (f'<section class="article-topic-index" aria-label="{esc(ui["topics"])}"><h2>{esc(ui["topics"])}</h2>'
-            f'<nav class="article-tag-list ui-chip-list" aria-label="{esc(ui["topics"])}">{links}</nav></section>')
+        owned = PRODUCT_TOPICS[category]
+        # 命盤的兩個體系已並列於介紹下；右欄保留總覽與閱讀情境。
+        sidebar_topics = owned[:1] if category == "fortune" else owned
+        main_links = "".join(topic_link(topic) for topic in sidebar_topics if topic in counts)
+        shared_links = "".join(topic_link(topic) for topic, _ in topics if topic not in owned)
+        related = (f'<div class="directory-context"><h2>{esc(PRODUCT_READING_LABELS[locale][1])}</h2><div class="directory-rows">{shared_links}</div></div>'
+                   if shared_links else "")
+        title = esc(ui["topics"])
+        index = esc(DIRECTORY_LABELS[locale][PRODUCT_INDEX_LABEL[category]])
+        summary = title if category == "fortune" else f"{index} · {title}"
+        return (f'<section class="article-topic-index" id="topic-directory" aria-label="{title}">'
+                f'<details class="product-index-disclosure"><summary>{summary}</summary>'
+                f'<nav class="product-directory" aria-label="{title}"><div class="directory-guide">'
+                f'<h2>{title}</h2><div class="directory-rows">{main_links}</div></div>{related}</nav></details></section>')
+
+    for parent, theme, children in families:
+        available = [topic for topic in (parent, *children) if topic in counts]
+        if not available:
+            continue
+        first, *rest = available
+        used.update(available)
+        if category and category != theme:
+            continue
+        tiles.append(f'<div class="topic-directory-tile" data-product-theme="{theme}">'
+                     '<span class="topic-motif" aria-hidden="true"></span>'
+                     + topic_link(first, True, None if category else f"{base}/articles/{theme}") + "".join(topic_link(topic) for topic in rest) + "</div>")
+    secondary = "".join(topic_link(topic) for topic, _ in topics if topic not in used)
+    sections = '<div class="topic-directory-tiles">' + "".join(tiles) + "</div>" if tiles else ""
+    if secondary:
+        sections += f'<div class="topic-directory-list">{secondary}</div>'
+    return (f'<section class="article-topic-index" id="topic-directory" aria-label="{esc(ui["topics"])}">'
+            f'<h2>{esc(ui["topics"])}</h2><nav aria-label="{esc(ui["topics"])}">{sections}</nav></section>')

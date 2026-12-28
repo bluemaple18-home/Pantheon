@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 from copy import deepcopy
 from urllib.parse import urlsplit
 import xml.etree.ElementTree as ET
@@ -17,7 +18,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from scripts.article_internal_links import apply_internal_links  # noqa: E402
+from scripts.article_tag_archives import build_archives
+from scripts.article_internal_links import apply_internal_links, hub_pages, topic_pages  # noqa: E402
 from scripts.pantheon_locales import SITE_LOCALE_CODES  # noqa: E402
 
 
@@ -81,6 +83,28 @@ def split_sitemap(web: Path) -> None:
         path.unlink()
 
 
+def apply_family_scenes(web: Path) -> None:
+    """依既有路由套用系列效果。首頁沿用原本的互動背景。"""
+    pages = {page: "product" for page, _, category in hub_pages(web) if category}
+    for page in topic_pages(web).values():
+        pages[page] = "topic"
+    pages.update({page: "tag" for page in web.glob("seo/**/topics/*/page/*/index.html")})
+    for page, kind in pages.items():
+        markup = page.read_text()
+        if 'class="article-screen archive-screen"' in markup:
+            kind = "tag"
+        assets = ('<link rel="stylesheet" href="/static/article-family-effects.css?v=12">'
+                  '<script defer src="/static/article-family-effects.js?v=8"></script>')
+        sky = ('<div class="family-sky" aria-hidden="true"><i class="family-sheen"></i>'
+               '<i class="family-ripple"></i></div>')
+        markup = markup.replace("</head>", assets + "</head>", 1)
+        markup, count = re.subn(r"<body\b([^>]*)>", lambda m: f'<body{m[1]} data-family-scene="{kind}">{sky}',
+                                markup, count=1)
+        if count != 1:
+            raise ValueError(f"無法加入系列效果：{page}")
+        page.write_text(markup)
+
+
 def build(output: Path) -> None:
     """原 checkout 與 Publisher runtime 不寫入；Git 快照與建置副本同生共滅。"""
     if not hasattr(tarfile, "data_filter"):
@@ -103,12 +127,21 @@ def build(output: Path) -> None:
         subprocess.run(["git", "apply", str(patch)], cwd=stage, check=True)
         subprocess.run([sys.executable, "-B", "scripts/prerender_article_shells.py"],
                        cwd=stage, check=True)
-        split_sitemap(stage / "app/web")
         try:
             print(f"站內連結：{apply_internal_links(stage / 'app/web')}")
         except (ValueError, KeyError, TypeError, IndexError, AttributeError) as error:
             # 連結是加分項；算不出來就照原頁面上線，不能擋住發文。
             print(f"站內連結略過，沿用原頁面：{type(error).__name__}: {error}", file=sys.stderr)
+        print(f"標籤匯總頁：{build_archives(stage / 'app/web')}")
+        apply_family_scenes(stage / "app/web")
+        web = stage / "app/web"
+        subprocess.run([sys.executable, "-B", "-m", "scripts.product_pagination"], cwd=stage, check=True)
+        split_sitemap(web)
+        robots = web / "robots.txt"
+        lines = robots.read_text().splitlines()
+        index_hint = f"Sitemap: {SITE_ORIGIN}/sitemap-index.xml"
+        if index_hint not in lines:
+            robots.write_text("\n".join([*lines, index_hint, ""]))
         output.parent.mkdir(parents=True, exist_ok=True)
         # 同一建置的唯一輸出在完整複製後才交付；單一 writer 不覆蓋既存目錄。
         with tempfile.TemporaryDirectory(prefix=f".{output.name}-", dir=output.parent) as delivery:

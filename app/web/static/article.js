@@ -155,7 +155,7 @@ function renderArticleChrome(content) {
     document.querySelectorAll("[data-breadcrumb] > a").forEach((anchor, index) => {
       if (index >= 2) return;
       anchor.textContent = itemListElement[index].name;
-      anchor.href = itemListElement[index].item;
+      anchor.href = new URL(itemListElement[index].item).pathname;
     });
   }
   if (content.serial && dom.articleSerial && dom.articleSerialWrapper) {
@@ -168,9 +168,6 @@ function renderArticleChrome(content) {
     dom.productSeparator.hidden = false;
     dom.productCrumb.textContent = content.slug ? content.productCrumbLabel : content.title;
     dom.productCrumb.href = content.productHref;
-    if (dom.pagesPrerender) {
-      dom.productCrumb.href = new URL(content.productHref, content.canonicalUrl).href;
-    }
   }
 
   if (content.slug || content.intent) {

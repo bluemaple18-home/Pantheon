@@ -251,6 +251,14 @@ def build_raw_jsonld(meta: dict[str, str]) -> tuple[dict, dict, dict]:
         {"name": "最新文章", "item": f"{SITE_ORIGIN}/articles"},
         {"name": meta["title"], "item": meta["canonical"]},
     ]
+    if navigation := meta.get("article_navigation"):
+        hub = navigation["articlesHubPath"]
+        breadcrumb_items = [
+            {"name": "Pantheon", "item": SITE_ORIGIN + hub},
+            {"name": navigation["uiMessages"]["latestArticles"], "item": SITE_ORIGIN + hub},
+            {"name": navigation["productCrumbLabel"], "item": SITE_ORIGIN + navigation["productHref"]},
+            {"name": navigation["title"], "item": navigation["canonicalUrl"]},
+        ]
     breadcrumb = {
         "@context": "https://schema.org",
         "@type": "BreadcrumbList",
@@ -442,6 +450,9 @@ def render_article_shell_from_meta(meta: dict[str, str]) -> HTMLResponse:
     # Raw shell supports file:// preview; HTTP responses keep site-root asset URLs.
     markup = markup.replace('href="static/', 'href="/static/').replace('src="static/', 'src="/static/')
     payload = _article_hydration_payload(meta)
+    navigation_content = json.loads(payload)["content"] if payload else meta.get("pages_collection_content", meta)
+    if payload and navigation_content.get("contentType") == "Article":
+        meta = {**meta, "article_navigation": navigation_content}
     if payload:
         # 通用讀者入口隨原 Publisher 換版；中文 SSR 仍使用固定輕量入口。
         entries = re.findall(
@@ -513,8 +524,8 @@ def render_article_shell_from_meta(meta: dict[str, str]) -> HTMLResponse:
     markup = markup.replace("</article>", f"{build_prerender_internal_links(meta.get('internal_links', []))}</article>", 1)
     if payload:
         markup = markup.replace("</head>", f'<script type="application/json" id="article-hydration">{payload}</script></head>', 1)
-    navigation_content = json.loads(payload)["content"] if payload else meta.get("pages_collection_content", meta)
-    markup = render_locale_chrome(markup, navigation_content, meta.get("pages_breadcrumb"))
+    trail = meta.get("pages_breadcrumb") or (breadcrumb_jsonld if meta.get("article_navigation") else None)
+    markup = render_locale_chrome(markup, navigation_content, trail)
     return HTMLResponse(render_cover(markup, meta["canonical"]))
 
 

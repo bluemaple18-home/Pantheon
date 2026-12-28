@@ -30,19 +30,19 @@ TOPIC_PRERENDER_REWRITE = "/topics/* /seo/topics/:splat/ 200"
 PRODUCT_HUBS = {
     "fortune": {
         "title": "命盤文章",
-        "description": "Pantheon 命盤文章主頁，整理命盤是什麼、八字、紫微斗數、事業、財富與人生方向主題，公開文章只提供通用知識與閱讀順序。",
+        "description": "看命盤，可以先從一個問題開始：你想了解工作上的選擇，還是人生階段的變化？這裡分別介紹八字的日主、十神，以及紫微斗數的宮位與主星，帶你讀懂這兩套系統各自在描述什麼。",
     },
     "personality": {
         "title": "人格文章",
-        "description": "Pantheon 人格文章主頁，整理 MBTI、16 型人格、人際互動與自我理解主題，協助讀者分清偏好、情境與使用限制。",
+        "description": "同一句話，有人當作邀請，有人卻聽成壓力。人格專題從 MBTI 的四組偏好談起，看看 16 型人格在獨處、做決定和表達關心時，各自習慣怎麼做。你可以從熟悉的類型開始，也可以從一次溝通卡住的經驗讀起。",
     },
     "tarot": {
         "title": "塔羅文章",
-        "description": "Pantheon 塔羅文章主頁，整理塔羅牌意思、正位逆位、感情、工作與人生方向問題，先看牌義再回到具體情境。",
+        "description": "同一張牌，問感情和問工作時，值得留意的細節往往不同。這裡從牌面的人物、動作與花色讀起，再看正逆位和牌陣位置怎麼影響解讀。手上有牌可以直接查牌義，剛入門也能從一張牌開始。",
     },
     "astro": {
         "title": "星座文章",
-        "description": "Pantheon 星座文章主頁，整理星盤、上升星座、月亮星座、金星星座與感情需求，避免把單一星座當成完整結論。",
+        "description": "平常說的「我是什麼星座」多半指太陽星座。一張星盤還有月亮、上升與金星：從情緒上的需要、初次見面的反應，到親近別人的方式，各有觀察的角度。你可以按星座找文章，也可以從想了解的星盤位置開始。",
     },
 }
 
@@ -1199,8 +1199,8 @@ def _render_hub_metadata(page: str, collection: dict[str, Any], home_label: str,
         replace_one(re.escape(tag) + r".*?</script>", f"{tag}{_json_script(data)}</script>")
 
     faq_pattern = r'<script type="application/ld\+json" id="faq-jsonld">(.*?)</script>'
-    if locale != "zh-Hant":
-        # 外語頁沒有對應的可見問答，不發布中文 FAQ。
+    if locale != "zh-Hant" or route != home:
+        # 只有中文文章首頁使用這組全站說明；產品頁與外語頁不發布。
         replace_one(r"[ \t]*" + faq_pattern + r"\n?", "")
     else:
         matches = re.findall(faq_pattern, page, re.S)
@@ -1427,8 +1427,8 @@ def update_locale_articles_hubs() -> list[Path]:
 
 
 @functools.lru_cache(maxsize=1)
-def _product_hub_cards_by_locale() -> dict[str, dict[str, list[dict[str, Any]]]]:
-    """依 (locale, product) 各自挑選最新 12 篇本地化文章卡片。"""
+def _product_hub_cards_by_locale(full_catalog: bool = False) -> dict[str, dict[str, list[dict[str, Any]]]]:
+    """各產品沿用相同排序；預設取首頁，分頁建置取完整清單。"""
     script = """
 import { listArticleRecords, getArticlePath, getArticleSectionRecord, getProductThemeRecord } from './app/web/static/article-registry.js';
 import { createArticleContentBatch } from './app/web/static/article-meta.js';
@@ -1449,7 +1449,7 @@ for (const product of products) {
   const zhPool = zhRecords.filter((item) => (getArticleSectionRecord(item.section)?.product || item.product) === product);
   out['zh-Hant'][product] = projectArticleHubCards(zhPool, {
     getArticlePath,
-    getProductThemeRecord,
+    getProductThemeRecord, limit: process.argv[1] === "all" ? Infinity : undefined,
   }).map((card) => ({
     ...card,
     productLabel: productLabels['zh-Hant'][product] || card.productLabel,
@@ -1479,7 +1479,7 @@ for (const product of products) {
       });
     out[locale][product] = projectArticleHubCards(pool, {
       getArticlePath: (record) => record.path,
-      getProductThemeRecord,
+      getProductThemeRecord, limit: process.argv[1] === "all" ? Infinity : undefined,
     }).map((card) => {
       const built = buildContent(card.path, 'https://www.mysticpantheon.com');
       const localizedProductLabel = productLabels[locale][product] || card.productLabel;
@@ -1496,7 +1496,7 @@ for (const product of products) {
 console.log(JSON.stringify(out));
 """
     result = subprocess.run(
-        ["node", "--input-type=module", "-e", script],
+        ["node", "--input-type=module", "-e", script, "all" if full_catalog else "first"],
         cwd=REPO_ROOT,
         check=True,
         capture_output=True,

@@ -16,10 +16,13 @@
      if (meta.get("content_type") != "Article"
              or not isinstance(path, str)
              or re.fullmatch(r"/articles/[^/]+/[^/]+", path) is None
-@@ -441,23 +447,39 @@
+@@ -441,26 +447,42 @@
      # Raw shell supports file:// preview; HTTP responses keep site-root asset URLs.
      markup = markup.replace('href="static/', 'href="/static/').replace('src="static/', 'src="/static/')
      payload = _article_hydration_payload(meta)
+     navigation_content = json.loads(payload)["content"] if payload else meta.get("pages_collection_content", meta)
+     if payload and navigation_content.get("contentType") == "Article":
+         meta = {**meta, "article_navigation": navigation_content}
 -    if payload:
 -        # 通用讀者入口隨原 Publisher 換版；中文 SSR 仍使用固定輕量入口。
 +    if payload or "pages_collection_content" in meta:
@@ -195,7 +198,7 @@
 +  sourceRoutes.filter(path => path.startsWith('/topics/')).map(path => `/${locale}${path}`));
 +const localeCollections = localeCollectionRoutes.map(path => build(path, origin))
 +  .filter(content => content.contentType === 'CollectionPage'
-+    && (!content.canonicalPath.includes('/topics/') || content.bodySections.some(section => section.links?.length)))
++    && (!content.canonicalPath.includes('/topics/') || ['/topics/ziwei', '/topics/bazi'].includes(content.sourcePath) || content.bodySections.some(section => section.links?.length)))
 +  .map(content => ({...content, breadcrumb: buildBreadcrumbJsonLd(content, origin)}));
 +console.log(JSON.stringify({records, collections, localeCollections}));
 +"""

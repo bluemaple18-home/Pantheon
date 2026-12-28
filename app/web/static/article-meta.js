@@ -3880,7 +3880,7 @@ function buildLocaleCollection(route, locale, origin, defaults, context) {
   const title = route.topic ? `${copy.topics}: ${localeTopicLabel(route, locale, context)}` : route.product ? ui[route.product] || ui.latestArticles : ui.latestArticles;
   const product = route.product || "";
   const languageLinks = Object.keys(ARTICLE_LOCALE_CONFIG).filter((candidate) => !route.topic
-    || candidate === DEFAULT_ARTICLE_LOCALE || collectionEntries(route, candidate, context).length).map((candidate) => ({
+    || ["ziwei", "bazi"].includes(route.topic) || candidate === DEFAULT_ARTICLE_LOCALE || collectionEntries(route, candidate, context).length).map((candidate) => ({
     locale: candidate, label: ARTICLE_LOCALE_CONFIG[candidate].label,
     hreflang: ARTICLE_LOCALE_CONFIG[candidate].hreflang, href: localizedArticlePath(sourcePath, candidate),
   }));
@@ -4319,10 +4319,7 @@ function buildTopicContent(route, topic, origin, defaults = {}) {
     keywords: uniqueList([safeTopic.label, ...(safeTopic.aliases || []), "Pantheon", "公開文章"]),
     tags: uniqueList([safeTopic.label, ...(safeTopic.aliases || [])]),
     displayTags: uniqueList([safeTopic.label, ...(safeTopic.aliases || [])]).slice(0, 8),
-    displayTagLinks: uniqueList([safeTopic.label, ...(safeTopic.aliases || [])]).slice(0, 8).map((label) => ({
-      label,
-      href: `/topics/${safeTopic.slug}`,
-    })),
+    displayTagLinks: [],
     answer: `這裡整理所有提到「${safeTopic.label}」的公開文章，直接選一篇進去讀。`,
     bodySections: buildTopicBodySections(safeTopic, articles),
     faq: [],

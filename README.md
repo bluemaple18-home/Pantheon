@@ -73,3 +73,5 @@ uv run python scripts/ingest_ziwei_samples.py --source ./data/ziwei_samples --db
 資料來源標註建議放在產品 About、README 或模型卡：
 
 > 本項目使用了紫微斗數開源樣本資料集 v3.0（518,400 條），來源：https://github.com/Renhuai123/ziwei-doushu，作者：王多魚AI。
+
+新增網站語系時，請依[語系、站內連結與 Sitemap 發布流程](docs/locale-launch-sop.md)驗收。

@@ -318,17 +318,253 @@ def test_all_internal_links_and_anchors_exist():
 
 def test_every_article_is_linked_and_listed():
     """每篇都要套到站內連結處理，並且至少被一個集結頁列出。"""
-    listed = {href for page in SITE.glob("seo/**/topics/*/index.html")
+    listed = {href for page in SITE.glob("seo/**/topics/**/index.html")
               for href in re.findall(r'<li><a href="([^"]+)"', page.read_text(encoding="utf-8"))}
     unprocessed, unlisted = [], []
     for page in SITE.glob("seo/**/articles/*/*/index.html"):
-        match = re.search(r'id="article-hydration">(.*?)</script>', page.read_text(encoding="utf-8"), re.S)
+        markup = page.read_text(encoding="utf-8")
+        match = re.search(r'id="article-hydration">(.*?)</script>', markup, re.S)
         if not match:
             continue
         content = json.loads(match.group(1))["content"]
+        article_end = markup.split("</article>", 1)[0]
+        panel = re.search(r'<section class="article-related[^>]*data-article-related[^>]*>.*?</section>', article_end, re.S)
+        assert panel and not article_end[panel.end():].strip() and markup.count(" data-article-related") == 1, page
         if "inlineLinks" not in content:
             unprocessed.append(content["canonicalPath"])
         if content["canonicalPath"] not in listed:
             unlisted.append(content["canonicalPath"])
     assert not unprocessed, unprocessed[:20]
     assert not unlisted, unlisted[:20]
+
+
+def test_topic_type_previews_link_to_their_full_archives():
+    """同頁每個類型僅有一個入口，篇數與預覽均取自其完整總覽。"""
+    for parent, example in (("mbti", "enfp"), ("astrology", "gemini"),
+                            ("tarot", "tarot-swords-9"), ("fortune", "bazi-qisha")):
+        markup = (SITE / "seo/topics" / parent / "index.html").read_text()
+        blocks = re.findall(r'<details class="article-topic-group archive-preview".*?</details>', markup, re.S)
+        destinations = set()
+        for block in blocks:
+            href = re.search(r'class="archive-preview-all" href="([^"]+)"', block)[1]
+            assert href not in destinations
+            assert markup.count(f'href="{href}"') == 1
+            destinations.add(href)
+            folder = SITE / "seo" / href.strip("/")
+            members = {url for file in [folder / "index.html", *folder.glob("page/*/index.html")]
+                       for url in re.findall(r'<li><a href="([^"]+)"', file.read_text())}
+            preview = re.findall(r'<li><a href="([^"]+)"', block)
+            assert len(preview) == len(set(preview)) == min(3, len(members))
+            assert members.issuperset(preview)
+            assert f"<span>{len(members)} 篇</span>" in block
+        assert f"/topics/{example}" in destinations
+
+
+def test_product_identity_is_separate_from_articles_and_directory():
+    """共用問題及推薦區不得反覆佔據產品頁；引路人只屬於產品標題。"""
+    for page in SITE.glob("seo/**/articles/*/index.html"):
+        if page.parent.name not in {"personality", "astro", "tarot", "fortune"}:
+            continue
+        markup = page.read_text()
+        portrait = f"/static/product-guides/{page.parent.name}.jpg"
+        masthead = re.search(r'<header class="product-masthead".*?</header>', markup, re.S)
+        assert masthead and f'src="{portrait}"' in masthead[0] and '<h1 id="product-name">' in masthead[0], page
+        assert markup.count('<h1') == markup.count(f'src="{portrait}"') == 1
+        assert (SITE / portrait.lstrip("/")).is_file()
+        assert f'property="og:image" content="https://www.mysticpantheon.com{portrait}"' in markup
+        assert 'data-article-faq' not in markup and 'id="faq-jsonld"' not in markup
+        assert 'class="content-hub-grid"' not in markup and 'id="product-rail-title"' not in markup
+        assert 'class="product-introduction"' in masthead[0] and 'id="content-home-title"' not in markup
+        assert masthead.end() < markup.index('id="latest-articles-title"')
+        latest = re.findall(r'<a class="home-article-card" href="([^"]+)"', markup)
+        assert len(latest) == len(set(latest)), page
+        if 'id="topic-directory"' in markup:
+            rail = re.search(r'<aside class="product-reading-rail".*?</aside>', markup, re.S)
+            assert rail and '<details class="product-index-disclosure">' in rail[0], page
+            assert 'id="topic-directory"' in rail[0] and not re.search(r'href="(?:/[^/"]+)?/articles/', rail[0])
+
+
+def test_product_pagination_lists_every_article_once():
+    """以公開文章的 canonical 清單核對所有產品的雙向分頁。"""
+    expected = {}
+    for article in SITE.glob("seo/**/articles/*/*/index.html"):
+        hydrated = re.search(r'id="article-hydration">(.*?)</script>', article.read_text(), re.S)
+        if hydrated:
+            data = json.loads(hydrated[1])["content"]
+            expected.setdefault(data["productHref"], set()).add(data["canonicalPath"])
+    indexed = {e.text for e in ET.parse(SITE / "sitemap.xml").findall(".//{*}loc")}
+    for hub, urls in expected.items():
+        seen = []
+        for i in range((len(urls) + 11) // 12):
+            route = hub if i == 0 else f"{hub}/page/{i + 1}"
+            doc = (SITE / "seo" / route.strip("/") / "index.html").read_text()
+            rows = re.findall(r'class="home-article-card" href="([^"]+)"', doc)
+            seen.extend(rows)
+            assert len(rows) == min(12, len(urls) - i * 12)
+            canonical = ArticleMarkup(doc).canonicals
+            assert canonical == [f"https://www.mysticpantheon.com{route}"] and canonical[0] in indexed
+            nav = re.search(r'<nav class="product-pagination"[^>]*>(.*?)</nav>', doc)
+            assert bool(nav) == (len(urls) > 12)
+            if nav:
+                assert ('rel="prev"' in nav[1]) == (i > 0)
+                assert ('rel="next"' in nav[1]) == (len(seen) < len(urls))
+        assert len(seen) == len(set(seen)) and set(seen) == urls, hub
+
+def test_tag_pagination_and_search_share_every_member():
+    """逐一循下一頁核對完整搜尋索引，並檢查各語系網站地圖。"""
+    from xml.etree import ElementTree as ET
+    maps = {p.stem: {node.text for node in ET.parse(p).findall(".//{*}url/{*}loc")}
+            for p in SITE.glob("sitemap-*.xml")}
+    verified = set()
+    for root in SITE.glob("seo/**/topics/*/index.html"):
+        doc = root.read_text()
+        catalog = re.search(r'data-catalog="([^"]*)"', doc)
+        if not catalog:
+            continue
+        count = int(re.search(r'data-filter="all".*?<small>([0-9]+)</small>', doc)[1])
+        origin = "https://www.mysticpantheon.com"
+        base = "/" + root.parent.relative_to(SITE / "seo").as_posix()
+        locale = re.search(r'<html lang="([^"]+)"', doc)[1]
+        routes, members = [], []
+        route = base
+        while route:
+            assert route not in routes
+            routes.append(route)
+            doc = (SITE / "seo" / route.strip("/") / "index.html").read_text()
+            assert f'rel="canonical" href="{origin}{route}"' in doc
+            assert origin + route in maps["sitemap-" + locale]
+            assert 'data-family-scene="tag"' in doc
+            batch = re.findall(r'<li><a href="([^"]+)"', doc)
+            assert len(batch) == min(12, count - len(members))
+            members.extend(batch)
+            prev = re.search(r'<a rel="prev" href="([^"#]+)#archive-index"', doc)
+            assert (prev[1] if prev else None) == (routes[-2] if len(routes) > 1 else None)
+            following = re.search(r'<a rel="next" href="([^"#]+)#archive-index"', doc)
+            route = following[1] if following else None
+        assert len(set(members)) == len(members) == count
+        if count > 12:
+            groups = json.loads((SITE / catalog[1].strip("/")).read_text())
+            assert members == [url for _, _, rows in groups for url in re.findall(r'<li><a href="([^"]+)"', rows)]
+            verified.add(base)
+    assert "/topics/enfp" in verified
+
+
+def test_localized_entity_archives_and_introductions():
+    """同一實體的不同名稱能從文章連回標籤頁，誤判的一般詞不納入。"""
+    cases = [
+        ("/articles/fortune/fortune-0009", "ziwei-palace-career"),
+        ("/en/articles/fortune/fortune-0011", "ziwei-palace-children"),
+        ("/en/articles/fortune/fortune-0071", "ziwei-tianji"),
+        ("/ja/articles/tarot/tarot-0078", "tarot-pentacles-10"),
+        ("/ja/articles/tarot/tarot-2235", "tarot-cups-2"),
+        ("/ko/articles/tarot/tarot-3122", "tarot-major-3"),
+        ("/ko/articles/fortune/fortune-0121", "ziwei-qisha"),
+    ]
+    for article, slug in cases:
+        archive = article.partition("/articles/")[0] + "/topics/" + slug
+        page = (SITE / "seo" / archive.lstrip("/") / "index.html").read_text()
+        assert f'<li><a href="{article}"' in page
+        markup = (SITE / "seo" / article.lstrip("/") / "index.html").read_text()
+        data = json.loads(re.search(r'id="article-hydration">(.*?)</script>', markup, re.S)[1])
+        assert any(tag["href"] == archive for tag in data["content"]["displayTagLinks"])
+    star = SITE / "seo/ko/topics/tarot-major-17/index.html"
+    if star.exists():
+        for suffix in ("0001", "1954", "3122"):
+            assert f'<li><a href="/ko/articles/tarot/tarot-{suffix}"' not in star.read_text()
+    for page in SITE.glob("seo/**/topics/**/index.html"):
+        markup = page.read_text()
+        if 'class="archive-index"' not in markup:
+            continue
+        intro = re.search(r'<p class="archive-definition">([^<]+)</p>', markup)[1]
+        assert f'name="description" content="{intro}"' in markup
+        assert "<small>" not in re.search(r"<h1>.*?</h1>", markup, re.S)[0]
+    assert "在壓力下做決定" in (SITE / "seo/topics/ziwei-qisha/index.html").read_text()
+
+
+def test_single_article_parent_is_its_localized_product_archive():
+    """逐篇核對固定父層、同語系可點連結及搜尋引擎看到的上一層。"""
+    from html import unescape
+    from urllib.parse import urlsplit
+
+    langs, products = set(), set()
+    for page in SITE.glob("seo/**/articles/*/*/index.html"):
+        markup = page.read_text()
+        match = re.search(r'id="article-hydration">(.*?)</script>', markup, re.S)
+        if not match:
+            continue
+        content = json.loads(match[1])["content"]
+        prefix = "" if content["locale"] == "zh-Hant" else "/" + content["locale"]
+        parent = prefix + "/articles/" + content["product"]
+        assert (SITE / "seo" / parent.strip("/") / "index.html").is_file()
+        nav = re.search(r'<nav[^>]* data-breadcrumb>(.*?)</nav>', markup, re.S)[1]
+        link = re.search(r'<a href="([^"]+)" data-product-crumb>([^<]+)</a>', nav)
+        assert link and link[1] == parent, page
+        assert 'data-title-crumb hidden' not in nav and 'data-title-crumb>' in nav
+        assert unescape(link[2]) == content["productCrumbLabel"]
+        trail = json.loads(re.search(r'id="breadcrumb-jsonld">(.*?)</script>', markup, re.S)[1])["itemListElement"]
+        assert trail[-2]["item"] == "https://www.mysticpantheon.com" + parent
+        assert urlsplit(trail[-1]["item"]).path == content["canonicalPath"]
+        langs.add(content["locale"])
+        products.add(content["product"])
+    assert langs == {"zh-Hant", "en", "ja", "ko", "es", "th"}
+    assert products == {"fortune", "astro", "tarot", "personality"}
+
+
+def test_topic_navigation_leads_to_content():
+    """所有語系的主題與標籤頁都不得連回原頁；檢查宮位索引的兩層閱讀入口。"""
+    from urllib.parse import urljoin, urlsplit
+    from html import unescape
+
+    for page in SITE.glob("seo/**/topics/**/index.html"):
+        route = "/" + page.parent.relative_to(SITE / "seo").as_posix()
+        markup = page.read_text()
+        canonical = "https://www.mysticpantheon.com" + route
+        for href in re.findall(r'<a\b[^>]*\bhref="([^"]*)"', markup):
+            url = urlsplit(urljoin(canonical, unescape(href)))
+            same_page = url.netloc == "www.mysticpantheon.com" and url.path.rstrip("/") == route
+            assert not (same_page and not url.fragment and not url.query), (route, href)
+    doc = (SITE / "seo/topics/ziwei/index.html").read_text()
+    assert "data-article-tags" not in doc
+    for slug in ("life", "spouse", "wealth"):
+        target = "/topics/ziwei-palace-" + slug
+        row = re.search(r'<details\b[^>]*id="ziwei-palace-' + slug + r'"[^>]*>(.*?)</details>', doc, re.S)[1]
+        preview = re.findall(r'<li><a href="([^"]+)"', row)
+        assert 1 <= len(preview) <= 3 and f'class="archive-preview-all" href="{target}"' in row
+        archive = (SITE / "seo" / target.lstrip("/") / "index.html").read_text()
+        assert all(f'<li><a href="{href}"' in archive for href in preview)
+
+
+def test_topic_intro_leads_directly_to_the_index():
+    """主題頁沿用細標籤介紹卡，介紹後是分類與文章；原有深連結仍可用。"""
+    from collections import Counter
+
+    locales = Counter()
+    for page in SITE.glob("seo/**/topics/*/index.html"):
+        markup = page.read_text()
+        if 'data-family-scene="topic"' not in markup:
+            continue
+        locales[re.search(r'<html lang="([^"]+)"', markup)[1]] += 1
+        assert "data-answer-summary" not in markup and "data-directory-jump" not in markup
+        assert 'class="archive-hero topic-hero"' in markup and 'class="archive-definition"' in markup
+        assert re.search(r'</header>\s*<div[^>]*data-article-main-column>\s*'
+                         r'<section[^>]*data-article-body><h2 class="topic-index-title"', markup)
+        assert "data-article-sidebar" in markup
+        if 'id="ziwei-palace-life"' in markup and page.parent.name in {"ziwei", "fortune"}:
+            first = re.search(r'<details class="article-topic-group archive-preview" id="([^"]+)"', markup)[1]
+            assert first.startswith("ziwei-palace-") and 'id="houses"' in markup
+    assert set(locales) == {"zh-Hant", "en", "ja", "ko", "es", "th"}
+
+
+def test_fortune_home_links_to_both_methods_in_every_locale():
+    """六語產品首頁各有兩個同層入口，分類歸到對應方法。"""
+    for prefix in ("", "en/", "ja/", "ko/", "es/", "th/"):
+        root = SITE / "seo" / prefix
+        home = (root / "articles/fortune/index.html").read_text()
+        nav = re.search(r'<nav class="fortune-methods".*?</nav>', home, re.S)
+        assert nav and 'class="directory-types"' not in home
+        routes = [f"/{prefix}topics/{slug}" for slug in ("ziwei", "bazi")]
+        assert re.findall(r'href="([^"]+)"', nav[0]) == routes
+        for route, expected, foreign in zip(routes, ("houses", "bazi"), ("bazi-patterns", "ziwei-stars"), strict=True):
+            page = (SITE / "seo" / route.lstrip("/") / "index.html").read_text()
+            assert f'<link rel="canonical" href="https://www.mysticpantheon.com{route}"' in page
+            assert f'id="{expected}"' in page and f'id="{foreign}"' not in page

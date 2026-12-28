@@ -140,7 +140,7 @@ for (const [, src] of scripts) {
     if (content.locale === "ko") {
       const crumbs = JSON.parse(ssr["#breadcrumb-jsonld"]).itemListElement;
       const anchors = [...hubs, nodes.get("[data-product-crumb]")];
-      assert.deepEqual(anchors.map((node) => [node.textContent, new URL(node.href, origin).href]),
+      assert.deepEqual(anchors.map((node) => [node.textContent, new URL(node.href, envelope.content.canonicalUrl).href]),
         crumbs.slice(0, -1).map(({ name, item }) => [name, item]));
       assert.equal(nodes.get("[data-title-crumb]").textContent, crumbs.at(-1).name);
     }
@@ -453,16 +453,10 @@ console.log(JSON.stringify(contents.map(content => buildBreadcrumbJsonLd(content
 """, {"contents": contents, "origin": ORIGIN})
     zh_crumbs, reader_crumbs = shared["itemListElement"], reader["itemListElement"]
     schema = json.loads(script_json(markup, "breadcrumb-jsonld"))
-    if locale == "zh-Hant":
-        # 中文既有三層schema維持；外語改為完整同語系四層。
-        assert schema == {
-            "@context": reader["@context"], "@type": reader["@type"],
-            "itemListElement": [*zh_crumbs[:2], {**reader_crumbs[-1], "position": 3}],
-        }
-    else:
-        assert schema == reader
-        assert len(reader_crumbs) == 4
-        assert all(urlsplit(entry["item"]).path.startswith(f"/{locale}/") for entry in reader_crumbs)
+    assert schema == reader
+    assert len(reader_crumbs) == 4
+    prefix = "" if locale == "zh-Hant" else f"/{locale}"
+    assert urlsplit(reader_crumbs[-2]["item"]).path == prefix + "/articles/astro"
     assert reader_crumbs[0]["name"] == zh_crumbs[0]["name"]
     assert reader_crumbs[-1]["item"] == ORIGIN + route
     for entry in [*schema["itemListElement"], *reader_crumbs[2:-1]]:
