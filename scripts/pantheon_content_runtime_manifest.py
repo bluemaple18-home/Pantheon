@@ -2020,11 +2020,20 @@ def main() -> int:
                 if args.service_label != SERVICE_LABELS[-1]:
                     return False
                 if "attended_capacity_window" not in manifest:
-                    if args.manifest.name != D648_TARGET_NAME:
-                        return False
                     from scripts import pantheon_capacity_stop_handoff as handoff
+                    receipt_path = args.barrier.parent / "publisher-guard-receipt.json"
+                    if args.manifest.name == D648_TARGET_NAME:
+                        receipt_path = args.manifest.with_name("publisher-guard-receipt.json")
+                    elif not receipt_path.exists():
+                        return False
+                    else:
+                        receipt = _read_private_json(receipt_path, "capacity handoff receipt unreadable")
+                        plan = receipt.get("plan", {})
+                        if (not plan.get("request", {}).get("capacity_stop_handoff")
+                                or plan.get("guard_stop_authority", {}).get("incident_id") != handoff.FF9_PROOF.incident):
+                            return False
                     try:
-                        return handoff.terminal_guard_pending(args.manifest, manifest)
+                        return handoff.terminal_guard_pending(args.manifest, manifest, receipt_path=receipt_path)
                     except (OSError, ValueError, RuntimeError, KeyError, TypeError) as error:
                         raise RuntimeWorkBusy("terminal guard handoff readback incomplete") from error
                 validate_attended_capacity_window(manifest["attended_capacity_window"],
