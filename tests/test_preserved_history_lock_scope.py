@@ -681,3 +681,35 @@ def test_same_bytes_receipt_and_proof_cannot_rebind_after_verification(moved_his
             shutil.copy2(replace, twin)
             twin.replace(replace)
             verify(case)
+
+
+@pytest.mark.parametrize("change", ["copy", "content", "delete", "symlink"])
+@pytest.mark.parametrize("exit_check", [False, True])
+def test_shared_receipt_view_rechecks_actual_restoration_proof(moved_history, change, exit_check):
+    import shutil
+    case, proof = moved_history
+    _, path, row, *_ = case
+    views={}
+    preservation._reserved_registry(path, row, views, historical=True)
+    if change == "copy":
+        twin=proof.with_suffix(".copy")
+        shutil.copy2(proof,twin)
+        twin.replace(proof)
+    elif change == "content":proof.write_text("{}")
+    elif change == "delete":proof.unlink()
+    else:
+        moved=proof.rename(proof.with_suffix(".original"))
+        proof.symlink_to(moved)
+    with pytest.raises((promotion.PromotionError, ValueError)):
+        if exit_check:
+            coordinator._assert_closed_history_unchanged({"receipts":views})
+        else:
+            preservation._reserved_registry(path,row,views,historical=True)
+
+
+def test_restoration_proof_requires_nonnull_stable_fingerprint(moved_history,monkeypatch):
+    case, proof=moved_history
+    actual=preservation._fingerprint
+    monkeypatch.setattr(preservation,"_fingerprint",lambda path:None if path==proof else actual(path))
+    with pytest.raises(promotion.PromotionError):
+        preservation._reserved_registry(case[1],case[2],{},historical=True)

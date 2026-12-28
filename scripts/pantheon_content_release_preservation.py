@@ -113,7 +113,8 @@ def _restored_entries(identity, entries):
     sealed = activation.capture_file_identity(proof_path)
     require(sealed['sha256'] == _RESTORATION_SHA256, 'historical restoration proof changed')
     proof = activation.load_action_receipt(proof_path)
-    require(activation.file_identity_matches(sealed)
+    require(fingerprint is not None and _fingerprint(proof_path) == fingerprint
+            and activation.file_identity_matches(sealed)
             and identity['sha256'] == proof['receipt_sha256'],
             'historical restoration proof mismatch')
     numbers = proof['inodes']
@@ -128,6 +129,18 @@ def _restored_entries(identity, entries):
 
     return ([{**entry, 'identity': restored(entry['identity'])} for entry in entries],
             (proof_path, fingerprint))
+
+
+def _restoration_unchanged(view):
+    """快取只能保留首次觀測值；使用與退出前均讀回真正的證明檔。"""
+    proof = view.get('restoration')
+    return proof is None or (proof[1] is not None and _fingerprint(proof[0]) == proof[1])
+
+
+def historical_view_unchanged(view):
+    """沿原查詢出口同時核收據與既有復原證明，不另建權威。"""
+    return (_controller()._pg_activation().file_identity_matches(view['identity'])
+            and _restoration_unchanged(view))
 
 
 def _historical_stamp_matches(observed, recorded, *, archived=False):
@@ -191,15 +204,14 @@ def historical_proof_scope(journal, locks, repos):
         _HISTORICAL_PROOFS.set(None)
         try:
             views = {}
-            require(all(_controller()._pg_activation().file_identity_matches(view['identity'])
-                        for view in scope['receipts'].values()), 'preserved receipt changed during lock scope')
+            require(all(historical_view_unchanged(view) for view in scope['receipts'].values()), 'preserved receipt changed during lock scope')
             for path, proof in proofs.items():
                 require(_controller()._pg_activation().file_identity_matches(proof['registry']),
                         'preserved registry changed during lock scope')
                 _reserved_registry(path, proof['row'], views, historical=True, expected_stamps=proof['stamps'])
             require(views.keys() == scope['receipts'].keys()
                     and all(view['identity'] == views[path]['identity']
-                            and _controller()._pg_activation().file_identity_matches(view['identity'])
+                            and historical_view_unchanged(view)
                             for path, view in scope['receipts'].items()),
                     'preserved receipt changed during scope recheck')
         finally:
@@ -353,6 +365,7 @@ def _reserved_registry(path, row, receipt_views=None, *, historical=False, proof
                                'queue_root': prior['plan']['inflight_preservation'].get('queue_root'), 'sources': sources,
                                'destinations': destinations, 'events': events}
     view = views[receipt_path]
+    require(_restoration_unchanged(view), 'historical restoration proof changed')
     matches = view['sources'].get(str(path), [])
     require(len(matches) == 1, 'preserved registry owner UNKNOWN')
     entry = matches[0]
@@ -372,7 +385,10 @@ def _reserved_registry(path, row, receipt_views=None, *, historical=False, proof
     observed[receipt_path] = view['identity']
     if view.get('restoration') is not None:
         proof_path, proof_fingerprint = view['restoration']
-        observed[proof_path] = proof_fingerprint
+        current_fingerprint = _fingerprint(proof_path)
+        require(current_fingerprint is not None and current_fingerprint == proof_fingerprint,
+                'historical restoration proof changed')
+        observed[proof_path] = current_fingerprint
     def archived_matches(value, recorded):
         return (_historical_stamp_matches(value, recorded, archived=True)
                 if historical else value == recorded)
@@ -391,7 +407,7 @@ def _reserved_registry(path, row, receipt_views=None, *, historical=False, proof
         require(prior_stamps is None or observed == prior_stamps,
                 'preserved historical object changed after verification')
     if receipt_views is None:
-        require(c._pg_activation().file_identity_matches(view['identity']), 'preserved registry receipt drift')
+        require(historical_view_unchanged(view), 'preserved registry receipt drift')
     if verified is not None:
         verified.pop(path, None)
         if all(value is not None for _, value in fingerprints):

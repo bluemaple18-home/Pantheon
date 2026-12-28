@@ -4393,10 +4393,10 @@ def _verified_closed_run_history(
 
 def _assert_closed_history_unchanged(context: dict[str, Any]) -> None:
     """每次查詢退出前重核共用原件，避免局部receipt快取吞掉漂移。"""
-    from scripts import pantheon_content_runtime_promotion as promotion
+    from scripts import pantheon_content_release_preservation as preservation
     if context.get("namespaces", set()) - context.get("known_namespaces", set()):
         raise ValueError("closed history current work has no verified registry owner")
-    if (any(not promotion._pg_activation().file_identity_matches(view["identity"])
+    if (any(not preservation.historical_view_unchanged(view)
             for view in context.get("receipts", {}).values())
             or any(path.read_bytes() != raw for path, raw in context.get("terminal_bytes", {}).items())):
         raise ValueError("closed run history evidence changed during query")
