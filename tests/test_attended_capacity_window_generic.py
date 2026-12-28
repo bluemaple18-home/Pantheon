@@ -83,3 +83,33 @@ def test_window_longer_than_two_hours_is_rejected(eligible):
     queue,state,receipt,path,seal=eligible
     with pytest.raises(runtime.RuntimeManifestError):
         runtime._attended_window_fields(seal(duration=7201))
+
+
+def test_legacy_token_cannot_claim_current_incident(eligible):
+    queue,state,receipt,path,seal=eligible
+    window=seal().rsplit(":",1)[0]
+    with runtime.hold_attended_capacity_window(window,state):
+        with pytest.raises(runtime.RuntimeWorkBusy,match="not eligible"):
+            runtime.validate_attended_capacity_window(window,queue,state)
+
+@pytest.mark.parametrize("suffix", ["capacity-FF9CFAA8650168B57669", "capacity-"+"a"*19,
+    "capacity-"+"a"*21,"other-"+"a"*20,"capacity-"+"a"*20+":", "capacity-"+"a"*20+":extra"])
+def test_malformed_incident_suffix_fails_closed(eligible,suffix):
+    queue,state,receipt,path,seal=eligible
+    with pytest.raises(runtime.RuntimeManifestError):
+        runtime._attended_window_fields(seal(incident=suffix))
+
+@pytest.mark.parametrize("label", runtime.SERVICE_LABELS[:-1])
+def test_formal_work_entry_uses_bound_current_incident(eligible,monkeypatch,label):
+    queue,state,receipt,path,seal=eligible
+    window=seal()
+    monkeypatch.setenv("PANTHEON_FORMAL_RUNTIME","1")
+    monkeypatch.setenv("PANTHEON_RUNTIME_SERVICE_LABEL",label)
+    monkeypatch.setattr(runtime,"_configured_attended_capacity_manifest",lambda:{
+        "attended_capacity_window":window,"queue_root":str(queue),"publisher_state_root":str(state)})
+    with runtime.hold_attended_capacity_window(window,state):
+        with runtime.runtime_work_lease(state):
+            pass
+    with pytest.raises(runtime.RuntimeWorkBusy):
+        with runtime.runtime_work_lease(state):
+            pytest.fail("持有者關閉後不可繼續領稿")
