@@ -253,9 +253,10 @@ def build_raw_jsonld(meta: dict[str, str]) -> tuple[dict, dict, dict]:
     ]
     if navigation := meta.get("article_navigation"):
         hub = navigation["articlesHubPath"]
+        ui = SITE_LOCALES[navigation["locale"]]["ui"] | navigation["uiMessages"]
         breadcrumb_items = [
             {"name": "Pantheon", "item": SITE_ORIGIN + hub},
-            {"name": navigation["uiMessages"]["latestArticles"], "item": SITE_ORIGIN + hub},
+            {"name": ui["latestArticles"], "item": SITE_ORIGIN + hub},
             {"name": navigation["productCrumbLabel"], "item": SITE_ORIGIN + navigation["productHref"]},
             {"name": navigation["title"], "item": navigation["canonicalUrl"]},
         ]

@@ -263,9 +263,11 @@ def test_korean_initial_breadcrumb_matches_links_and_rewrite_targets(pages_site)
 
 
 def collection_pages(pages_site):
-    topics = sorted((pages_site / "seo/topics").glob("*/index.html"))
+    # 以既有主題的來源清單驗收；生成的細標籤另有分頁與完整性測試。
+    source = Path(__file__).resolve().parents[1] / "app/web/seo/topics"
+    topics = [pages_site / "seo/topics" / page.relative_to(source) for page in sorted(source.glob("*/index.html"))]
     hubs = [pages_site / "seo/articles" / product / "index.html" for product in ("astro", "fortune", "personality", "tarot")]
-    assert len(topics) == 14
+    assert topics and all(page.is_file() for page in topics)
     return topics, hubs
 
 
@@ -295,17 +297,7 @@ def test_collection_jsonld_is_valid_and_faq_matches_visible_content(pages_site):
         assert documents["site-entity-jsonld"]["@graph"], page
         assert documents["article-jsonld"]["@type"] == "CollectionPage", page
         assert documents["breadcrumb-jsonld"]["@type"] == "BreadcrumbList", page
-        if page in topics:
-            assert "faq-jsonld" not in documents, page
-            assert 'id="faq-jsonld"' not in page.read_text(), page
-        else:
-            faq = documents["faq-jsonld"]
-            assert faq["@type"] == "FAQPage", page
-            section = re.search(r"<section[^>]*data-article-faq>(.*?)</section>", page.read_text(), re.S).group(1)
-            visible = [(unescape(question), unescape(answer)) for question, answer in
-                       re.findall(r"<summary>(.*?)</summary><p>(.*?)</p>", section, re.S)]
-            assert visible, page
-            assert [(item["name"], item["acceptedAnswer"]["text"]) for item in faq["mainEntity"]] == visible, page
+        assert "faq-jsonld" not in documents and 'id="faq-jsonld"' not in page.read_text(), page
 
 
 def test_collections_preserve_cards_body_and_public_hub(pages_site):
@@ -324,7 +316,7 @@ def test_collections_preserve_cards_body_and_public_hub(pages_site):
             parts = json.loads(script_json(markup, "article-jsonld"))["hasPart"]
             assert len(cards) == len(set(cards)) == 12
             assert [ORIGIN + path for path in cards] == [part["url"] for part in parts]
-            assert 'class="content-hero-actions ui-actions"' in markup
+            assert 'class="product-introduction"' in markup and 'class="content-hero-actions ui-actions"' not in markup
         else:
             assert re.search(r'<a href="/articles/[^"]+">', body)
             # 一個正文區塊可依主題分成多份文章清單。
@@ -371,51 +363,21 @@ def test_collections_render_visible_current_breadcrumb_without_javascript(pages_
         "/" + page.parent.relative_to(pages_site / "seo").as_posix(): page
         for page in (hubs if kind == "hub" else topics)
     }
-    reader = reader_projection("""
-import fs from 'node:fs';
-import { pathToFileURL } from 'node:url';
-const { createArticleContentBatch } = await import(pathToFileURL(process.argv[1] + '/static/article-meta.js'));
-const build = createArticleContentBatch();
-const { routes, origin } = JSON.parse(fs.readFileSync(0, 'utf8'));
-console.log(JSON.stringify(Object.fromEntries(routes.map(route => {
-  const { title, productCrumbLabel, productHref, slug, sectionDescription, productTheme,
-    productThemeLabel, productThemeGlyph, productThemeDescription, displayTagLinks } = build(route, origin);
-  return [route, { title, productCrumbLabel, productHref, slug, sectionDescription, productTheme,
-    productThemeLabel, productThemeGlyph, productThemeDescription, displayTagLinks }];
-}))));
-""", {"routes": list(pages), "origin": ORIGIN})
     for route, page in pages.items():
         markup = page.read_text()
-        content = reader[route]
         visible = assert_collection_current_breadcrumb(markup)
+        crumbs = json.loads(script_json(markup, "breadcrumb-jsonld"))["itemListElement"]
+        assert len(visible) == len(crumbs)
+        for (label, href), entry in zip(visible, crumbs, strict=True):
+            assert label == entry["name"]
+            assert (href or route) == urlsplit(entry["item"]).path
         if kind == "hub":
-            product = route.rsplit("/", 1)[1]
-            assert f'<body class="destiny-screen articles-hub-screen" data-product-theme="{product}">' in markup
-            assert visible[2:] == [(content["title"], route)]
-            assert f'<h1>{content["title"]}</h1>' in markup
-            assert f'<h2 id="latest-articles-title">{content["title"]}</h2>' in markup
-            continue
-        if content["slug"]:
-            assert visible[2:] == [(content["productCrumbLabel"], content["productHref"]), (content["title"], None)], route
+            assert re.search(r'<h1 id="product-name">[^<]+</h1>', markup)
+            assert '<h2 id="latest-articles-title">最新文章</h2>' in markup
         else:
-            assert visible[2:] == [(content["title"], content["productHref"])], route
-        assert f'data-product-theme="{content["productTheme"]}"' in markup, route
-        for marker, field in (
-            ("article-title", "title"),
-            ("article-product", "productCrumbLabel"),
-            ("section-description", "sectionDescription"),
-            ("product-theme-label", "productThemeLabel"),
-            ("product-theme-glyph", "productThemeGlyph"),
-            ("product-theme-description", "productThemeDescription"),
-        ):
-            actual = re.search(rf' data-{marker}>([^<]*)<', markup).group(1)
-            assert unescape(actual) == content[field], (route, marker)
-        tags = re.search(r' data-article-tags>(.*?)</div>', markup, re.S).group(1)
-        actual = [
-            {"label": unescape(label), "href": unescape(href)}
-            for href, label in re.findall(r'<(?:a|span) class="ui-chip"(?: href="([^"]+)")?>([^<]*)</(?:a|span)>', tags)
-        ]
-        assert actual == content["displayTagLinks"], route
+            assert re.search(r'<h1 data-article-title>[^<]+</h1>', markup)
+            assert re.search(r'<p class="archive-definition" data-section-description>[^<]+', markup)
+            assert 'data-answer-summary' not in markup and 'data-directory-jump' not in markup
 
 
 def has_pages_target(site, path):

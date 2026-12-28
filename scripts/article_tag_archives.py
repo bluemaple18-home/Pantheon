@@ -514,7 +514,12 @@ def build_archives(web: Path):
         document = re.sub(r'<a href="[^"]+" data-product-crumb[^>]*>[^<]*</a>', lambda _: crumb, document, count=1)
         document = document.replace("data-title-separator hidden", "data-title-separator")
         title = links.topic_name(document, locale)
-        trail = breadcrumb_data([("Pantheon", f"{base}/articles"), (product_label, product_url),
+        if parent in ("ziwei", "bazi"):
+            title = links.FORTUNE_METHODS[locale][0 if parent == "ziwei" else 1]
+        latest = SITE_LOCALES[locale]["ui"]["latestArticles"]
+        document = re.sub(r'(<span[^>]* data-title-crumb[^>]*>)[^<]*(</span>)',
+                          lambda m: m[1] + links.esc(title) + m[2], document, count=1)
+        trail = breadcrumb_data([("Pantheon", f"{base}/articles"), (latest, f"{base}/articles"), (product_label, product_url),
                                  (title, f"{base}/topics/{parent}")])
         document = re.sub(r'(<script[^>]*id="breadcrumb-jsonld"[^>]*>).*?(</script>)',
                           lambda m: m[1] + json.dumps(trail, ensure_ascii=False) + m[2], document, count=1, flags=re.S)
