@@ -462,7 +462,8 @@ def _restore_publisher_test(payload: dict[str, Any]) -> None:
         del env["PYTEST_ADDOPTS"]
 
 
-def write_staged(folder: Path, current: dict[str, Any], actor: Path, sha: str, number: int) -> Path:
+def write_staged(folder: Path, current: dict[str, Any], actor: Path, sha: str, number: int,
+                 *, attended_capacity_window: str | None = None) -> Path:
     """沿用現役排程與參數，只換成新版本；服務類型以新版範本為準。"""
     from scripts import agy_content_publisher as publisher
 
@@ -474,7 +475,7 @@ def write_staged(folder: Path, current: dict[str, Any], actor: Path, sha: str, n
         publisher_state_root=Path(old["publisher_state_root"]), log_root=Path(old["log_root"]),
         identity=identity, generation=f"{identity}-{sha[:9]}-native", runtime_digest=publisher.runtime_manifest_digest(actor),
         config_version=old["config_version"], python_executable=Path(old["python_executable"]),
-        uv_executable=Path(old["uv_executable"]))
+        uv_executable=Path(old["uv_executable"]), attended_capacity_window=attended_capacity_window)
     target = staged / "formal-manifest.json"
     manifest.write_manifest(target, new)
     pairs = {str(current["manifest"]): str(target)} | {
@@ -487,6 +488,11 @@ def write_staged(folder: Path, current: dict[str, Any], actor: Path, sha: str, n
         short = label.removeprefix("com.pantheon.")
         if short == "agy-content-publisher":
             _restore_publisher_test(payload)
+        if label == GUARD:
+            node = os.environ.get("PANTHEON_ALERT_NODE_BIN") or shutil.which("node")
+            entry = Path(os.environ.get("PANTHEON_ALERT_OPENCLAW_BIN", str(Path.home() / "new clawd/openclaw.mjs")))
+            need(node and Path(node).is_file() and entry.is_file(), "既有通知程式不存在，不能上線後才發現通知失效")
+            payload["EnvironmentVariables"].update(PANTHEON_ALERT_NODE_BIN=node, PANTHEON_ALERT_OPENCLAW_BIN=str(entry))
         template = actor / f"ops/launchd/com.pantheon.{'agy-gemini-lane' if short in LANES else short}.plist.example"
         payload["ProcessType"] = plistlib.loads(template.read_bytes())["ProcessType"]
         path = staged / f"{label}.plist"
@@ -519,12 +525,15 @@ def promote(folder: Path, state: dict[str, Any], action: str, request: str, *ext
 def command_prepare(args: argparse.Namespace) -> None:
     with my_turn(args.release) as (folder, state):
         need(state["step"] == "stopped", f"目前步驟是 {state['step']}，不能準備")
-        prepare(folder, state)
+        prepare(folder, state, attended_capacity_window=getattr(args, "attended_capacity_window", None))
 
 
-def prepare(folder: Path, state: dict[str, Any]) -> None:
+def prepare(folder: Path, state: dict[str, Any], *, attended_capacity_window: str | None = None) -> None:
     need(not loaded(), "服務沒有停妥")
     current = live()
+    if attended_capacity_window is not None:
+        manifest.validate_attended_capacity_window(attended_capacity_window,
+            Path(current["data"]["queue_root"]), Path(current["data"]["publisher_state_root"]))
     found = blockers(current)
     need(not found, "還有程序在碰執行目錄，先關掉再試：\n" + "\n".join(found))
     facts = as_rehearsed(state)
@@ -554,13 +563,17 @@ def prepare(folder: Path, state: dict[str, Any]) -> None:
     git("branch", "-q", "-f", "main", sha, cwd=copy)
     copy.rename(actor)
 
-    target = write_staged(folder, current, actor, sha, facts["version"])
+    target = write_staged(folder, current, actor, sha, facts["version"],
+                          attended_capacity_window=attended_capacity_window)
     promotion = current["promotion"] | {
         "old_manifest_path": str(current["manifest"]), "new_manifest_path": str(target), "transaction_root": str(transaction),
         "release_tag": f"v0.3.{facts['version']}", "before_sha": facts["base"], "target_sha": sha,
         "staged_plists": [str(folder / "staged" / Path(path).name) for path in current["promotion"]["staged_plists"]]}
     quiesce = current["quiesce"] | {"old_manifest_path": str(current["manifest"]), "transaction_root": str(transaction),
                                     "admission_mode": "operator_stopped"}
+    if attended_capacity_window is not None:
+        promotion.update(attended_capacity_window=attended_capacity_window, capacity_stop_handoff=False)
+        quiesce.update(attended_capacity_window=attended_capacity_window, capacity_stop_handoff=False)
     (folder / "request-promotion.json").write_text(json.dumps(promotion, ensure_ascii=False, indent=2))
     (folder / "request-quiesce.json").write_text(json.dumps(quiesce, ensure_ascii=False, indent=2))
     state = save(folder, version=facts["version"], sha=sha, base=facts["base"], actor=str(actor),
@@ -654,6 +667,8 @@ def main(argv: list[str] | None = None) -> int:
             sub.add_argument("--summary", required=True, help="一句話說明這次改了什麼，會寫進版本紀錄")
         if name == "stop":
             sub.add_argument("--timeout", type=int, default=1500)
+        if name == "prepare":
+            sub.add_argument("--attended-capacity-window", help="已核資格且由操作員持有的限時窗口權杖")
     args = parser.parse_args(argv)
     try:
         args.action(args)
