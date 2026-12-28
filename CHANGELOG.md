@@ -2,6 +2,15 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.2154] - 2026-12-29
+
+- Release tag：`v0.3.2154`
+- 公開文章總數：1386
+- 發布範圍：常態容量保護正式交接，保留九項安全資格與原預留。不含新文章，寫法規範與審稿標準不變。
+- 內容：fix(runtime): restore ordinary capacity handoff after attended recovery；fix(release): wire native ordinary capacity handoff into existing entry；fix(runtime): bind ordinary admission and native transaction to the same recovery proof；fix(recovery): preserve native guard ownership across finalization and isolate launchctl tests
+- 驗證：專項測試、回歸與未修改主線對照、release record gate。
+- 證據：`/Volumes/VibeCode/Development/Codex-Worktrees/pantheon-ordinary-capacity-handoff-20261229/.work/releases/20261229-010753-codex-ordinary-capacity-handoff-20261229`
+
 ## [0.3.2153] - 2026-12-29
 
 - Release tag：`v0.3.2153`
