@@ -2,6 +2,15 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.2168] - 2026-12-29
+
+- Release tag：`v0.3.2168`
+- 公開文章總數：1386
+- 發布範圍：已結案舊事故沿原封存流程退場，恢復新稿產能。不含新文章，寫法規範與審稿標準不變。
+- 內容：fix(publishing): 讓已結案FF9沿原封存流程退出日常重驗
+- 驗證：專項測試、回歸與未修改主線對照、release record gate。
+- 證據：`/Volumes/VibeCode/Development/Codex-Worktrees/pantheon-ff9-closed-retirement-20261229/.work/releases/20261229-103351-codex-ff9-closed-retirement-20261229`
+
 ## [0.3.2167] - 2026-12-29
 
 - Release tag：`v0.3.2167`
