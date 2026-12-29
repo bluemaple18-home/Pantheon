@@ -1,6 +1,6 @@
 {
   "name": "pantheon-engine-bridges",
-  "version": "0.3.2188",
+  "version": "0.3.2189",
   "private": true,
   "type": "module",
   "scripts": {
