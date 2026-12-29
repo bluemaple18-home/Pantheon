@@ -830,9 +830,10 @@ def closed_history_plan(request, old, receipt=None):
     current = _json(path)
     incident = current.get('recovery_incident')
     supported = {c.runtime_manifest.ATTENDED_CAPACITY_INCIDENT,
-                 c.runtime_manifest.RESTART_RESERVE_CAPACITY_INCIDENT}
+                 c.runtime_manifest.RESTART_RESERVE_CAPACITY_INCIDENT,
+                 c.runtime_manifest.FF9_CAPACITY_INCIDENT}
     if not isinstance(incident, dict) or incident.get('incident_id') not in supported:
-        # 僅承接原 reader 已能核實的兩筆結案；其他事故仍保留原檔。
+        # 僅承接清單內且通過原結案查核的事故；其他事故仍保留原檔。
         return None
     cap = c._pg_capacity_stop()
     a = c._pg_activation()
