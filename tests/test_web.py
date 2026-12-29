@@ -47,7 +47,7 @@ from scripts.prerender_article_shells import (
 from scripts.update_articles_hub_dates import render_articles_hub_dates
 
 
-ARTICLE_CACHE_TOKEN = "agy-auto-new-v1-20261230-002-01"
+ARTICLE_CACHE_TOKEN = "agy-auto-new-v1-20261229-090-01"
 
 NATIVE_PUBLIC_ARTICLE_PATHS = [
     "/en/articles/astrology/v2-zodiac-aries-work",
@@ -353,6 +353,7 @@ NATIVE_PUBLIC_ARTICLE_PATHS = [
     "/th/articles/tarot/tarot-world-meaning",
     "/es/articles/tarot/tarot-world-meaning",
     "/en/articles/personality/v2-mbti-pair-istj-esfj-love",
+    "/ja/articles/personality/v2-mbti-pair-entp-infp-conflict",
 ]
 
 INITIAL_FIRST_30_ARTICLE_PATHS = [
