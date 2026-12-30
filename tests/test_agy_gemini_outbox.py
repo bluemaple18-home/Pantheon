@@ -5361,12 +5361,7 @@ def test_invalid_writer_schema_enters_semantic_repair_without_transport_retry(
         (queue_root / "outbox" / f"{first_pending.value.job_id}.json").read_text()
     )
     invalid_writer_payload = _new_output_contract_fixture()
-    invalid_writer_payload["articles"][0]["description"] = {
-        "readerProblem": "觀" * 11,
-        "concreteSituation": "察" * 19,
-        "observableAction": "記錄對方是否停手以及自己是否能說不",
-        "nextStep": "再依持續互動調整下一步與界線",
-    }
+    del invalid_writer_payload["articles"][0]["title"]
     process_once(queue_root, generate_json=lambda *_args: invalid_writer_payload)
     failed = json.loads(
         (
@@ -5388,14 +5383,14 @@ def test_invalid_writer_schema_enters_semantic_repair_without_transport_retry(
     assert retry["response_schema"] == first_request["response_schema"]
     assert retry.get("transport_attempt", 0) == 0
     assert "schema repair 1" in retry["prompt"]
-    assert '"keyword": "minLength", "path": ["articles", 0, "description", "readerProblem"]' in retry["prompt"]
-    assert '"keyword": "maxLength", "path": ["articles", 0, "description", "concreteSituation"]' in retry["prompt"]
+    assert '"keyword": "required", "path": ["articles", 0, "title"]' in retry["prompt"]
     assert "title 硬範圍為 20 到 45 字" in retry["prompt"]
     assert "description 硬範圍為 70 到 95 字" in retry["prompt"]
     assert (run_dir / "attempts" / "02").is_dir()
 
-    legacy_writer_payload = _new_output_contract_fixture()
-    process_once(queue_root, generate_json=lambda *_args: legacy_writer_payload)
+    wrong_title_type = _new_output_contract_fixture()
+    wrong_title_type["articles"][0]["title"] = 42
+    process_once(queue_root, generate_json=lambda *_args: wrong_title_type)
     with pytest.raises(ExternalJobPending) as final_repair_pending:
         run_pipeline_tick(run_dir, queue_root)
     final_repair = json.loads(
@@ -5408,7 +5403,7 @@ def test_invalid_writer_schema_enters_semantic_repair_without_transport_retry(
     assert final_repair.get("transport_attempt", 0) == 0
     assert final_repair["response_schema"] == first_request["response_schema"]
     assert "schema repair 2" in final_repair["prompt"]
-    assert '"keyword": "type", "path": ["articles", 0, "description"]' in final_repair["prompt"]
+    assert '"keyword": "type", "path": ["articles", 0, "title"]' in final_repair["prompt"]
 
     process_once(queue_root, generate_json=lambda *_args: invalid_writer_payload)
     with pytest.raises(

@@ -4006,7 +4006,7 @@ def external_candidate_schema(mode: str) -> dict[str, Any]:
 def _external_create_schema_with_description_parts() -> dict[str, Any]:
     schema = external_candidate_schema("create")
     fields = schema["properties"]["articles"]["items"]["properties"]
-    fields["description"] = _external_create_repair_description_schema(bounded=True)
+    fields["description"] = _external_create_repair_description_schema(initial=True)
     return schema
 
 
@@ -4118,11 +4118,9 @@ def normalize_new_output_contract(
     payload: dict[str, Any],
     response_schema: dict[str, Any],
 ) -> dict[str, Any] | None:
-    """只做不改內容的段落重排；其他 schema mismatch 保持封閉失敗。"""
-    if response_schema not in (
-        external_candidate_schema("create"),
-        _external_create_schema_with_description_parts(),
-    ):
+    """沿用正文重排，將繁中初稿的摘要結構錯誤交給欄位修補。"""
+    initial_description = response_schema == _external_create_schema_with_description_parts()
+    if not initial_description and response_schema != external_candidate_schema("create"):
         return None
     try:
         normalized = json.loads(json.dumps(payload, ensure_ascii=False))
@@ -4143,6 +4141,15 @@ def normalize_new_output_contract(
     if not isinstance(articles, list):
         return None
     changed = False
+    if initial_description:
+        for article in articles:
+            if not isinstance(article, dict):
+                return None
+            if not _has_create_description_parts(article.get("description")):
+                article["description"] = dict.fromkeys(CREATE_DESCRIPTION_FIELDS, "")
+                changed = True
+        if changed:
+            return normalized
     for article in articles:
         if not isinstance(article, dict):
             return None
@@ -4267,6 +4274,8 @@ def hydrate_candidate(
     for index, source in enumerate(brief["articles"]):
         generated = by_slot[_slot(index)]
         if mode == "create":
+            if description_parts and "description" not in generated:
+                generated = {**generated, "description": None}
             if set(generated) != {"slot", *EXTERNAL_CREATE_FIELDS}:
                 raise CandidateValidationError("external create fields are strict")
             if generated["primaryKeyword"] != source["target"]["primaryKeyword"]:
@@ -4283,9 +4292,9 @@ def hydrate_candidate(
             }
             if description_parts:
                 article["description"] = _hydrate_create_repair_description(
-                    generated["description"], bounded=True,
+                    generated["description"], initial=True,
                 )
-            if locale == "zh-TW":
+            if description_parts:
                 article["bodySections"] = _reflow_create_body_sections(
                     article["bodySections"], short_only=True,
                 )
@@ -4632,7 +4641,7 @@ CREATE_DESCRIPTION_SUFFIX = "。本文只提供通用理解，不能替個人下
 CREATE_DESCRIPTION_PART_END_PUNCTUATION = "，。；！？,.;!?"
 
 
-def _external_create_repair_description_schema(*, bounded: bool = False) -> dict[str, Any]:
+def _external_create_repair_description_schema(*, initial: bool = False) -> dict[str, Any]:
     fields = {
         "readerProblem": {
             "type": "string",
@@ -4651,16 +4660,12 @@ def _external_create_repair_description_schema(*, bounded: bool = False) -> dict
             "description": "讀者接下來可做的 bounded 下一步；短而完整，不要加入固定 disclaimer。",
         },
     }
-    if bounded:
+    if initial:
         for field in fields.values():
-            field.update(
-                minLength=CREATE_DESCRIPTION_PART_MINIMUM,
-                maxLength=CREATE_DESCRIPTION_PART_MAXIMUM,
-                description=(
-                    f"{field['description']} 每段 {CREATE_DESCRIPTION_PART_MINIMUM} 到 "
-                    f"{CREATE_DESCRIPTION_PART_MAXIMUM} 個 Unicode 字元（含內部標點）；"
-                    "不要加首尾空白或句末標點。"
-                ),
+            field["description"] += (
+                f" 每段以 {CREATE_DESCRIPTION_PART_MINIMUM} 到 "
+                f"{CREATE_DESCRIPTION_PART_MAXIMUM} 個 Unicode 字元為目標（含內部標點）；"
+                "不要加首尾空白或句末標點。"
             )
     return {
         "type": "object",
@@ -4670,27 +4675,30 @@ def _external_create_repair_description_schema(*, bounded: bool = False) -> dict
     }
 
 
-def _hydrate_create_repair_description(value: object, *, bounded: bool = False) -> str:
-    fields = CREATE_DESCRIPTION_FIELDS
-    if not isinstance(value, dict) or set(value) != set(fields):
+def _has_create_description_parts(value: object) -> bool:
+    return (
+        isinstance(value, dict)
+        and set(value) == set(CREATE_DESCRIPTION_FIELDS)
+        and all(isinstance(part, str) for part in value.values())
+    )
+
+
+def _hydrate_create_repair_description(value: object, *, initial: bool = False) -> str:
+    if not _has_create_description_parts(value):
+        if initial:
+            # 短摘要沿原檢查留下字數退回，再只修摘要欄位。
+            return CREATE_DESCRIPTION_SUFFIX
         raise CandidateValidationError("external create repair description parts are strict")
     parts = []
-    for field in fields:
-        part = _ensure_string(value[field], f"description.{field}")
-        if bounded:
-            if part != part.strip() or part[-1] in CREATE_DESCRIPTION_PART_END_PUNCTUATION:
-                raise CandidateValidationError(f"description.{field} has outer whitespace or terminal punctuation")
-            if not CREATE_DESCRIPTION_PART_MINIMUM <= len(part) <= CREATE_DESCRIPTION_PART_MAXIMUM:
-                raise CandidateValidationError(
-                    f"description.{field} must contain {CREATE_DESCRIPTION_PART_MINIMUM}–"
-                    f"{CREATE_DESCRIPTION_PART_MAXIMUM} characters"
-                )
+    for field in CREATE_DESCRIPTION_FIELDS:
+        if initial:
+            part = value[field].strip().rstrip(CREATE_DESCRIPTION_PART_END_PUNCTUATION).rstrip()
+            if not part:
+                return CREATE_DESCRIPTION_SUFFIX
         else:
-            part = part.strip().rstrip("，。；")
-        if not part:
-            raise CandidateValidationError(
-                f"description.{field} must contain substantive text"
-            )
+            part = _ensure_string(value[field], f"description.{field}").strip().rstrip("，。；")
+            if not part:
+                raise CandidateValidationError(f"description.{field} must contain substantive text")
         parts.append(part)
     return "；".join(parts) + CREATE_DESCRIPTION_SUFFIX
 
@@ -5100,7 +5108,7 @@ def _writer_prompt(
         if description_parts:
             description_target = (
                 f"description 必須輸出 {'、'.join(CREATE_DESCRIPTION_FIELDS)} 四個素材；"
-                f"各段 {CREATE_DESCRIPTION_PART_MINIMUM} 到 {CREATE_DESCRIPTION_PART_MAXIMUM} 個 Unicode 字元（含內部標點）；"
+                f"各段以 {CREATE_DESCRIPTION_PART_MINIMUM} 到 {CREATE_DESCRIPTION_PART_MAXIMUM} 個 Unicode 字元為目標（含內部標點）；"
                 "不可用空白補字，首尾不加空白、段末不加標點。"
             )
             description_boundary = f"固定結尾「{CREATE_DESCRIPTION_SUFFIX}」由本機附加，素材內不用重複。"

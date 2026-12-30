@@ -43,7 +43,7 @@ def test_registered_create_dispatch_selects_only_zh_tw_description_parts(
     description = schema["properties"]["articles"]["items"]["properties"]["description"]
     assert description["type"] == ("object" if locale == "zh-TW" else "string")
     if locale == "zh-TW":
-        assert "各段 12 到 18 個 Unicode 字元" in request["prompt"]
+        assert "各段以 12 到 18 個 Unicode 字元為目標" in request["prompt"]
     else:
         assert schema == pipeline.external_candidate_schema("create")
         assert request["prompt"] == pipeline._writer_prompt(brief)

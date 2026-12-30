@@ -408,7 +408,7 @@ def test_initial_description_provider_shape_keeps_part_instructions(model: str) 
     for name, field in article_fields["description"]["properties"].items():
         assert "12 到 18 個 Unicode 字元" in field["description"]
         assert set(field) == {"type", "description"}
-        assert (local_parts["properties"][name]["minLength"], local_parts["properties"][name]["maxLength"]) == (12, 18)
+        assert local_parts["properties"][name] == field
 
 
 @pytest.mark.parametrize("number_of_characters", [12, 18])
@@ -416,17 +416,18 @@ def test_initial_description_assembly_preserves_part_text_and_order(number_of_ch
     fields = make_external_description_repair_parts()
     parts = {field: f"先看，{value}並保留其內容"[:number_of_characters] for field, value in fields.items()}
     assert all(len(value) == number_of_characters for value in parts.values())
-    result = pipeline._hydrate_create_repair_description(dict(reversed(tuple(parts.items()))), bounded=True)
+    result = pipeline._hydrate_create_repair_description(dict(reversed(tuple(parts.items()))), initial=True)
     assert result == "；".join(parts.values()) + "。本文只提供通用理解，不能替個人下結論。"
     assert 70 <= len(result) <= 95
 
 
-@pytest.mark.parametrize("bad_part", ["觀" * 11, "察" * 19, " 有首尾空白的測試摘要材料 ", "加上句末標點的測試摘要材料。", 42])
-def test_initial_description_assembly_rejects_dirty_or_out_of_budget_parts(bad_part) -> None:
+@pytest.mark.parametrize("reader_problem", ["觀" * 11, "察" * 19, "有首尾空白的測試摘要材料"])
+def test_initial_description_assembly_uses_budgets_as_guidance(reader_problem) -> None:
     parts = make_external_description_repair_parts()
-    parts["readerProblem"] = bad_part
-    with pytest.raises(CandidateValidationError, match=r"description\.readerProblem"):
-        pipeline._hydrate_create_repair_description(parts, bounded=True)
+    parts["readerProblem"] = f" {reader_problem}。 "
+    hydrated = pipeline._hydrate_create_repair_description(parts, initial=True)
+    parts["readerProblem"] = reader_problem
+    assert hydrated == "；".join(parts.values()) + pipeline.CREATE_DESCRIPTION_SUFFIX
 
 
 def make_deterministic_green_create_article(
@@ -3582,9 +3583,20 @@ def test_create_hydration_reflows_only_mergeable_zhtw_short_paragraphs(
     external["articles"][0]["bodySections"][0]["paragraphs"] = paragraphs
     original_external = json.loads(json.dumps(external, ensure_ascii=False))
 
-    response_schema = pipeline.external_candidate_schema("create")
+    legacy = pipeline.hydrate_candidate(brief, external, enforce_policy=False)
+    assert legacy["articles"][0]["bodySections"] == original_external["articles"][0]["bodySections"]
+    use_parts = locale in (None, "zh-TW")
+    if use_parts:
+        external["articles"][0]["description"] = make_external_description_repair_parts()
+        original_external["articles"][0]["description"] = make_external_description_repair_parts()
+    response_schema = (
+        pipeline._external_create_schema_with_description_parts()
+        if use_parts else pipeline.external_candidate_schema("create")
+    )
     assert not gemini_broker._diagnose_json_schema(external, response_schema)
-    candidate = pipeline.hydrate_candidate(brief, external, enforce_policy=False)
+    candidate = pipeline.hydrate_candidate(
+        brief, external, enforce_policy=False, description_parts=use_parts,
+    )
     article = candidate["articles"][0]
     findings = pipeline.quality_findings(candidate["articles"])
     body = article["bodySections"]
@@ -3594,7 +3606,8 @@ def test_create_hydration_reflows_only_mergeable_zhtw_short_paragraphs(
     assert body[0]["heading"] == target["bodySections"][0]["heading"]
     assert "".join(body[0]["paragraphs"]) == "".join(paragraphs)
     baseline_article = baseline["articles"][0]
-    assert {**article, "bodySections": baseline_article["bodySections"]} == baseline_article
+    assert {**article, "bodySections": baseline_article["bodySections"],
+            "description": baseline_article["description"]} == baseline_article
 
     if case == "merge" and locale in (None, "zh-TW"):
         assert len(body[0]["paragraphs"]) == 3

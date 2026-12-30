@@ -8,6 +8,7 @@ import pytest
 
 from scripts import agy_content_publisher as publisher
 from scripts import agy_gemini_coordinator as coordinator
+from scripts import agy_gemini_v4_broker as broker
 from scripts import agy_gemini_outbox as outbox
 from scripts import agy_seo_copy_pipeline as pipeline
 from tests.test_agy_create_redraft import case, hashes, read, seed, write
@@ -20,7 +21,7 @@ def digest(value):
 
 
 def produce(case, *, schema_repair=False, content_repair=False, broker_failure=None,
-            deterministic_repair=False, legacy_description=False):
+            deterministic_repair=False, legacy_description=False, description_defect=None):
     """真 producer／prompt／schema；只以本機 inbox 代替 provider。"""
     (case["repo"] / "app/web/static/article-meta.js").write_text(
         "export function createArticleContentBatch(){return () => ({});}", encoding="utf-8")
@@ -38,9 +39,17 @@ def produce(case, *, schema_repair=False, content_repair=False, broker_failure=N
     rejected["articles"][0].update(verdict="REJECT", findings=[
         {"code": "title_primary_intent", "message": "標題須更明確回答搜尋意圖"}])
     old_writer = json.loads(json.dumps(external_writer))
+    del old_writer["articles"][0]["title"]
     if not legacy_description:
         external_writer["articles"][0]["description"] = make_external_description_repair_parts()
     writers = ([old_writer] if schema_repair else []) + [external_writer]
+    if description_defect:
+        repair = make_external_description_repair_parts()
+        if description_defect == "missing":
+            del external_writer["articles"][0]["description"]
+        else:
+            external_writer["articles"][0]["description"]["readerProblem"] = description_defect
+        writers.append({"articles": [{"slot": "article-01", "description": repair}]})
     if content_repair:
         writers.append({"articles": [{"slot": "article-01", "title": external_writer["articles"][0]["title"].replace("限制與選擇", "限制與界線")}]})
     if deterministic_repair:
@@ -71,6 +80,9 @@ def produce(case, *, schema_repair=False, content_repair=False, broker_failure=N
                     assert outbox._failure_receipt_is_valid(failure, request)
                     write(lane / "failed" / f"{pending.job_id}.json", failure)
                     return super().generate_json(role, prompt, schema)
+                if description_defect and broker._diagnose_json_schema(raw, schema):
+                    raw = pipeline.normalize_new_output_contract(raw, schema)
+                    assert raw is not None and not broker._diagnose_json_schema(raw, schema)
                 write(lane / "inbox" / f"{pending.job_id}.json", {
                     "schema_version": 1, "job_id": request["job_id"],
                     "request_sha256": request["request_sha256"], "model": request["model"],
@@ -118,7 +130,7 @@ def test_fresh_outbox_writer_and_reviewer_are_accepted(completed):
     schema = request["response_schema"]["properties"]["articles"]["items"]["properties"]["description"]
     parts = make_external_description_repair_parts()
     assert schema["required"] == list(parts)
-    assert "各段 12 到 18 個 Unicode 字元" in request["prompt"]
+    assert "各段以 12 到 18 個 Unicode 字元為目標" in request["prompt"]
     assert read(attempt / "external-candidate.json")["articles"][0]["description"] == parts
     description = "；".join(parts.values()) + "。本文只提供通用理解，不能替個人下結論。"
     assert completed["candidate"]["articles"][0]["description"] == description
@@ -360,6 +372,25 @@ def test_deterministic_content_repair_preserves_writer_then_reviewer_chain(case,
     assert value["evidence"]["content_repairs_used"] == 1
     assert value["evidence"]["schema_repairs_used"] == int(schema_failure is not None)
     assert not (value["run"] / "attempts/01/reviewer-operation.json").exists()
+
+
+@pytest.mark.parametrize("defect", ["missing", "   。 ", "觀察" * 50, 42])
+def test_invalid_initial_description_repairs_only_description_through_publication(case, defect):
+    value = produce(case, description_defect=defect)
+    first = value["run"] / "attempts/01"
+    assert read(first / "candidate.json")["articles"][0]["description"] != value["candidate"]["articles"][0]["description"]
+    assert {
+        finding["code"] for finding in read(first / "deterministic-findings.json")
+    } == {"description_length"}
+    assert not (first / "writer-schema-rejection.json").exists()
+    assert set(read(value["attempt"] / "external-candidate.json")["articles"][0]) == {"slot", "description"}
+    before = read(first / "candidate.json")["articles"][0]
+    after = value["candidate"]["articles"][0]
+    assert {**after, "description": before["description"]} == before
+    assert value["evidence"]["schema_repairs_used"] == 0
+    assert value["evidence"]["content_repairs_used"] == 1
+    validate(value)
+    assert len(collect(value)) == 1
 
 
 def _formal_publisher(case, monkeypatch, label="com.pantheon.agy-content-publisher"):
