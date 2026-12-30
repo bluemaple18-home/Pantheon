@@ -21,6 +21,8 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from datetime import date, datetime
+from functools import cache
+from itertools import accumulate
 from pathlib import Path
 from typing import Any, Callable
 
@@ -4003,6 +4005,7 @@ def _reflow_paragraphs_to_bounds(
     paragraph_count_maximum: int,
     paragraph_minimum: int,
     paragraph_maximum: int,
+    allow_mid_sentence_cut: bool = True,
 ) -> list[str] | None:
     if not paragraphs or not all(isinstance(paragraph, str) for paragraph in paragraphs):
         return None
@@ -4021,6 +4024,38 @@ def _reflow_paragraphs_to_bounds(
         max(len(paragraphs), minimum_count),
         maximum_count,
     )
+    if not allow_mid_sentence_cut:
+        original_cuts = set(accumulate(map(len, paragraphs)))
+        sentence_cuts = {
+            index for index, character in enumerate(combined, start=1)
+            if character in "。！？；"
+        }
+        allowed_cuts = sorted(original_cuts | sentence_cuts)
+
+        @cache
+        def find_cuts(start: int, count: int) -> tuple[int, ...] | None:
+            if count == 1:
+                return () if paragraph_minimum <= len(combined) - start <= paragraph_maximum else None
+            minimum_cut = max(start + paragraph_minimum, len(combined) - (count - 1) * paragraph_maximum)
+            maximum_cut = min(start + paragraph_maximum, len(combined) - (count - 1) * paragraph_minimum)
+            for cut in allowed_cuts:
+                if minimum_cut <= cut <= maximum_cut:
+                    rest = find_cuts(cut, count - 1)
+                    if rest is not None:
+                        return (cut, *rest)
+            return None
+
+        # 優先保留原段數，找不到時試其他合規段數。每一步都只使用合法斷點。
+        counts = sorted(
+            range(minimum_count, maximum_count + 1),
+            key=lambda count: (abs(count - paragraph_count), count),
+        )
+        for count in counts:
+            cuts = find_cuts(0, count)
+            if cuts is not None:
+                boundaries = (0, *cuts, len(combined))
+                return [combined[start:end] for start, end in zip(boundaries, boundaries[1:])]
+        return None
     remaining = combined
     reflowed: list[str] = []
     for remaining_count in range(paragraph_count, 1, -1):
@@ -4221,18 +4256,21 @@ def hydrate_candidate(
                 raise CandidateValidationError("external create fields are strict")
             if generated["primaryKeyword"] != source["target"]["primaryKeyword"]:
                 raise CandidateValidationError("external primaryKeyword differs from public brief")
+            brief_source = brief.get("source", {})
+            locale_matrix = brief_source.get("type") == "locale_matrix"
+            locale = brief_source["locale"] if locale_matrix else brief_source.get("locale", "zh-TW")
             generated_fields = PUBLIC_CREATE_FIELDS - {"publicationPolicy"}
-            articles.append(
-                {
-                    **source["target"],
-                    **{
-                        field: generated[field]
-                        for field in sorted(generated_fields)
-                    },
-                    **({"locale": brief["source"]["locale"]} if brief.get("source", {}).get("type") == "locale_matrix" and brief["source"]["locale"] != "zh-TW" else {}),
-                    "publicationPolicy": _hydrate_create_publication_policy(source, brief.get("source", {}).get("locale", "zh-TW")),
-                }
-            )
+            article = {
+                **source["target"],
+                **{field: generated[field] for field in sorted(generated_fields)},
+                **({"locale": locale} if locale_matrix and locale != "zh-TW" else {}),
+                "publicationPolicy": _hydrate_create_publication_policy(source, locale),
+            }
+            if locale == "zh-TW":
+                article["bodySections"] = _reflow_create_body_sections(
+                    article["bodySections"], short_only=True,
+                )
+            articles.append(article)
         elif mode == "optimize":
             if set(generated) != {"slot", "proposed"}:
                 raise CandidateValidationError("external optimize fields are strict")
@@ -4620,10 +4658,11 @@ def _hydrate_create_repair_description(value: object) -> str:
     return separator.join(parts) + suffix
 
 
-def _hydrate_create_repair_body_sections(value: object) -> object:
+def _reflow_create_body_sections(value: object, *, short_only: bool = False) -> object:
+    """以既有段落規則重排同節文字；繁中新稿只處理含短段的節。"""
     if not isinstance(value, list):
         return value
-    normalized = json.loads(json.dumps(value, ensure_ascii=False))
+    normalized = list(value) if short_only else json.loads(json.dumps(value, ensure_ascii=False))
     try:
         body_schema = candidate_schema("create")["properties"]["articles"][
             "items"
@@ -4635,12 +4674,17 @@ def _hydrate_create_repair_body_sections(value: object) -> object:
         paragraph_maximum = int(paragraph_schema["items"]["maxLength"])
     except (KeyError, TypeError, ValueError):
         return value
-    for section in normalized:
+    for index, section in enumerate(normalized):
         if not isinstance(section, dict):
             continue
         paragraphs = section.get("paragraphs")
         if not isinstance(paragraphs, list) or not all(
             isinstance(paragraph, str) for paragraph in paragraphs
+        ):
+            continue
+        if short_only and (
+            not any(len(paragraph) < paragraph_minimum for paragraph in paragraphs)
+            or not all(paragraph.strip() for paragraph in paragraphs)
         ):
             continue
         if (
@@ -4657,9 +4701,10 @@ def _hydrate_create_repair_body_sections(value: object) -> object:
             paragraph_count_maximum=paragraph_count_maximum,
             paragraph_minimum=paragraph_minimum,
             paragraph_maximum=paragraph_maximum,
+            allow_mid_sentence_cut=not short_only,
         )
         if reflowed is not None:
-            section["paragraphs"] = reflowed
+            normalized[index] = {**section, "paragraphs": reflowed}
     return normalized
 
 
@@ -4731,7 +4776,7 @@ def hydrate_create_repair(
             article[field] = (
                 _ensure_string(generated[field], "description") if field == "description" and native
                 else _hydrate_create_repair_description(generated[field]) if field == "description"
-                else _hydrate_create_repair_body_sections(generated[field]) if field == "bodySections" and not native
+                else _reflow_create_body_sections(generated[field]) if field == "bodySections" and not native
                 else generated[field]
             )
     validate_candidate(repaired, enforce_policy=enforce_policy)

@@ -3346,7 +3346,7 @@ def test_create_provider_transport_accepts_invalid_lengths_then_local_gate_flags
     generated["title"] = "太短"
     generated["description"] = "太短"
     generated["answer"] = "超" * 60
-    generated["bodySections"][0]["paragraphs"][0] = "太短"
+    generated["bodySections"][0]["paragraphs"] = ["太短", "仍然太短"]
     brief = {
         "schema_version": 1,
         "run_id": "create-provider-length-boundary",
@@ -3438,7 +3438,22 @@ def test_create_repair_transport_defers_lengths_to_local_hydration_and_gate() ->
     assert "paragraph_length" not in codes
 
 
-def test_create_transport_short_paragraph_reaches_local_repair_gate() -> None:
+@pytest.mark.parametrize(
+    ("locale", "case"),
+    [
+        (None, "merge"),
+        ("zh-TW", "merge"),
+        ("zh-TW", "unmergeable"),
+        ("zh-TW", "no_legal_cut"),
+        ("zh-TW", "original_cut"),
+        ("zh-TW", "fewer_paragraphs"),
+        ("zh-TW", "long_only"),
+        *((locale, "merge") for locale in ("en", "ja", "ko", "es", "th")),
+    ],
+)
+def test_create_hydration_reflows_only_mergeable_zhtw_short_paragraphs(
+    locale: str | None, case: str,
+) -> None:
     target = make_deterministic_green_create_article("CREATE-SHORT-PARAGRAPH")
     brief = {
         "schema_version": 1,
@@ -3470,19 +3485,60 @@ def test_create_transport_short_paragraph_reaches_local_repair_gate() -> None:
             }
         ],
     }
+    if locale is not None:
+        brief["source"] = {"type": "locale_matrix", "locale": locale}
+
     external = {"articles": [make_external_create_article(target)]}
-    external["articles"][0]["bodySections"][0]["paragraphs"][0] = "太短"
+    baseline = pipeline.hydrate_candidate(brief, external, enforce_policy=False)
+    assert baseline["articles"][0]["bodySections"] == target["bodySections"]
+    original = "".join(external["articles"][0]["bodySections"][0]["paragraphs"])
+    if case == "unmergeable":
+        paragraphs = ["太短", "仍然太短"]
+    elif case == "no_legal_cut":
+        paragraphs = ["觀" * 40, "察" * 180]
+    elif case == "original_cut":
+        paragraphs = ["觀" * 30, "察" * 90, "記" * 110]
+    elif case == "fewer_paragraphs":
+        paragraphs = ["觀" * 50, "察" * 100, "記" * 50, "錄" * 100]
+    elif case == "long_only":
+        paragraphs = [original[:100], original[100:]]
+    else:
+        paragraphs = [original[:70], original[70:100], original[100:200], original[200:]]
+    external = json.loads(json.dumps(external, ensure_ascii=False))
+    external["articles"][0]["bodySections"][0]["paragraphs"] = paragraphs
+    original_external = json.loads(json.dumps(external, ensure_ascii=False))
 
+    response_schema = pipeline.external_candidate_schema("create")
+    assert not gemini_broker._diagnose_json_schema(external, response_schema)
     candidate = pipeline.hydrate_candidate(brief, external, enforce_policy=False)
+    article = candidate["articles"][0]
     findings = pipeline.quality_findings(candidate["articles"])
+    body = article["bodySections"]
 
-    assert any(finding["code"] == "paragraph_length" for finding in findings)
-    assert pipeline._create_repair_fields(candidate["articles"][0], findings) == {
-        "bodySections"
-    }
-    assert pipeline.candidate_schema("create")["properties"]["articles"]["items"][
-        "properties"
-    ]["bodySections"]["items"]["properties"]["paragraphs"]["items"]["minLength"] > 0
+    assert external == original_external
+    assert body[1:] == original_external["articles"][0]["bodySections"][1:]
+    assert body[0]["heading"] == target["bodySections"][0]["heading"]
+    assert "".join(body[0]["paragraphs"]) == "".join(paragraphs)
+    baseline_article = baseline["articles"][0]
+    assert {**article, "bodySections": baseline_article["bodySections"]} == baseline_article
+
+    if case == "merge" and locale in (None, "zh-TW"):
+        assert len(body[0]["paragraphs"]) == 3
+        assert all(80 <= len(paragraph) <= 160 for paragraph in body[0]["paragraphs"])
+        assert findings == []
+    elif case == "original_cut":
+        assert body[0]["paragraphs"] == [paragraphs[0] + paragraphs[1], paragraphs[2]]
+        assert not any(finding["code"] == "paragraph_length" for finding in findings)
+    elif case == "fewer_paragraphs":
+        assert body[0]["paragraphs"] == [
+            paragraphs[0] + paragraphs[1], paragraphs[2] + paragraphs[3],
+        ]
+        assert not any(finding["code"] == "paragraph_length" for finding in findings)
+    else:
+        assert body == original_external["articles"][0]["bodySections"]
+        if locale == "zh-TW":
+            assert any(finding["code"] == "paragraph_length" for finding in findings)
+            assert pipeline._create_repair_fields(article, findings) == {"bodySections"}
 
 
 def test_create_transport_short_description_reaches_local_repair_gate() -> None:
