@@ -65,8 +65,8 @@ def run(*args: str, cwd: Path | None = None, check: bool = True, **kwargs: Any) 
     return result.stdout.strip()
 
 
-def git(*args: str, cwd: Path | None = None, check: bool = True) -> str:
-    return run("git", *args, cwd=cwd, check=check)
+def git(*args: str, cwd: Path | None = None, check: bool = True, **kwargs: Any) -> str:
+    return run("git", *args, cwd=cwd, check=check, **kwargs)
 
 
 def need(condition: Any, message: str) -> None:
