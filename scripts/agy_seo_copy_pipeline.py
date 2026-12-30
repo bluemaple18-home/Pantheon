@@ -3559,7 +3559,10 @@ class GeminiClient:
         description_parts = role == "writer" and schema == _external_create_schema_with_description_parts()
         if role == "writer" and (description_parts or schema == external_candidate_schema("create")):
             # 數值限制仍由本地驗證；欄位說明只提供模型可讀的生成指引。
-            provider_schema = _provider_shape_schema(generation_config["responseJsonSchema"])
+            provider_schema = _provider_shape_schema(
+                generation_config["responseJsonSchema"],
+                omit_array_bounds=description_parts,
+            )
             fields = provider_schema["properties"]["articles"]["items"]["properties"]
             source_fields = candidate_schema("create")["properties"]["articles"][
                 "items"
@@ -3931,16 +3934,17 @@ def _rewrite_provider_body_sections_schema() -> dict[str, Any]:
     return body_sections
 
 
-def _provider_shape_schema(value: Any) -> Any:
-    """複製 provider schema，只保留結構約束並移除本機內容長度 gate。"""
+def _provider_shape_schema(value: Any, *, omit_array_bounds: bool = False) -> Any:
+    """複製對外 schema；繁中四段初稿的巢狀陣列數量交由原本的本機 gate 判定。"""
     if isinstance(value, dict):
         return {
-            key: _provider_shape_schema(child)
+            key: _provider_shape_schema(child, omit_array_bounds=omit_array_bounds)
             for key, child in value.items()
             if key not in {"minLength", "maxLength"}
+            and (not omit_array_bounds or key not in {"minItems", "maxItems"})
         }
     if isinstance(value, list):
-        return [_provider_shape_schema(child) for child in value]
+        return [_provider_shape_schema(child, omit_array_bounds=omit_array_bounds) for child in value]
     return value
 
 

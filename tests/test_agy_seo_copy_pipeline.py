@@ -371,7 +371,7 @@ def _record_legacy_writer_contract(run_dir: Path) -> None:
     })
 
 
-@pytest.mark.parametrize("model", ["gemini-2.5-flash", "gemini-3.5-flash"])
+@pytest.mark.parametrize("model", ["gemini-2.5-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"])
 def test_initial_description_provider_shape_keeps_part_instructions(model: str) -> None:
     calls = []
 
@@ -382,8 +382,27 @@ def test_initial_description_provider_shape_keeps_part_instructions(model: str) 
     schema = pipeline._external_create_schema_with_description_parts()
     GeminiClient(writer_model=model, transport=transport).generate_json("writer", "測試", schema)
     provider = calls[0]["generationConfig"]["responseJsonSchema"]
-    article_fields = provider["properties"]["articles"]["items"]["properties"]
-    local_parts = schema["properties"]["articles"]["items"]["properties"]["description"]
+    provider_articles = provider["properties"]["articles"]
+    local_articles = schema["properties"]["articles"]
+    article_fields = provider_articles["items"]["properties"]
+    local_fields = local_articles["items"]["properties"]
+    local_parts = local_fields["description"]
+    for provider_array, local_array in (
+        (provider_articles, local_articles),
+        (article_fields["bodySections"], local_fields["bodySections"]),
+        (
+            article_fields["bodySections"]["items"]["properties"]["paragraphs"],
+            local_fields["bodySections"]["items"]["properties"]["paragraphs"],
+        ),
+    ):
+        assert "minItems" not in provider_array and "maxItems" not in provider_array
+        assert "minItems" in local_array
+    assert local_articles["maxItems"] == 5
+    assert schema == pipeline._external_create_schema_with_description_parts()
+    if model == "gemini-3.5-flash-lite":
+        old_schema = pipeline.external_candidate_schema("create")
+        GeminiClient(writer_model=model, transport=transport).generate_json("writer", "測試", old_schema)
+        assert calls[1]["generationConfig"]["responseJsonSchema"]["properties"]["articles"]["maxItems"] == 5
     assert article_fields["description"]["required"] == list(make_external_description_repair_parts())
     assert "20 到 45" in article_fields["title"]["description"]
     for name, field in article_fields["description"]["properties"].items():
