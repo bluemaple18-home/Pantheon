@@ -341,7 +341,9 @@ def make_article(article_id: str = "TEST-001") -> dict[str, object]:
     return article
 
 
-def make_external_create_article(article: dict[str, object]) -> dict[str, object]:
+def make_external_create_article(
+    article: dict[str, object], *, description_parts: dict[str, str] | None = None,
+) -> dict[str, object]:
     return {
         "slot": "article-01",
         "primaryKeyword": article["primaryKeyword"],
@@ -349,6 +351,7 @@ def make_external_create_article(article: dict[str, object]) -> dict[str, object
             field: article[field]
             for field in pipeline.PUBLIC_CREATE_FIELDS - {"publicationPolicy"}
         },
+        **({"description": description_parts} if description_parts is not None else {}),
     }
 
 
@@ -359,6 +362,52 @@ def make_external_description_repair_parts() -> dict[str, str]:
         "observableAction": "記錄對方是否停手以及自己是否能說不",
         "nextStep": "再依持續互動調整下一步與界線",
     }
+
+
+def _record_legacy_writer_contract(run_dir: Path) -> None:
+    pipeline.write_json(run_dir / "attempts/01/writer-operation.json", {
+        "role": "writer", "status": "error",
+        "schema_sha256": pipeline.article_sha256(pipeline.external_candidate_schema("create")),
+    })
+
+
+@pytest.mark.parametrize("model", ["gemini-2.5-flash", "gemini-3.5-flash"])
+def test_initial_description_provider_shape_keeps_part_instructions(model: str) -> None:
+    calls = []
+
+    def transport(_model, payload):
+        calls.append(payload)
+        return {}
+
+    schema = pipeline._external_create_schema_with_description_parts()
+    GeminiClient(writer_model=model, transport=transport).generate_json("writer", "測試", schema)
+    provider = calls[0]["generationConfig"]["responseJsonSchema"]
+    article_fields = provider["properties"]["articles"]["items"]["properties"]
+    local_parts = schema["properties"]["articles"]["items"]["properties"]["description"]
+    assert article_fields["description"]["required"] == list(make_external_description_repair_parts())
+    assert "20 到 45" in article_fields["title"]["description"]
+    for name, field in article_fields["description"]["properties"].items():
+        assert "12 到 18 個 Unicode 字元" in field["description"]
+        assert set(field) == {"type", "description"}
+        assert (local_parts["properties"][name]["minLength"], local_parts["properties"][name]["maxLength"]) == (12, 18)
+
+
+@pytest.mark.parametrize("number_of_characters", [12, 18])
+def test_initial_description_assembly_preserves_part_text_and_order(number_of_characters: int) -> None:
+    fields = make_external_description_repair_parts()
+    parts = {field: f"先看，{value}並保留其內容"[:number_of_characters] for field, value in fields.items()}
+    assert all(len(value) == number_of_characters for value in parts.values())
+    result = pipeline._hydrate_create_repair_description(dict(reversed(tuple(parts.items()))), bounded=True)
+    assert result == "；".join(parts.values()) + "。本文只提供通用理解，不能替個人下結論。"
+    assert 70 <= len(result) <= 95
+
+
+@pytest.mark.parametrize("bad_part", ["觀" * 11, "察" * 19, " 有首尾空白的測試摘要材料 ", "加上句末標點的測試摘要材料。", 42])
+def test_initial_description_assembly_rejects_dirty_or_out_of_budget_parts(bad_part) -> None:
+    parts = make_external_description_repair_parts()
+    parts["readerProblem"] = bad_part
+    with pytest.raises(CandidateValidationError, match=r"description\.readerProblem"):
+        pipeline._hydrate_create_repair_description(parts, bounded=True)
 
 
 def make_deterministic_green_create_article(
@@ -1924,7 +1973,7 @@ def test_create_schema_repair_preserves_structured_contract_and_tail_priority(
     )
     schema_failure.schema_diagnostics = (
         ("minLength", ("articles", 0, "title")),
-        ("minLength", ("articles", 0, "description")),
+        ("minLength", ("articles", 0, "description", "readerProblem")),
     )
 
     class SequenceClient:
@@ -1945,7 +1994,9 @@ def test_create_schema_repair_preserves_structured_contract_and_tail_priority(
                 self.writer_prompts.append(prompt)
                 if len(self.writer_prompts) == 1:
                     raise schema_failure
-                return {"articles": [make_external_create_article(article)]}
+                return {"articles": [make_external_create_article(
+                    article, description_parts=make_external_description_repair_parts(),
+                )]}
             self.reviewer_prompts.append(prompt)
             return {
                 "articles": [
@@ -1987,7 +2038,7 @@ def test_create_schema_repair_preserves_structured_contract_and_tail_priority(
     diagnostics = repair_prompt.rfind("closed schema diagnostics")
     assert context_tail < title_boundary < description_boundary < diagnostics
     assert '"path": ["articles", 0, "title"]' in repair_prompt
-    assert '"path": ["articles", 0, "description"]' in repair_prompt
+    assert '"path": ["articles", 0, "description", "readerProblem"]' in repair_prompt
 
 
 def test_existing_create_brief_reuses_identity_with_current_writing_contract() -> None:
@@ -2352,6 +2403,7 @@ def test_description_repair_reviews_only_complete_in_budget_parts(
         }],
     }
     pipeline.write_json(tmp_path / "brief.json", brief)
+    _record_legacy_writer_contract(tmp_path)
     long_parts = {
         "readerProblem": "讀者正面臨情感共鳴極高但日常執行常落空的困擾",
         "concreteSituation": "當兩人面對日常財務或生活雜務時意見不同",
@@ -2859,6 +2911,8 @@ def test_run_writer_reviewer_repairs_standalone_answer_before_review(
     tmp_path: Path,
 ) -> None:
     article = make_deterministic_green_create_article("SHORT-ANSWER-E2E")
+    parts = make_external_description_repair_parts()
+    article["description"] = "；".join(parts.values()) + "。本文只提供通用理解，不能替個人下結論。"
     article["answer"] = "太短"
     repaired_answer = "測試關鍵字提供通用觀察角度，不能替個人下結論。"
     unchanged_bytes = {
@@ -2913,7 +2967,7 @@ def test_run_writer_reviewer_repairs_standalone_answer_before_review(
         ) -> dict[str, object]:
             self.calls.append(role)
             if role == "writer" and self.calls.count("writer") == 1:
-                return {"articles": [make_external_create_article(article)]}
+                return {"articles": [make_external_create_article(article, description_parts=parts)]}
             if role == "writer":
                 properties = schema["properties"]["articles"]["items"]["properties"]  # type: ignore[index]
                 assert set(properties) == {"slot", "answer"}
@@ -3063,6 +3117,7 @@ def test_create_machine_length_repair_is_field_bounded_and_reviews_only_after_gr
     run_dir = tmp_path / "bounded-create-repair"
     run_dir.mkdir()
     pipeline.write_json(run_dir / "brief.json", brief)
+    _record_legacy_writer_contract(run_dir)
 
     class BoundedClient:
         writer_model = "writer-test"
@@ -5486,7 +5541,9 @@ def test_run_writer_reviewer_ignores_false_machine_check_from_external_reviewer(
 
         def generate_json(self, role: str, _prompt: str, _schema: dict[str, object]) -> dict[str, object]:
             if role == "writer":
-                return {"articles": [make_external_create_article(article)]}
+                return {"articles": [make_external_create_article(
+                    article, description_parts=make_external_description_repair_parts(),
+                )]}
             return {
                 "articles": [
                     {

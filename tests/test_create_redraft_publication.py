@@ -12,14 +12,15 @@ from scripts import agy_gemini_outbox as outbox
 from scripts import agy_seo_copy_pipeline as pipeline
 from tests.test_agy_create_redraft import case, hashes, read, seed, write
 from tests.test_agy_content_publisher import make_publishable_article
-from tests.test_agy_seo_copy_pipeline import make_external_create_article
+from tests.test_agy_seo_copy_pipeline import make_external_create_article, make_external_description_repair_parts
 
 
 def digest(value):
     return hashlib.sha256(pipeline.compact_json_bytes(value)).hexdigest()
 
 
-def produce(case, *, schema_repair=False, content_repair=False, broker_failure=None, deterministic_repair=False):
+def produce(case, *, schema_repair=False, content_repair=False, broker_failure=None,
+            deterministic_repair=False, legacy_description=False):
     """真 producer／prompt／schema；只以本機 inbox 代替 provider。"""
     (case["repo"] / "app/web/static/article-meta.js").write_text(
         "export function createArticleContentBatch(){return () => ({});}", encoding="utf-8")
@@ -36,7 +37,10 @@ def produce(case, *, schema_repair=False, content_repair=False, broker_failure=N
     rejected = json.loads(json.dumps(approved))
     rejected["articles"][0].update(verdict="REJECT", findings=[
         {"code": "title_primary_intent", "message": "標題須更明確回答搜尋意圖"}])
-    writers = ([{"articles": []}] if schema_repair else []) + [external_writer]
+    old_writer = json.loads(json.dumps(external_writer))
+    if not legacy_description:
+        external_writer["articles"][0]["description"] = make_external_description_repair_parts()
+    writers = ([old_writer] if schema_repair else []) + [external_writer]
     if content_repair:
         writers.append({"articles": [{"slot": "article-01", "title": external_writer["articles"][0]["title"].replace("限制與選擇", "限制與界線")}]})
     if deterministic_repair:
@@ -74,7 +78,17 @@ def produce(case, *, schema_repair=False, content_repair=False, broker_failure=N
                 })
                 return super().generate_json(role, prompt, schema)
 
-    client = LocalOutbox(lane, namespace=hashlib.sha256(run_id.encode()).hexdigest()[:24])
+    namespace = hashlib.sha256(run_id.encode()).hexdigest()[:24]
+    legacy_job_id = None
+    if legacy_description:
+        with pytest.raises(outbox.ExternalJobPending) as pending:
+            pipeline._generate_with_receipt(
+                outbox.OutboxGeminiClient(lane, namespace=namespace), "writer",
+                pipeline._writer_prompt(brief), pipeline.external_candidate_schema("create"),
+                run / "attempts/01/writer-operation.json",
+            )
+        legacy_job_id = pending.value.job_id
+    client = LocalOutbox(lane, namespace=namespace)
     candidate, review = pipeline.run_writer_reviewer(run, client)
     evidence = read(run / "run-evidence.json")
     attempt = run / "attempts" / f"{evidence['attempts']:02d}"
@@ -83,7 +97,7 @@ def produce(case, *, schema_repair=False, content_repair=False, broker_failure=N
                                            "candidate": str(run / "candidate.json")})
     write(coordinator._state_path(run_id, case["queue"]), state)
     return {**case, "run": run, "attempt": attempt, "state": state, "candidate": candidate,
-            "review": review, "evidence": evidence, "lane": lane}
+            "review": review, "evidence": evidence, "lane": lane, "legacy_job_id": legacy_job_id}
 
 
 @pytest.fixture
@@ -98,9 +112,29 @@ def validate(value):
 
 def test_fresh_outbox_writer_and_reviewer_are_accepted(completed):
     validate(completed)
+    attempt = completed["attempt"]
+    writer = read(attempt / "writer-operation.json")
+    request = read(completed["lane"] / "outbox" / f"{writer['outbox']['job_id']}.json")
+    schema = request["response_schema"]["properties"]["articles"]["items"]["properties"]["description"]
+    parts = make_external_description_repair_parts()
+    assert schema["required"] == list(parts)
+    assert "各段 12 到 18 個 Unicode 字元" in request["prompt"]
+    assert read(attempt / "external-candidate.json")["articles"][0]["description"] == parts
+    description = "；".join(parts.values()) + "。本文只提供通用理解，不能替個人下結論。"
+    assert completed["candidate"]["articles"][0]["description"] == description
     for role in ("writer", "reviewer"):
         operation = read(completed["attempt"] / f"{role}-operation.json")
         assert operation["outbox"]["namespace"] == hashlib.sha256(completed["run"].name.encode()).hexdigest()[:24]
+
+
+def test_inflight_string_description_reuses_original_job_and_replays(case):
+    value = produce(case, legacy_description=True)
+    raw = read(value["attempt"] / "external-candidate.json")["articles"][0]
+    assert isinstance(raw["description"], str)
+    assert value["candidate"]["articles"][0]["description"] == raw["description"]
+    operation = read(value["attempt"] / "writer-operation.json")
+    assert operation["outbox"]["job_id"] == value["legacy_job_id"]
+    validate(value)
 
 
 @pytest.mark.parametrize("defect", ["writer", "reviewer", "namespace", "candidate_hash", "review_hash", "response", "attempt", "old_state"])

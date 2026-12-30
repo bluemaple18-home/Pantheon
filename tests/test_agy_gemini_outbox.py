@@ -5301,7 +5301,8 @@ def test_pipeline_advances_writer_then_fresh_reviewer_across_ticks(tmp_path: Pat
         roles.append(role)
         if role == "writer":
             return {"articles": [{"slot": "article-01", "proposed": proposed}]}
-        return {"articles": [{"slot": "article-01", "verdict": "APPROVE", "findings": []}]}
+        return {"articles": [{"slot": "article-01", "verdict": "APPROVE", "findings": [],
+                             "non_blocking_observations": []}]}
 
     assert process_once(queue_root, generate_json=generate)["status"] == "processed"
     with pytest.raises(ExternalJobPending):
@@ -5360,8 +5361,12 @@ def test_invalid_writer_schema_enters_semantic_repair_without_transport_retry(
         (queue_root / "outbox" / f"{first_pending.value.job_id}.json").read_text()
     )
     invalid_writer_payload = _new_output_contract_fixture()
-    invalid_writer_payload["articles"][0]["title"] = "太短"
-    invalid_writer_payload["articles"][0]["description"] = "太短"
+    invalid_writer_payload["articles"][0]["description"] = {
+        "readerProblem": "觀" * 11,
+        "concreteSituation": "察" * 19,
+        "observableAction": "記錄對方是否停手以及自己是否能說不",
+        "nextStep": "再依持續互動調整下一步與界線",
+    }
     process_once(queue_root, generate_json=lambda *_args: invalid_writer_payload)
     failed = json.loads(
         (
@@ -5380,15 +5385,17 @@ def test_invalid_writer_schema_enters_semantic_repair_without_transport_retry(
     assert retry["namespace"] == first_request["namespace"]
     assert retry["request_sha256"] != first_request["request_sha256"]
     assert retry["prompt"] != first_request["prompt"]
+    assert retry["response_schema"] == first_request["response_schema"]
     assert retry.get("transport_attempt", 0) == 0
     assert "schema repair 1" in retry["prompt"]
-    assert '"keyword": "minLength", "path": ["articles", 0, "title"]' in retry["prompt"]
-    assert '"keyword": "minLength", "path": ["articles", 0, "description"]' in retry["prompt"]
+    assert '"keyword": "minLength", "path": ["articles", 0, "description", "readerProblem"]' in retry["prompt"]
+    assert '"keyword": "maxLength", "path": ["articles", 0, "description", "concreteSituation"]' in retry["prompt"]
     assert "title 硬範圍為 20 到 45 字" in retry["prompt"]
     assert "description 硬範圍為 70 到 95 字" in retry["prompt"]
     assert (run_dir / "attempts" / "02").is_dir()
 
-    process_once(queue_root, generate_json=lambda *_args: invalid_writer_payload)
+    legacy_writer_payload = _new_output_contract_fixture()
+    process_once(queue_root, generate_json=lambda *_args: legacy_writer_payload)
     with pytest.raises(ExternalJobPending) as final_repair_pending:
         run_pipeline_tick(run_dir, queue_root)
     final_repair = json.loads(
@@ -5399,7 +5406,9 @@ def test_invalid_writer_schema_enters_semantic_repair_without_transport_retry(
         ).read_text()
     )
     assert final_repair.get("transport_attempt", 0) == 0
+    assert final_repair["response_schema"] == first_request["response_schema"]
     assert "schema repair 2" in final_repair["prompt"]
+    assert '"keyword": "type", "path": ["articles", 0, "description"]' in final_repair["prompt"]
 
     process_once(queue_root, generate_json=lambda *_args: invalid_writer_payload)
     with pytest.raises(
@@ -5519,20 +5528,34 @@ def test_validated_length_receipt_reaches_next_outbound_prompt(
                 "queries": [{"query": "公開搜尋詞二"}],
             }],
         }
-    if case in {"request_bounds", "optimize"}:
-        original_schema = pipeline.external_candidate_schema
-        def custom_schema(mode):
-            schema = original_schema("create" if case == "optimize" else mode)
-            if case == "optimize":
-                return schema
-            field = schema["properties"]["articles"]["items"]["properties"]["description"]
-            field.update(minLength=75, maxLength=100)
-            return schema
-        monkeypatch.setattr(pipeline, "external_candidate_schema", custom_schema)
+    original_schema = pipeline.external_candidate_schema
+
+    def custom_schema(mode):
+        # 合成一筆舊式字串長度收據；optimize 只測已驗回收據不會進入提示。
+        schema = original_schema("create" if case == "optimize" else mode)
+        fields = schema["properties"]["articles"]["items"]["properties"]
+        fields["title"].update(minLength=20, maxLength=45)
+        lower, upper = (75, 100) if case == "request_bounds" else (70, 95)
+        fields["description"].update(minLength=lower, maxLength=upper)
+        return schema
+
+    monkeypatch.setattr(pipeline, "external_candidate_schema", custom_schema)
     (run_dir / "brief.json").write_text(json.dumps(brief, ensure_ascii=False), encoding="utf-8")
 
+    legacy_job_id = None
+    if case != "optimize":
+        namespace = hashlib.sha256(brief["run_id"].encode()).hexdigest()[:24]
+        with pytest.raises(ExternalJobPending) as legacy_pending:
+            pipeline._generate_with_receipt(
+                outbox.OutboxGeminiClient(queue_root, namespace=namespace), "writer",
+                pipeline._writer_prompt(brief), custom_schema("create"),
+                run_dir / "attempts/01/writer-operation.json",
+            )
+        legacy_job_id = legacy_pending.value.job_id
     with pytest.raises(ExternalJobPending) as first_pending:
         run_pipeline_tick(run_dir, queue_root)
+    if legacy_job_id is not None:
+        assert first_pending.value.job_id == legacy_job_id
     first_request = json.loads(
         (queue_root / "outbox" / f"{first_pending.value.job_id}.json").read_text()
     )

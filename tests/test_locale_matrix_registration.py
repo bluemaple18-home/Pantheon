@@ -12,8 +12,41 @@ from scripts import agy_content_publisher as publisher
 from scripts import agy_gemini_coordinator as coordinator
 from scripts import agy_gemini_runner as runner
 from scripts import agy_seo_copy_pipeline as pipeline
-from scripts.agy_gemini_outbox import create_external_request
+from scripts.agy_gemini_outbox import ExternalJobPending, create_external_request, run_pipeline_tick
 from test_locale_matrix_snapshot import snapshot_repo, _commit, _write_sources
+
+
+@pytest.mark.parametrize("locale", ["zh-TW", "en", "ja", "ko", "es", "th"])
+def test_registered_create_dispatch_selects_only_zh_tw_description_parts(
+    snapshot_repo: tuple[Path, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, locale: str,
+) -> None:
+    root, commit = snapshot_repo
+    monkeypatch.setattr(pipeline, "CREATE_INPUT_REPO_ROOT", root)
+    if locale in {"es", "th"}:
+        _write_sources(root, locale, locale)
+        commit = _commit(root, f"補齊 {locale} 語系測試題庫")
+    source = pipeline.build_locale_matrix_source(root, locale, commit)
+    brief_path = pipeline.prepare_matrix_runs(
+        root, "description-contract", output_root=tmp_path / "runs", limit=1,
+        matrix_source=source, inventory_snapshot=[], as_of_date=date(2026, 12, 13),
+    )[0]
+    brief = json.loads(brief_path.read_text())
+    queue = tmp_path / "queue"
+    lane = queue / "lanes/new"
+    state = coordinator.register_run(brief_path.parent, queue, publisher_state_root=tmp_path / "publisher-state")
+    assert state["create_input"]["source"]["locale"] == locale
+
+    with pytest.raises(ExternalJobPending) as pending:
+        run_pipeline_tick(brief_path.parent, lane)
+    request = json.loads((lane / "outbox" / f"{pending.value.job_id}.json").read_text())
+    schema = request["response_schema"]
+    description = schema["properties"]["articles"]["items"]["properties"]["description"]
+    assert description["type"] == ("object" if locale == "zh-TW" else "string")
+    if locale == "zh-TW":
+        assert "各段 12 到 18 個 Unicode 字元" in request["prompt"]
+    else:
+        assert schema == pipeline.external_candidate_schema("create")
+        assert request["prompt"] == pipeline._writer_prompt(brief)
 
 
 @pytest.fixture

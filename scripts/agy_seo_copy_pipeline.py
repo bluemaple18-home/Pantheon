@@ -3556,14 +3556,15 @@ class GeminiClient:
             "responseJsonSchema": _response_schema_for_model(model, schema),
             "thinkingConfig": thinking_config,
         }
-        if role == "writer" and schema == external_candidate_schema("create"):
+        description_parts = role == "writer" and schema == _external_create_schema_with_description_parts()
+        if role == "writer" and (description_parts or schema == external_candidate_schema("create")):
             # 數值限制仍由本地驗證；欄位說明只提供模型可讀的生成指引。
-            provider_schema = json.loads(json.dumps(generation_config["responseJsonSchema"]))
+            provider_schema = _provider_shape_schema(generation_config["responseJsonSchema"])
             fields = provider_schema["properties"]["articles"]["items"]["properties"]
             source_fields = candidate_schema("create")["properties"]["articles"][
                 "items"
             ]["properties"]
-            for field in ("title", "description"):
+            for field in (("title",) if description_parts else ("title", "description")):
                 lower = source_fields[field]["minLength"]
                 upper = source_fields[field]["maxLength"]
                 fields[field]["description"] = (
@@ -3998,6 +3999,13 @@ def external_candidate_schema(mode: str) -> dict[str, Any]:
     }
 
 
+def _external_create_schema_with_description_parts() -> dict[str, Any]:
+    schema = external_candidate_schema("create")
+    fields = schema["properties"]["articles"]["items"]["properties"]
+    fields["description"] = _external_create_repair_description_schema(bounded=True)
+    return schema
+
+
 def _reflow_paragraphs_to_bounds(
     paragraphs: list[str],
     *,
@@ -4107,8 +4115,10 @@ def normalize_new_output_contract(
     response_schema: dict[str, Any],
 ) -> dict[str, Any] | None:
     """只做不改內容的段落重排；其他 schema mismatch 保持封閉失敗。"""
-    expected_schema = external_candidate_schema("create")
-    if response_schema != expected_schema:
+    if response_schema not in (
+        external_candidate_schema("create"),
+        _external_create_schema_with_description_parts(),
+    ):
         return None
     try:
         normalized = json.loads(json.dumps(payload, ensure_ascii=False))
@@ -4240,6 +4250,7 @@ def hydrate_candidate(
     external: dict[str, Any],
     *,
     enforce_policy: bool = True,
+    description_parts: bool = False,
 ) -> dict[str, Any]:
     if set(external) != {"articles"} or not isinstance(external["articles"], list):
         raise CandidateValidationError("external candidate top-level fields are strict")
@@ -4266,6 +4277,10 @@ def hydrate_candidate(
                 **({"locale": locale} if locale_matrix and locale != "zh-TW" else {}),
                 "publicationPolicy": _hydrate_create_publication_policy(source, locale),
             }
+            if description_parts:
+                article["description"] = _hydrate_create_repair_description(
+                    generated["description"], bounded=True,
+                )
             if locale == "zh-TW":
                 article["bodySections"] = _reflow_create_body_sections(
                     article["bodySections"], short_only=True,
@@ -4606,7 +4621,14 @@ def _create_repair_contract(
     return contract
 
 
-def _external_create_repair_description_schema() -> dict[str, Any]:
+CREATE_DESCRIPTION_FIELDS = ("readerProblem", "concreteSituation", "observableAction", "nextStep")
+CREATE_DESCRIPTION_PART_MINIMUM = 12
+CREATE_DESCRIPTION_PART_MAXIMUM = 18
+CREATE_DESCRIPTION_SUFFIX = "。本文只提供通用理解，不能替個人下結論。"
+CREATE_DESCRIPTION_PART_END_PUNCTUATION = "，。；！？,.;!?"
+
+
+def _external_create_repair_description_schema(*, bounded: bool = False) -> dict[str, Any]:
     fields = {
         "readerProblem": {
             "type": "string",
@@ -4625,37 +4647,48 @@ def _external_create_repair_description_schema() -> dict[str, Any]:
             "description": "讀者接下來可做的 bounded 下一步；短而完整，不要加入固定 disclaimer。",
         },
     }
+    if bounded:
+        for field in fields.values():
+            field.update(
+                minLength=CREATE_DESCRIPTION_PART_MINIMUM,
+                maxLength=CREATE_DESCRIPTION_PART_MAXIMUM,
+                description=(
+                    f"{field['description']} 每段 {CREATE_DESCRIPTION_PART_MINIMUM} 到 "
+                    f"{CREATE_DESCRIPTION_PART_MAXIMUM} 個 Unicode 字元（含內部標點）；"
+                    "不要加首尾空白或句末標點。"
+                ),
+            )
     return {
         "type": "object",
         "additionalProperties": False,
         "properties": fields,
-        "required": list(fields),
+        "required": list(CREATE_DESCRIPTION_FIELDS),
     }
 
 
-def _hydrate_create_repair_description(value: object) -> str:
-    fields = (
-        "readerProblem",
-        "concreteSituation",
-        "observableAction",
-        "nextStep",
-    )
+def _hydrate_create_repair_description(value: object, *, bounded: bool = False) -> str:
+    fields = CREATE_DESCRIPTION_FIELDS
     if not isinstance(value, dict) or set(value) != set(fields):
         raise CandidateValidationError("external create repair description parts are strict")
     parts = []
     for field in fields:
-        part = _ensure_string(value.get(field), f"description.{field}").strip()
-        part = part.rstrip("，。；")
+        part = _ensure_string(value[field], f"description.{field}")
+        if bounded:
+            if part != part.strip() or part[-1] in CREATE_DESCRIPTION_PART_END_PUNCTUATION:
+                raise CandidateValidationError(f"description.{field} has outer whitespace or terminal punctuation")
+            if not CREATE_DESCRIPTION_PART_MINIMUM <= len(part) <= CREATE_DESCRIPTION_PART_MAXIMUM:
+                raise CandidateValidationError(
+                    f"description.{field} must contain {CREATE_DESCRIPTION_PART_MINIMUM}–"
+                    f"{CREATE_DESCRIPTION_PART_MAXIMUM} characters"
+                )
+        else:
+            part = part.strip().rstrip("，。；")
         if not part:
             raise CandidateValidationError(
                 f"description.{field} must contain substantive text"
             )
         parts.append(part)
-    boundary = "本文只提供通用理解，不能替個人下結論。"
-    separator = "；"
-    suffix = f"。{boundary}"
-    # 保留完整語意；超長摘要由既有 length gate 退回有界 Writer 重寫。
-    return separator.join(parts) + suffix
+    return "；".join(parts) + CREATE_DESCRIPTION_SUFFIX
 
 
 def _reflow_create_body_sections(value: object, *, short_only: bool = False) -> object:
@@ -5034,6 +5067,8 @@ def _writer_prompt(
     prior: dict[str, Any] | None = None,
     findings: list[dict[str, Any]] | None = None,
     repair_contract: dict[str, tuple[str, ...]] | None = None,
+    *,
+    description_parts: bool = False,
 ) -> str:
     instruction = "請依 public brief 產生完整文章內容。slot 必須逐字複製。"
     if brief.get("mode") == "create":
@@ -5053,6 +5088,18 @@ def _writer_prompt(
         paragraph_preferred_minimum, paragraph_preferred_maximum = (
             _preferred_bounds(create_profile, "paragraph_characters")
         )
+        description_target = "description 以 80 到 90 個中文字為初稿目標；"
+        description_boundary = (
+            "meta description 欄位本身必須明寫內容只提供通用理解、"
+            "不能替個人下結論等限制；不得只把限制放在正文。"
+        )
+        if description_parts:
+            description_target = (
+                f"description 必須輸出 {'、'.join(CREATE_DESCRIPTION_FIELDS)} 四個素材；"
+                f"各段 {CREATE_DESCRIPTION_PART_MINIMUM} 到 {CREATE_DESCRIPTION_PART_MAXIMUM} 個 Unicode 字元（含內部標點）；"
+                "不可用空白補字，首尾不加空白、段末不加標點。"
+            )
+            description_boundary = f"固定結尾「{CREATE_DESCRIPTION_SUFFIX}」由本機附加，素材內不用重複。"
         instruction += (
             f" 每篇必須符合：{publication_presentation_instruction('create')}；"
             f"title 硬範圍為 {title_minimum} 到 {title_maximum} 字，"
@@ -5061,11 +5108,10 @@ def _writer_prompt(
             "為避免中文計數超標，初稿每段以 "
             f"{paragraph_preferred_minimum} 到 {paragraph_preferred_maximum} 字為生成目標，"
             f"{_maximum_bound(create_profile, 'paragraph_characters')} 字是硬上限；"
-            "每節以 3 段為初稿目標；description 以 80 到 90 個中文字為初稿目標；"
+            f"每節以 3 段為初稿目標；{description_target}"
             "不得把某節段落複製到另一節。正文第一段第一句必須完整且連續包含該篇 primaryKeyword；"
             "title 也必須完整且連續包含 primaryKeyword。完全避免 public policy 的 banned_phrases，"
-            "即使是否定句也改用其他說法。meta description 欄位本身必須明寫內容只提供通用理解、"
-            "不能替個人下結論等限制；不得只把限制放在正文。"
+            f"即使是否定句也改用其他說法。{description_boundary}"
             " publicationPolicy 由本機可信資料補齊；內容只採文化／反思定位，"
             "不得寫入研究、統計、百分比或方法型主張。"
             " 逐項遵守 public brief 的 writingPolicy.writingContract。"
@@ -5486,13 +5532,40 @@ def model_prompt_matches(actual: str, expected: str) -> bool:
     return True
 
 
+def _initial_create_uses_description_parts(brief: dict[str, Any], run_dir: Path | None) -> bool:
+    """首次派稿看可信語系；已派稿則沿用第一筆 Writer 原件鎖定的契約。"""
+    if brief.get("mode") != "create" or brief.get("source", {}).get("locale", "zh-TW") != "zh-TW":
+        return False
+    if run_dir is None:
+        return True
+    operation_path = run_dir / "attempts" / "01" / "writer-operation.json"
+    if not operation_path.exists():
+        return True
+    operation = json.loads(operation_path.read_text(encoding="utf-8"))
+    if isinstance(operation, dict) and operation.get("role") == "writer":
+        schema_sha256 = operation.get("schema_sha256")
+        if schema_sha256 == article_sha256(external_candidate_schema("create")):
+            return False
+        if schema_sha256 == article_sha256(_external_create_schema_with_description_parts()):
+            return True
+    raise ValueError("initial create Writer operation has an unknown schema")
+
+
 def reconstruct_create_outputs(
     brief: dict[str, Any],
     attempts: int,
     external: Callable[[int, str, str, dict[str, Any]], dict[str, Any]],
+    *,
+    run_dir: Path | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any], int, int]:
     """唯讀沿原純函式驗回寫審鏈；不呼叫 client 或任何落盤 producer。"""
     validate_new_brief(brief)
+    initial_description_parts = _initial_create_uses_description_parts(brief, run_dir)
+    initial_schema = (
+        _external_create_schema_with_description_parts()
+        if initial_description_parts
+        else external_candidate_schema("create")
+    )
     candidate = review = None
     deterministic_review = False
     schema_repairs = content_repairs = current_schema_repair = 0
@@ -5507,15 +5580,24 @@ def reconstruct_create_outputs(
         ]
         contract = (_create_repair_contract(candidate, findings, deterministic_findings=deterministic_review)
                     if candidate is not None else None)
+        description_parts = initial_description_parts and contract is None
         prompt = _schema_repair_prompt(
-            _writer_prompt(brief, candidate, findings, contract), current_schema_repair, diagnostics, hints,
+            _writer_prompt(brief, candidate, findings, contract, description_parts=description_parts),
+            current_schema_repair, diagnostics, hints,
         )
-        schema = external_create_repair_schema(contract, **({"locale": brief["source"]["locale"]} if brief.get("source", {}).get("locale") in NATIVE_LOCALES else {})) if contract is not None else external_candidate_schema("create")
+        locale = brief.get("source", {}).get("locale")
+        schema = (
+            external_create_repair_schema(contract, **({"locale": locale} if locale in NATIVE_LOCALES else {}))
+            if contract is not None
+            else initial_schema
+        )
         # 外部身分或 prompt/schema 錯誤必須直接拒絕，不能冒充合法 schema repair。
         try:
             raw = external(number, "writer", prompt, schema)
             hydrated = (hydrate_create_repair(candidate, raw, contract, enforce_policy=False)
-                        if contract is not None else hydrate_candidate(brief, raw, enforce_policy=False))
+                        if contract is not None else hydrate_candidate(
+                            brief, raw, enforce_policy=False, description_parts=description_parts,
+                        ))
         except CandidateValidationError as error:
             schema_repairs += 1
             current_schema_repair += 1
@@ -5559,6 +5641,12 @@ def run_writer_reviewer(run_dir: Path, client: GeminiClient, max_repairs: int = 
             raise RuntimeError("rewrite_existing_body requires fresh headless CLI processes")
         if isinstance(client, GeminiClient) and client.reviewer_model != DEFAULT_REVIEWER_MODEL:
             raise RuntimeError("rewrite_existing_body reviewer must use the configured independent reviewer model")
+    initial_description_parts = _initial_create_uses_description_parts(brief, run_dir)
+    initial_schema = (
+        _external_create_schema_with_description_parts()
+        if initial_description_parts
+        else external_candidate_schema(mode)
+    )
     candidate: dict[str, Any] | None = None
     review: dict[str, Any] | None = None
     completed_attempts = 0
@@ -5591,11 +5679,13 @@ def run_writer_reviewer(run_dir: Path, client: GeminiClient, max_repairs: int = 
             if mode == "create" and candidate is not None
             else None
         )
+        description_parts = initial_description_parts and create_repair_contract is None
         writer_prompt = _writer_prompt(
             brief,
             candidate,
             findings,
             create_repair_contract,
+            description_parts=description_parts,
         )
         writer_prompt = _schema_repair_prompt(
             writer_prompt, current_schema_repair, schema_repair_diagnostics, schema_length_hints,
@@ -5603,7 +5693,7 @@ def run_writer_reviewer(run_dir: Path, client: GeminiClient, max_repairs: int = 
         writer_schema = (
             external_create_repair_schema(create_repair_contract, **({"locale": brief["source"]["locale"]} if brief.get("source", {}).get("locale") in NATIVE_LOCALES else {}))
             if create_repair_contract is not None
-            else external_candidate_schema(mode)
+            else initial_schema
         )
         write_json(attempt_dir / "public-brief.json", public_model_brief(brief))
         try:
@@ -5627,6 +5717,7 @@ def run_writer_reviewer(run_dir: Path, client: GeminiClient, max_repairs: int = 
                     brief,
                     external_candidate,
                     enforce_policy=mode != "create",
+                    description_parts=description_parts,
                 )
             )
         except (CandidateValidationError, json.JSONDecodeError, TypeError, ValueError) as error:

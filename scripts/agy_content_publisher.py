@@ -5055,7 +5055,7 @@ def _validate_redraft_publication(
         return raw
 
     reconstructed, reconstructed_review, content_repairs, schema_repairs = pipeline.reconstruct_create_outputs(
-        brief, evidence["attempts"], load_external,
+        brief, evidence["attempts"], load_external, run_dir=run_dir,
     )
     if reconstructed != candidate or reconstructed_review != review:
         raise PublishBlocked("create redraft external outputs differ from final candidate or review")
