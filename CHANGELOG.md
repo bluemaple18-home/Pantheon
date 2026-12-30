@@ -2,6 +2,15 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.2280] - 2026-12-31
+
+- Release tag：`v0.3.2280`
+- 公開文章總數：1392
+- 發布範圍：繁中摘要改為組合並可單獨修補，備妥啟動失敗退回。不含新文章，寫法規範與審稿標準不變。
+- 內容：fix: 合併繁中新稿的過短段落；fix: 繁中新稿以四段素材組合摘要；fix: 精簡繁中四段摘要的 Gemini 回覆格式；fix: 將繁中摘要退稿交給原欄位修補；fix: 新版送達未開閘時交接封存退回版本；fix: 傳遞未開閘退回的 Git 時限與輸入；fix(release): let unopened fallback clear waiting services and resume prepare
+- 驗證：專項測試、回歸與未修改主線對照、release record gate。
+- 證據：`/Volumes/VibeCode/Development/Codex-Worktrees/pantheon-zhtw-unopened-return-operator-20261231/.work/releases/20261231-005822-fix-zhtw-unopened-return-20261230`
+
 ## [0.3.2279] - 2026-12-31
 
 - Release tag：`v0.3.2279`
