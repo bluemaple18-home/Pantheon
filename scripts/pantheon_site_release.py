@@ -711,6 +711,28 @@ def checked_unopened_return(folder: Path, state: dict[str, Any]) -> tuple[Path, 
     return workspace, proof
 
 
+def clear_unopened_waiters(request, receipt: dict[str, Any]) -> None:
+    """只關閉原交易已嘗試啟動、且仍在等同一個閘門的服務。"""
+    from scripts import pantheon_content_runtime_promotion as controller
+
+    plan = receipt["plan"]
+    need(receipt["plan_digest"] == controller._json_digest(plan)
+         and plan["request"] == controller._pg_request_payload(request)
+         and not controller._pg_handoff_published(receipt)
+         and not any(event["action"] == "activate-barrier" for event in receipt["events"])
+         and not os.path.lexists(plan["barrier"]), "無法證明服務仍未開閘")
+    started = {event.get("label") for event in receipt["events"] if event["action"] == "bootstrap"}
+    labels = set(loaded())
+    for label in labels:
+        installed = request.launch_agents_dir / f"{label}.plist"
+        need(label in started and controller.file_sha256(installed) == plan["staged_plists"][label]["sha256"],
+             "有不屬於本次未開閘交易的服務")
+    for label in sorted(labels):
+        need(not os.path.lexists(plan["barrier"]), "服務已開閘")
+        run("launchctl", "bootout", f"gui/{os.getuid()}/{label}")
+    need(not loaded(), "等候啟動的服務尚未退場")
+
+
 def recover_unopened(folder: Path, state: dict[str, Any]) -> None:
     """用一次原交易交接，再由原換版控制器啟動已封定的退回版。"""
     from scripts import pantheon_runtime_activation as activation, pantheon_content_runtime_promotion as controller
@@ -743,6 +765,7 @@ def recover_unopened(folder: Path, state: dict[str, Any]) -> None:
     else:
         need(remote.get(ref) == original.target_sha and tag not in remote, "來源已改變，禁止退回")
         if original_receipt["status"] != "STOPPED_FOR_REVERSAL":
+            clear_unopened_waiters(original, original_receipt)
             result = promote(folder, state, "handoff-unopened", "request-promotion.json",
                              "--expected-plan-digest", state["digest"],
                              "--return-proof", str(workspace / "proof.json"))
@@ -767,16 +790,19 @@ def recover_unopened(folder: Path, state: dict[str, Any]) -> None:
         if child is None:
             promote(workspace, child_state, "quiesce", "request-quiesce.json")
             child = activation.load_action_receipt(child_path)
-        if child["status"] == "QUIESCED":
-            planned = promote(workspace, child_state, "plan", "request-promotion.json")
+        if child["status"] in {"QUIESCED", "PREPARING"}:
+            planned = (promote(workspace, child_state, "plan", "request-promotion.json")
+                       if child["status"] == "QUIESCED" else child)
             promote(workspace, child_state, "prepare", "request-promotion.json",
-                    "--expected-plan-digest", planned["plan_digest"])
+                    "--expected-plan-digest", planned["plan_digest"], "--unopened-return-prepare")
             child = activation.load_action_receipt(child_path)
         need(child["status"] == "PREPARED" and not child.get("attempts"),
              "退回送達狀態不明，保留原交易")
 
     digest = child["plan_digest"]
     action = "recover" if remote.get(ref) == target else "apply"
+    if action == "recover" and not controller._pg_handoff_published(child):
+        clear_unopened_waiters(replacement, child)
     result = promote(workspace, child_state, action, "request-promotion.json", "--expected-plan-digest", digest)
     save(folder, step="applied" if result["status"] == "HEALTHY" else "applying",
          status=result["status"], unopened_return_sha=target)
@@ -824,7 +850,7 @@ def command_verify(args: argparse.Namespace) -> None:
         request = urllib.request.Request(SITE + path, headers={"User-Agent": "Mozilla/5.0"})
         with urllib.request.urlopen(request, timeout=30) as response:
             need(response.status == 200, f"{path} 回應 {response.status}")
-    print(f"v0.3.{state['version']} 已在運作：七個服務在線、主線含本版、主要頁面正常")
+    print(f"{current['data']['identity']} 已在運作：七個服務在線、主線含本版、主要頁面正常")
 
 
 def not_yet_pushed(folder: Path, state: dict[str, Any]) -> bool:

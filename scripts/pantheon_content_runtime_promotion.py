@@ -3449,7 +3449,7 @@ def _pg_q_stop(request, receipt, commands, label, *, phase):
     _pg_require(result.returncode == 0 and after["topology"] == "ABSENT", "quiesce bootout outcome UNKNOWN")
 
 
-def _pg_q_proof(request, commands, *, paused=True, capacity_stop_target=None, restoring=False):
+def _pg_q_proof(request, commands, *, paused=True, capacity_stop_target=None, restoring=False, resume_prepare=False):
     receipt = _pg_activation().load_action_receipt(_pg_receipt_path(request))
     qrequest = _pg_q_request(request)
     if qrequest.capacity_stop_handoff:
@@ -3545,8 +3545,9 @@ def _pg_q_proof(request, commands, *, paused=True, capacity_stop_target=None, re
         _pg_require(request.before_sha == proof["frozen_before_sha"] and request.remote_ref == qrequest.remote_ref,
                     "candidate does not descend from frozen quiesce remote")
     if paused:
-        _pg_require(receipt.get("status") == "QUIESCED" and "plan" not in receipt,
-                    "initial admission requires fresh quiesced transaction")
+        _pg_require((receipt.get("status") == "QUIESCED" and "plan" not in receipt)
+                    or (resume_prepare and receipt.get("status") == "PREPARING" and "plan" in receipt),
+                    "initial admission requires fresh quiesced transaction or sealed interrupted prepare")
         _pg_require(_pg_q_remote(qrequest, commands) == proof["frozen_before_sha"], "quiesce remote drift")
         observed = _pg_observe(qrequest, commands, labels)
         _pg_require(all(row["topology"] == "ABSENT" for row in observed.values())
@@ -3868,11 +3869,12 @@ def plan_publisher_guard(request: PublisherGuardRequest, *, runner=None) -> dict
     return _pg_plan(request, runner=runner)
 
 
-def _pg_plan(request: PublisherGuardRequest, *, runner=None, integrity="read") -> dict[str, Any]:
+def _pg_plan(request: PublisherGuardRequest, *, runner=None, integrity="read", resume_prepare=False) -> dict[str, Any]:
     commands = _PublisherGuardCommands(request, runner=runner)
     plan = _pg_spec(request, commands, integrity=integrity)
     if request.controlled_quiesce:
-        _pg_require(plan["quiesce"] == _pg_q_proof(request, commands), "quiesce plan authority mismatch")
+        _pg_require(plan["quiesce"] == _pg_q_proof(request, commands, resume_prepare=resume_prepare),
+                    "quiesce plan authority mismatch")
     _pg_require(_pg_remote(request, commands, expected_release=plan.get("release"))["status"] == "OLD",
                 "prepare requires observed remote OLD")
     _pg_check_five(request, commands, plan)
@@ -3939,18 +3941,27 @@ def _pg_plan(request: PublisherGuardRequest, *, runner=None, integrity="read") -
     return {"status": "PLANNED", "plan_digest": _json_digest(plan), "plan": plan}
 
 
-def _pg_prepare(request: PublisherGuardRequest, *, expected_plan_digest: str, runner=None):
+def _pg_prepare(request: PublisherGuardRequest, *, expected_plan_digest: str, runner=None,
+                unopened_return_prepare=False):
     """任何 source 推送前封存恢復資料及 explicit push_source；prepare 本身不推送。"""
     activation = _pg_activation()
+    previous = activation.load_action_receipt(_pg_receipt_path(request)) if unopened_return_prepare else None
+    resume_prepare = previous is not None and previous.get("status") == "PREPARING"
     # 摘要含 Git 檔案指紋；與 plan 相同才算沿用那次完整性檢查。
-    result = _pg_plan(request, runner=runner, integrity="sealed")
+    result = _pg_plan(request, runner=runner, integrity="sealed", resume_prepare=resume_prepare)
     _pg_require(result["plan_digest"] == expected_plan_digest, "expected plan digest mismatch")
     if request.controlled_quiesce:
         receipt = activation.load_action_receipt(_pg_receipt_path(request))
-        _pg_require(receipt.get("status") == "QUIESCED" and "plan" not in receipt,
-                    "prepare must adopt fresh quiesced transaction")
-        receipt.update(result)
-        receipt.update(status="PREPARING", remote={"status": "OLD"}, touched_labels=[], permit=None, lease=None)
+        if resume_prepare:
+            _pg_require(receipt == previous and receipt.get("plan_digest") == expected_plan_digest
+                        and receipt.get("plan") == result["plan"] and not receipt.get("attempts")
+                        and not receipt.get("touched_labels") and receipt.get("remote") == {"status": "OLD"},
+                        "interrupted return prepare authority changed")
+        else:
+            _pg_require(receipt.get("status") == "QUIESCED" and "plan" not in receipt,
+                        "prepare must adopt fresh quiesced transaction")
+            receipt.update(result)
+            receipt.update(status="PREPARING", remote={"status": "OLD"}, touched_labels=[], permit=None, lease=None)
     else:
         _pg_require(not request.transaction_root.exists(), "transaction already exists; use recover")
         request.transaction_root.mkdir(mode=0o700)
@@ -3997,7 +4008,18 @@ def _pg_prepare(request: PublisherGuardRequest, *, expected_plan_digest: str, ru
     return receipt
 
 
-def prepare_publisher_guard(request: PublisherGuardRequest, *, expected_plan_digest: str, runner=None):
+def prepare_publisher_guard(request: PublisherGuardRequest, *, expected_plan_digest: str, runner=None,
+                            unopened_return_prepare=False):
+    if unopened_return_prepare:
+        _pg_require(request.controlled_quiesce and not request.capacity_stop_handoff
+                    and request.attended_capacity_window is None and request.push_source
+                    and request.transaction_root.name == "unopened-return-" + request.target_sha,
+                    "prepare continuation is restricted to the unopened return release")
+        with _pg_controller_lock(request), _pg_watchdog(300):
+            _pg_require(_pg_q_request(request).admission_mode == "operator_stopped",
+                        "unopened return prepare requires the operator-stopped cohort")
+            return _pg_prepare(request, expected_plan_digest=expected_plan_digest, runner=runner,
+                               unopened_return_prepare=True)
     if not request.controlled_quiesce:
         return _pg_prepare(request, expected_plan_digest=expected_plan_digest, runner=runner)
     with _pg_controller_lock(request):
@@ -7515,6 +7537,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             command.add_argument("--expected-plan-digest", required=True)
         if name == "handoff-unopened-publisher-guard":
             command.add_argument("--return-proof", type=Path, required=True)
+        if name == "prepare-publisher-guard":
+            command.add_argument("--unopened-return-prepare", action="store_true")
     for name in ("quiesce-publisher-guard", "cancel-quiesce-publisher-guard"):
         command = subparsers.add_parser(name)
         command.add_argument("--request-json", type=Path, required=True)
@@ -7553,6 +7577,8 @@ def main() -> int:
             kwargs = {} if args.command == "plan-publisher-guard" else {"expected_plan_digest": args.expected_plan_digest}
             if args.command == "handoff-unopened-publisher-guard":
                 kwargs["unopened_return"] = _pg_activation().load_action_receipt(args.return_proof)
+            if args.command == "prepare-publisher-guard" and args.unopened_return_prepare:
+                kwargs["unopened_return_prepare"] = True
             result = functions[args.command](request, **kwargs)
             print(json.dumps(result, ensure_ascii=False, sort_keys=True))
             return 0
