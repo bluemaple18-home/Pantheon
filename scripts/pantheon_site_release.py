@@ -358,8 +358,18 @@ def rehearse(args: argparse.Namespace, current: dict[str, Any], copy: Path) -> N
         discard(folder)
         save(folder, step="rehearsal_failed")
     need(not failed, "演練沒過，發文沒有受影響：\n" + "\n".join(f"- {name}：{reason}" for name, reason in failed.items()))
+    options = {}
+    if getattr(args, "with_unopened_return", False):
+        workspace = folder / "unopened-return"
+        workspace.mkdir(mode=0o700)
+        standby = workspace / "actor.noindex"
+        build_copy(standby, Path(current["promotion"]["source_repo"]),
+                   current["promotion"]["expected_remote"])
+        output = run(*YIELD, "git", "fsck", "--full", "--no-reflogs", cwd=standby, timeout=FSCK_SECONDS)
+        need(len(output.encode()) < FSCK_BYTES, "退回副本完整性檢查輸出超限")
+        options["with_unopened_return"] = True
     save(folder, step="rehearsed", rehearsal={"at": time.time(), "base": facts["base"], "branch_sha": facts["branch_sha"],
-                                              "copy_id": copy.stat().st_ino, "seconds": seconds})
+                                              "copy_id": copy.stat().st_ino, "seconds": seconds}, **options)
     print(f"演練通過，可以停機換版：{folder}")
 
 
@@ -427,20 +437,21 @@ def stop(folder: Path, state: dict[str, Any], timeout: int) -> None:
     print(f"全部停妥：{folder}")
 
 
-def bump(number: int, facts: dict[str, Any], summary: str, evidence: Path) -> None:
+def bump(number: int, facts: dict[str, Any], summary: str, evidence: Path, *, repo: Path | None = None) -> None:
+    root = repo or ROOT
     old = number - 1
     for name, text in (("package.json", '"version": "0.3.{}"'), ("pyproject.toml", 'version = "0.3.{}"')):
-        content = (ROOT / name).read_text(encoding="utf-8")
+        content = (root / name).read_text(encoding="utf-8")
         need(content.count(text.format(old)) == 1, f"{name} 版號格式不符")
-        (ROOT / name).write_text(content.replace(text.format(old), text.format(number)), encoding="utf-8")
-    log = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        (root / name).write_text(content.replace(text.format(old), text.format(number)), encoding="utf-8")
+    log = (root / "CHANGELOG.md").read_text(encoding="utf-8")
     marker, total = f"## [0.3.{old}]", re.search(r"公開文章總數：(\d+)", log)
     need(log.count(marker) == 1 and total, "CHANGELOG 格式不符")
     entry = (f"## [0.3.{number}] - {datetime.now():%Y-%m-%d}\n\n- Release tag：`v0.3.{number}`\n- 公開文章總數：{total[1]}\n"
              f"- 發布範圍：{summary}。不含新文章，寫法規範與審稿標準不變。\n"
              f"- 內容：{'；'.join(facts['commits'])}\n"
              f"- 驗證：專項測試、回歸與未修改主線對照、release record gate。\n- 證據：`{evidence}`\n\n")
-    (ROOT / "CHANGELOG.md").write_text(log.replace(marker, entry + marker), encoding="utf-8")
+    (root / "CHANGELOG.md").write_text(log.replace(marker, entry + marker), encoding="utf-8")
 
 
 def rebind(value: Any, mapping: list[tuple[str, str]]) -> Any:
@@ -606,13 +617,177 @@ def prepare(folder: Path, state: dict[str, Any], *, attended_capacity_window: st
     promote(folder, state, "quiesce", "request-quiesce.json")
     digest = promote(folder, state, "plan", "request-promotion.json")["plan_digest"]
     promote(folder, state, "prepare", "request-promotion.json", "--expected-plan-digest", digest)
+    if state.get("with_unopened_return"):
+        prepare_unopened_return(folder, state | {"digest": digest})
     save(folder, step="prepared", digest=digest)
     print(f"準備完成 v0.3.{facts['version']}；尚未上線")
+
+
+UNOPENED_CONTROL = {
+    "scripts/pantheon_site_release.py", "scripts/pantheon_content_runtime_promotion.py",
+}
+UNOPENED_METADATA = {"CHANGELOG.md", "package.json", "pyproject.toml"}
+UNOPENED_PRODUCT = {"scripts/agy_content_publisher.py", "scripts/agy_seo_copy_pipeline.py"}
+
+
+def prepare_unopened_return(folder: Path, state: dict[str, Any]) -> None:
+    """送出前定版退回產物及設定，保留同版退回控制程式。"""
+    workspace = folder / "unopened-return"
+    actor = workspace / "actor.noindex"
+    current = live()
+    from scripts import pantheon_runtime_activation as activation, pantheon_content_runtime_promotion as controller
+
+    original = controller._pg_request_from_file(folder / "request-promotion.json")
+    need(original.controlled_quiesce and not original.capacity_stop_handoff
+         and original.attended_capacity_window is None, "未開閘退回只支援一般換版")
+    receipt = activation.load_action_receipt(controller._pg_receipt_path(original))
+    need(receipt["status"] == "PREPARED" and receipt["plan_digest"] == state["digest"],
+         "原換版尚未定版")
+    refresh_copy(actor, original.source_repo)
+    git("checkout", "-q", "--detach", original.target_sha, cwd=actor)
+    changed = set(git("diff", "--name-only", original.before_sha, original.target_sha, cwd=actor).splitlines())
+    affected = changed - UNOPENED_METADATA - UNOPENED_CONTROL
+    need(affected and all(path in UNOPENED_PRODUCT or path.startswith("tests/") for path in affected),
+         "候選超出本次可退回的繁中修改")
+    git("restore", f"--source={original.before_sha}", "--staged", "--worktree", "--", *sorted(affected), cwd=actor)
+    number = state["version"] + 1
+    tag = f"v0.3.{number}"
+    need(not git("tag", "-l", tag, cwd=actor), "退回版號已用")
+    title = f"撤回 {original.release_tag} 的繁中發文修改，保留已發文章"
+    bump(number, {"commits": [title]}, title, workspace, repo=actor)
+    git("add", "--", *sorted(UNOPENED_METADATA), cwd=actor)
+    git("diff", "--cached", "--check", cwd=actor)
+    git("commit", "-q", "-m", f"chore(release): {tag} {title}", cwd=actor)
+    target = git("rev-parse", "HEAD", cwd=actor)
+    git("tag", "-a", tag, "-m", title, cwd=actor)
+    need(set(git("diff", "--name-only", original.before_sha, target, cwd=actor).splitlines())
+         <= UNOPENED_CONTROL | UNOPENED_METADATA, "退回版未保留原程式和文章")
+    gate = run(state["python"], "-B", "scripts/check_release_record.py", "--base-ref", original.target_sha,
+               "--target-ref", target, "--require-head-tag", cwd=actor)
+    need(json.loads(gate).get("status") == "PASS", "退回版號未通過驗證")
+    manifest_path = write_staged(workspace, current, actor, target, number)
+    plists = [manifest_path.parent / f"{label}.plist" for label in manifest.SERVICE_LABELS]
+    replacement = controller._pg_request_payload(original) | {
+        "before_sha": original.target_sha, "target_sha": target, "release_tag": tag,
+        "new_manifest_path": str(manifest_path), "staged_plists": [str(path) for path in plists],
+        "transaction_root": str(original.transaction_root.parent / ("unopened-return-" + target)),
+    }
+    quiesce = json.loads((folder / "request-quiesce.json").read_text())
+    quiesce["transaction_root"] = replacement["transaction_root"]
+    for name, payload in (("promotion", replacement), ("quiesce", quiesce)):
+        activation._write_private_json(workspace / f"request-{name}.json", payload)
+    sealed = [manifest_path, *plists, workspace / "request-promotion.json", workspace / "request-quiesce.json"]
+    proof = {
+        "before_sha": original.target_sha, "target_sha": target, "original_plan": state["digest"],
+        "tag": tag, "tag_object": git("rev-parse", f"refs/tags/{tag}", cwd=actor),
+        "files": {str(path.relative_to(workspace)): controller.file_sha256(path) for path in sealed},
+    }
+    activation._write_private_json(workspace / "proof.json", proof)
+    save(folder, unopened_return=controller._json_digest(proof))
+    print(f"已備妥未開閘退回版 {tag}", flush=True)
+
+
+def checked_unopened_return(folder: Path, state: dict[str, Any]) -> tuple[Path, dict[str, Any]]:
+    from scripts import pantheon_runtime_activation as activation, pantheon_content_runtime_promotion as controller
+
+    workspace = folder / "unopened-return"
+    actor = workspace / "actor.noindex"
+    need(workspace.resolve() == workspace and actor.resolve() == actor
+         and (actor / ".git").is_dir() and not (actor / ".git").is_symlink()
+         and not (actor / ".git/objects/info/alternates").exists(), "退回位置或來源已改變")
+    proof = activation.load_action_receipt(workspace / "proof.json")
+    need(controller._json_digest(proof) == state.get("unopened_return")
+         and proof["original_plan"] == state["digest"] and proof["before_sha"] == state["sha"],
+         "退回版本與原交易不符")
+    need(all((workspace / relative).is_file() and not (workspace / relative).is_symlink()
+             and controller.file_sha256(workspace / relative) == digest
+             for relative, digest in proof["files"].items()), "退回設定缺件或改變")
+    tag = f"refs/tags/{proof['tag']}"
+    need(git("rev-parse", "HEAD", cwd=actor) == proof["target_sha"]
+         and git("rev-parse", tag, cwd=actor) == proof["tag_object"]
+         and git("rev-parse", tag + "^{commit}", cwd=actor) == proof["target_sha"]
+         and git("rev-parse", "HEAD^", cwd=actor) == proof["before_sha"]
+         and not git("status", "--porcelain", cwd=actor), "退回程式或版本已改變")
+    return workspace, proof
+
+
+def recover_unopened(folder: Path, state: dict[str, Any]) -> None:
+    """用一次原交易交接，再由原換版控制器啟動已封定的退回版。"""
+    from scripts import pantheon_runtime_activation as activation, pantheon_content_runtime_promotion as controller
+
+    workspace, proof = checked_unopened_return(folder, state)
+    original = controller._pg_request_from_file(folder / "request-promotion.json")
+    replacement = controller._pg_request_from_file(workspace / "request-promotion.json")
+    original_receipt = activation.load_action_receipt(controller._pg_receipt_path(original))
+    need(original_receipt["plan_digest"] == controller._json_digest(original_receipt["plan"]) == state["digest"]
+         and original_receipt["plan"]["request"] == controller._pg_request_payload(original)
+         and original.launch_agents_dir == AGENTS and original.before_sha == state["base"]
+         and original.target_sha == state["sha"] and not controller._pg_handoff_published(original_receipt)
+         and not any(event["action"] == "activate-barrier" for event in original_receipt["events"]),
+         "原交易不屬於尚未開閘的退回")
+    child_path = controller._pg_receipt_path(replacement)
+    child = activation.load_action_receipt(child_path) if child_path.exists() else None
+    child_state = {"actor": str(workspace / "actor.noindex"), "python": state["python"]}
+    ref, tag = original.remote_ref, f"refs/tags/{proof['tag']}"
+    old_tag = original_receipt["plan"]["release"]["tag_ref"]
+    ref_rows = git("ls-remote", "--refs", original.expected_remote, ref, old_tag, tag,
+                   cwd=original.source_repo, timeout=original.command_timeout_seconds)
+    remote = {key: value for value, key in (line.split() for line in ref_rows.splitlines())}
+    symbolic = original_receipt["plan"]["release"]["tag_object_sha"]
+    need(remote.get(old_tag) == symbolic and ref == "refs/heads/main", "原送達標籤已改變")
+    target = proof["target_sha"]
+    if remote.get(ref) == target:
+        need(remote.get(tag) == proof["tag_object"] and child is not None and "plan_digest" in child
+             and original_receipt["status"] == "STOPPED_FOR_REVERSAL"
+             and original_receipt.get("unopened_return") == proof, "無法證明退回已由本交易送達")
+    else:
+        need(remote.get(ref) == original.target_sha and tag not in remote, "來源已改變，禁止退回")
+        if original_receipt["status"] != "STOPPED_FOR_REVERSAL":
+            result = promote(folder, state, "handoff-unopened", "request-promotion.json",
+                             "--expected-plan-digest", state["digest"],
+                             "--return-proof", str(workspace / "proof.json"))
+            need(result["status"] == "STOPPED_FOR_REVERSAL", "原交易未交出服務")
+        else:
+            need(original_receipt.get("unopened_return") == proof, "原交接的退回版本不符")
+            controller._pg_preservation().verify(original, original_receipt)
+        source = original.source_repo
+        present = git("for-each-ref", "--format=%(objectname)", tag, cwd=source)
+        head = git("rev-parse", ref, cwd=source)
+        if head != target:
+            need(head == original.target_sha and not present, "原來源或退回標籤已改變")
+            git("fetch", "--no-tags", "--no-write-fetch-head", str(workspace / "actor.noindex"), proof["tag_object"],
+                cwd=source, env=os.environ | {"GIT_ALLOW_PROTOCOL": "file"}, timeout=original.command_timeout_seconds)
+            need(git("rev-parse", proof["tag_object"] + "^{commit}", cwd=source) == target,
+                 "退回版本未進到原來源")
+            commands = (f"start\nverify {old_tag} {symbolic}\nupdate {ref} {target} {head}\n"
+                        f"create {tag} {proof['tag_object']}\nprepare\ncommit\n")
+            git("update-ref", "--stdin", cwd=source, input=commands, timeout=original.command_timeout_seconds)
+        need(git("rev-parse", ref, tag, cwd=source).splitlines() == [target, proof["tag_object"]],
+             "退回來源未能核對")
+        if child is None:
+            promote(workspace, child_state, "quiesce", "request-quiesce.json")
+            child = activation.load_action_receipt(child_path)
+        if child["status"] == "QUIESCED":
+            planned = promote(workspace, child_state, "plan", "request-promotion.json")
+            promote(workspace, child_state, "prepare", "request-promotion.json",
+                    "--expected-plan-digest", planned["plan_digest"])
+            child = activation.load_action_receipt(child_path)
+        need(child["status"] == "PREPARED" and not child.get("attempts"),
+             "退回送達狀態不明，保留原交易")
+
+    digest = child["plan_digest"]
+    action = "recover" if remote.get(ref) == target else "apply"
+    result = promote(workspace, child_state, action, "request-promotion.json", "--expected-plan-digest", digest)
+    save(folder, step="applied" if result["status"] == "HEALTHY" else "applying",
+         status=result["status"], unopened_return_sha=target)
+    print(f"退回 {proof['tag']}：{result['status']}", flush=True)
 
 
 def command_apply(args: argparse.Namespace) -> None:
     with my_turn(args.release) as (folder, state):
         need(state["step"] == "prepared", f"目前步驟是 {state['step']}；換版只能執行一次")
+        if state.get("with_unopened_return"):
+            checked_unopened_return(folder, state)
         head = git("ls-remote", "origin", "refs/heads/main").split()[0]
         need(head == state["base"], "主線已變動，需重新準備")
         save(folder, step="applying")
@@ -624,6 +799,9 @@ def command_recover(args: argparse.Namespace) -> None:
     """apply 在推送後中斷時，沿用原交易把同一版裝完；不重推、不換內容。"""
     with my_turn(args.release) as (folder, state):
         need(state["step"] == "applying", f"目前步驟是 {state['step']}，不需要收尾")
+        if getattr(args, "return_unopened", False):
+            recover_unopened(folder, state)
+            return
         if not barrier_path(folder / "staged").exists():
             need(git("ls-remote", "origin", "refs/heads/main").split()[0] == state["sha"], "主線不是這一版，請先查清楚")
             # 空等閘門的服務會占住執行鎖，讓收尾拿不到獨佔；閘門未放行即代表沒有真正工作。
@@ -636,11 +814,12 @@ def command_recover(args: argparse.Namespace) -> None:
 def command_verify(args: argparse.Namespace) -> None:
     state = state_of(release_dir(args.release))
     current, services = live(), loaded()
-    need(current["data"]["actor_head"] == state["sha"], "現役版本不是這次上線的版本")
+    need(current["data"]["actor_head"] == state.get("unopened_return_sha", state["sha"]),
+         "現役版本不是這次上線的版本")
     need(set(services) == set(manifest.SERVICE_LABELS), f"服務不齊：{sorted(services)}")
     need(barrier_path(current["staged"]).is_file(), "服務只有載入、還在等啟動閘門，發文沒有恢復；請用 recover 收尾")
     git("fetch", "-q", "origin", "main")
-    git("merge-base", "--is-ancestor", state["sha"], "origin/main")
+    git("merge-base", "--is-ancestor", state.get("unopened_return_sha", state["sha"]), "origin/main")
     for path in ("/articles", *(f"/{locale}/articles" for locale in NATIVE_LOCALES), "/topics/mbti", "/sitemap-index.xml"):
         request = urllib.request.Request(SITE + path, headers={"User-Agent": "Mozilla/5.0"})
         with urllib.request.urlopen(request, timeout=30) as response:
@@ -690,6 +869,9 @@ def main(argv: list[str] | None = None) -> int:
             sub.add_argument("--release", help="上線資料夾；預設為最近一次")
         if name == "rehearse":
             sub.add_argument("--summary", required=True, help="一句話說明這次改了什麼，會寫進版本紀錄")
+            sub.add_argument("--with-unopened-return", action="store_true", help="送出前備妥未開閘退回")
+        if name == "recover":
+            sub.add_argument("--return-unopened", action="store_true", help="送達未開閘時改用已備妥的退回版本")
         if name == "stop":
             sub.add_argument("--timeout", type=int, default=1500)
         if name == "prepare":

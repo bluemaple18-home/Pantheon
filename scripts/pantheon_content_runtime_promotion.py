@@ -4260,7 +4260,40 @@ def _pg_d648_restore(request, receipt, commands, manifest):
     _pg_finish(request, receipt, terminal, old_plists=plan["old_plists"], disabled=disabled, services=services)
 
 
-def _pg_forward(request, receipt, commands, *, allow_source_push=False):
+def _pg_stop_for_unopened_return(request, receipt, commands, proof):
+    """保留在途稿和原設定，將未開閘的交易交給已備妥的退回版本。"""
+    plan = receipt["plan"]
+    labels = runtime_manifest.SERVICE_LABELS
+    runtime_manifest.assert_runtime_shutdown_lease(Path(plan["state_root"]))
+    _pg_require(not _pg_handoff_published(receipt) and receipt["unopened_return"] == proof,
+                "退回交接或開閘狀態改變")
+    _pg_preservation().verify(request, receipt)
+    _pg_restore_disabled_before_admission(request, receipt, commands)
+    _pg_require(set(_pg_activation().read_disabled_service_labels(labels, runner=commands)) == set(labels)
+                and all(row["topology"] == "ABSENT" for row in _pg_observe(request, commands, labels).values()),
+                "服務尚未停妥")
+    _pg_require(_pg_remote(request, commands, expected_release=plan["release"]) == receipt["remote"],
+                "交接前發布來源已變")
+    for label in labels:
+        destination = request.launch_agents_dir / f"{label}.plist"
+        backup = request.transaction_root / f"{label}.previous.plist"
+        original = plan["old_plists"][label]["sha256"]
+        raw = backup.read_bytes()
+        _pg_require(hashlib.sha256(raw).hexdigest() == original, "原設定已改變")
+        current = file_sha256(destination)
+        if current != original:
+            _pg_require(label in receipt["touched_labels"] and current == plan["staged_plists"][label]["sha256"],
+                        "拒絕覆蓋未授權的服務設定")
+            event = _pg_event(request, receipt, "restore-disabled-plist", label=label, sha256=original)
+            _pg_activation().maintenance_atomic(destination, raw)
+            _pg_require(file_sha256(destination) == original, "原設定讀回不符")
+            _pg_finish(request, receipt, event, restored=True)
+    _pg_check_previous(request, receipt, commands)
+    receipt["status"] = "STOPPED_FOR_REVERSAL"
+    _pg_save(request, receipt)
+
+
+def _pg_forward(request, receipt, commands, *, allow_source_push=False, unopened_return=None):
     plan = receipt["plan"]
     labels = _pg_target_labels(plan)
     activation = _pg_activation()
@@ -4315,6 +4348,10 @@ def _pg_forward(request, receipt, commands, *, allow_source_push=False):
                                         "inflight work changed before source push")
                         remote = _pg_push_source(request, receipt, commands)
                     _pg_require(remote["status"] == "TARGET", "remote not TARGET; no control mutation")
+                    if unopened_return is not None:
+                        _pg_require(not _pg_handoff_published(receipt), "已開閘，拒絕未啟動退回")
+                        receipt["unopened_return"] = unopened_return
+                        _pg_save(request, receipt)
                     if request.capacity_stop_handoff or _pg_preservation_required(request):
                         _pg_capacity_stop_source_proof(request, receipt, remote)
                     # 來源由原交易確認TARGET後才改動資料；中斷時可直接沿既有recover前進。
@@ -4368,6 +4405,9 @@ def _pg_forward(request, receipt, commands, *, allow_source_push=False):
                     _pg_drain(request, receipt, commands, manifest, "new-cohort")
                     for index, prior in enumerate(historical.values()):
                         _pg_drain(request, receipt, commands, prior, f"dormant-{index}")
+                    if unopened_return is not None:
+                        _pg_stop_for_unopened_return(request, receipt, commands, unopened_return)
+                        return
                     barrier = Path(plan["barrier"])
                     ready = Path(plan["ready_root"])
                     # generation 專有 ack 不清除；重試前驗證，絕不造假 wrapper ack。
@@ -4837,12 +4877,24 @@ def _pg_health(request, receipt, commands):
         _pg_save(request, receipt)
 
 
-def _pg_run_locked(request, *, expected_plan_digest, runner, recovering):
+def _pg_run_locked(request, *, expected_plan_digest, runner, recovering, unopened_return=None):
     activation = _pg_activation()
     receipt = activation.load_action_receipt(_pg_receipt_path(request))
     _pg_require(receipt.get("plan_digest") == expected_plan_digest
                 and _json_digest(receipt["plan"]) == expected_plan_digest, "receipt plan digest mismatch")
     _pg_require(receipt["status"] != "PREPARING", "recovery materials not durably prepared")
+    _pg_require(receipt.get("unopened_return", unopened_return) == unopened_return,
+                "原交易已轉入退回，禁止續裝新版")
+    if unopened_return is not None:
+        _pg_require(recovering and request.push_source and _pg_preservation_required(request)
+                    and receipt["plan"]["quiesce"]["proof"].get("admission_mode") == "operator_stopped"
+                    and unopened_return["before_sha"] == request.target_sha
+                    and unopened_return["original_plan"] == expected_plan_digest
+                    and unopened_return["target_sha"] != request.target_sha
+                    and bool(SHA1_PATTERN.fullmatch(unopened_return["target_sha"]))
+                    and any(event["action"] == "source-push" for event in receipt["events"])
+                    and not any(event["action"] == "activate-barrier" for event in receipt["events"])
+                    and not _pg_handoff_published(receipt), "僅限已送出且從未開閘的一般換版")
     commands = _PublisherGuardCommands(request, receipt, runner)
     attempt = {"at": _utc_now(), "recovering": recovering, "outcome": "STARTED"}
     receipt["attempts"].append(attempt)
@@ -4885,6 +4937,11 @@ def _pg_run_locked(request, *, expected_plan_digest, runner, recovering):
             _pg_preservation().verify(request, receipt)
         health_due = False
         with writer:
+            if unopened_return is not None:
+                _pg_forward(request, receipt, commands, unopened_return=unopened_return)
+                attempt["outcome"] = receipt["status"]
+                _pg_save(request, receipt)
+                return receipt
             if not _pg_handoff_published(receipt):
                 _pg_forward(request, receipt, commands, allow_source_push=allow_source_push)
             else:
@@ -4956,6 +5013,15 @@ def apply_publisher_guard(request: PublisherGuardRequest, *, expected_plan_diges
 def recover_publisher_guard(request: PublisherGuardRequest, *, expected_plan_digest: str, runner=None):
     """延續原 receipt、lineage 與錯誤；只重驗並 forward 到封存的新同版。"""
     return _pg_run(request, expected_plan_digest=expected_plan_digest, runner=runner, recovering=True)
+
+
+def handoff_unopened_publisher_guard(request, *, expected_plan_digest, unopened_return, runner=None):
+    """由原交易鎖保護已核對的退回版本，停妥但不推送或啟動退回版。"""
+    with _pg_controller_lock(request):
+        prior = _pg_activation().load_action_receipt(_pg_receipt_path(request))
+        _pg_require(prior["plan"]["request"] == _pg_request_payload(request), "sealed request mismatch")
+        return _pg_run_locked(request, expected_plan_digest=expected_plan_digest, runner=runner,
+                              recovering=True, unopened_return=unopened_return)
 
 
 def _pg_promotion_request_payload(payload):
@@ -7441,11 +7507,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             command.add_argument("--expected-plan-digest", required=True)
         if name == "apply":
             command.add_argument("--expected-plan-digest", required=True)
-    for name in ("plan-publisher-guard", "prepare-publisher-guard", "apply-publisher-guard", "recover-publisher-guard"):
+    for name in ("plan-publisher-guard", "prepare-publisher-guard", "apply-publisher-guard",
+                 "recover-publisher-guard", "handoff-unopened-publisher-guard"):
         command = subparsers.add_parser(name)
         command.add_argument("--request-json", type=Path, required=True)
         if name != "plan-publisher-guard":
             command.add_argument("--expected-plan-digest", required=True)
+        if name == "handoff-unopened-publisher-guard":
+            command.add_argument("--return-proof", type=Path, required=True)
     for name in ("quiesce-publisher-guard", "cancel-quiesce-publisher-guard"):
         command = subparsers.add_parser(name)
         command.add_argument("--request-json", type=Path, required=True)
@@ -7479,8 +7548,11 @@ def main() -> int:
             functions = {"plan-publisher-guard": plan_publisher_guard,
                          "prepare-publisher-guard": prepare_publisher_guard,
                          "apply-publisher-guard": apply_publisher_guard,
-                         "recover-publisher-guard": recover_publisher_guard}
+                         "recover-publisher-guard": recover_publisher_guard,
+                         "handoff-unopened-publisher-guard": handoff_unopened_publisher_guard}
             kwargs = {} if args.command == "plan-publisher-guard" else {"expected_plan_digest": args.expected_plan_digest}
+            if args.command == "handoff-unopened-publisher-guard":
+                kwargs["unopened_return"] = _pg_activation().load_action_receipt(args.return_proof)
             result = functions[args.command](request, **kwargs)
             print(json.dumps(result, ensure_ascii=False, sort_keys=True))
             return 0
