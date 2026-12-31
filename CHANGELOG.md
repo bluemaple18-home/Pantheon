@@ -2,6 +2,15 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.2316] - 2026-12-31
+
+- Release tag：`v0.3.2316`
+- 公開文章總數：1394
+- 發布範圍：為993篇正式文章套用專屬封面與分享圖片。不含新文章，寫法規範與審稿標準不變。
+- 內容：feat(covers): 為993篇正式文章加入專屬封面；fix(test): 依實測為原生試發副本保留有界準備時間
+- 驗證：專項測試、回歸與未修改主線對照、release record gate。
+- 證據：`/Volumes/VibeCode/Development/Codex-Worktrees/pantheon-993-covers-live-20261231/.work/releases/20261231-101341-codex-article-covers-993-live-20261231`
+
 ## [0.3.2315] - 2026-12-31
 
 - Release tag：`v0.3.2315`
