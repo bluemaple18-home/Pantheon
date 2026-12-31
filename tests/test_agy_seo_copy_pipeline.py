@@ -1807,7 +1807,7 @@ def test_create_writer_prompt_requires_description_local_boundary() -> None:
     assert "meta description 欄位本身必須明寫" in prompt
     assert "不得只把限制放在正文" in prompt
     assert "正文第一段第一句必須完整且連續包含該篇 primaryKeyword" in prompt
-    # 繁中初稿的正文形狀已釘死，指示與內嵌 policy 都必須是釘死後的那一組。
+    # 繁中初稿的正文形狀由寫稿指示固定，指示與內嵌 policy 都必須是請求端目標形狀的那一組。
     assert (
         pipeline.publication_presentation_instruction(
             "create", zhtw_create_shape=True
@@ -2179,7 +2179,7 @@ def test_create_repair_prompt_includes_measured_targets_for_lite_writer() -> Non
     assert "各段加總必須落在 1300 到 2000 字" in prompt
     assert "article-01 本機實測正文為" in prompt
     assert "逐一移除 findings 指出的禁詞" in prompt
-    # 修稿輪也必須只出現釘死後的那一組形狀。
+    # 修稿輪也必須只出現請求端目標形狀的那一組形狀。
     assert (
         pipeline.publication_presentation_instruction(
             "create", zhtw_create_shape=True
@@ -7378,8 +7378,9 @@ def test_hydrate_create_repair_rewrites_zhtw_only_and_reflows_after(locale: str)
     sections = json.loads(json.dumps(article["bodySections"], ensure_ascii=False))
     # 第一段刻意塞贅詞並且只比下界多一點，改寫縮字後若不重排就會低於 80 字下界。
     filler = "逐項記錄可觀察資料與限制。" * 20
+    # 連接贅詞必須落在句首才會被刪除；primaryKeyword 排在其後，刪字後仍在開頭視窗內。
     sections[0]["paragraphs"][0] = (
-        str(article["primaryKeyword"]) + "值得注意的是，" + filler
+        "值得注意的是，" + str(article["primaryKeyword"]) + filler
     )[:86]
     sections[0]["paragraphs"][1] = ("不僅如此，" + filler)[:84]
 
@@ -7434,6 +7435,7 @@ def test_hydrate_candidate_zhtw_initial_rewrites_and_passes_the_gate() -> None:
     sections[1]["paragraphs"][0] = (
         "值得注意的是，" + sections[1]["paragraphs"][0]
     )[: len(sections[1]["paragraphs"][0])]
+    assert sections[1]["paragraphs"][0].startswith("值得注意的是，")
 
     candidate = pipeline.hydrate_candidate(
         brief, external, enforce_policy=False, description_parts=True
@@ -7491,15 +7493,23 @@ def test_create_repair_directives_measure_both_body_bounds(case: str) -> None:
 def test_quality_findings_does_not_leak_negation_across_fields() -> None:
     """欄位與段落之間必須有邊界，否則否定寫法會被跨界拼出來而放行承諾禁詞。"""
     article = make_deterministic_green_create_article("ZHTW-FIELD-BOUNDARY")
-    # title 結尾的「不」加上 answer 開頭的「一定」會拼成白名單寫法「不一定」。
-    article["title"] = "測試關鍵字並不"
-    article["answer"] = "一定會發財，本文只提供通用理解，不能替個人下結論。"
+    original_answer = str(article["answer"])
+    original_paragraph = str(article["bodySections"][0]["paragraphs"][0])
+
+    # 串接順序是 [title, description, answer, *paragraphs]，因此 answer 與第一段相鄰：
+    # answer 結尾的「並不」加上第一段開頭的「一定」會拼成白名單寫法「不一定」。
+    article["answer"] = "本文只提供通用理解，結果並不"
+    article["bodySections"][0]["paragraphs"][0] = (
+        "一定" + original_paragraph[2:]
+    )
     findings = pipeline.quality_findings([article])
     assert [item for item in findings if item["code"] == "banned_phrase"]
 
     # 同一欄位內的字面否定仍然放行。
-    article["title"] = "測試關鍵字的整理"
-    article["answer"] = "結果不一定相同，本文只提供通用理解，不能替個人下結論。"
+    article["answer"] = original_answer
+    article["bodySections"][0]["paragraphs"][0] = (
+        "結果不一定相同。" + original_paragraph[8:]
+    )
     findings = pipeline.quality_findings([article])
     assert not [item for item in findings if item["code"] == "banned_phrase"]
 
@@ -7533,9 +7543,13 @@ def test_zhtw_rewrite_reverts_when_it_creates_repetition() -> None:
     # 「快速變化的時代」前面已經有別的指示詞時，改寫會疊出「這個…這個」。
     original = "身處快速變化的時代，這個轉變值得記錄。"
     assert pipeline._zhtw_rewrite_keeping_keyword(original, "") == original
-    # 「賦能」改寫成「幫助」後會與前面的「幫助」疊字。
-    original = "幫助讀者賦能，先把限制寫清楚。"
+    # 盲區案例：同段他處本來就有「重要」短距重複時，改寫新造的那一次仍必須被攔下。
+    original = "重要的重要事項要核對，這份對照不可或缺的重要。"
     assert pipeline._zhtw_rewrite_keeping_keyword(original, "") == original
+    # 裸詞「賦能」已不在對照表，任何位置都不改寫。
+    for text in ("為職涯賦能，先核對限制。", "幫你賦能，先核對限制。"):
+        assert pipeline._zhtw_rewrite_keeping_keyword(text, "") == text
+        assert pipeline._zhtw_rewrite_style_phrases(text) == text
     # 改寫表已針對常見前綴寫好對照，不會產生「在這個這個時代」。
     assert pipeline._zhtw_rewrite_keeping_keyword(
         "在這個快速變化的時代，先把限制寫清楚。", ""
@@ -7636,7 +7650,7 @@ def test_zhtw_rewrite_leaves_malformed_body_sections_to_the_schema() -> None:
     ) == {"readerProblem": 123}
 
 
-def test_presentation_instruction_rejects_pinned_shape_outside_create() -> None:
+def test_presentation_instruction_rejects_create_shape_outside_create() -> None:
     """繁中固定形狀只屬於初稿 profile；套到其他 mode 必須 fail closed。"""
     with pytest.raises(pipeline.CandidateValidationError):
         pipeline.publication_presentation_instruction(
@@ -7769,13 +7783,16 @@ def test_article_schema_and_gate_fail_closed_on_broken_section_bounds(
 def test_optional_bound_integer_distinguishes_absent_from_invalid() -> None:
     """省略上限與寫壞上限必須分開：前者回 None，後者 fail closed。"""
     assert pipeline._optional_bound_integer({"minimum": 5}, "maximum", "body_sections") is None
-    assert pipeline._optional_bound_integer(None, "maximum", "body_sections") is None
     assert pipeline._optional_bound_integer({"maximum": 8}, "maximum", "body_sections") == 8
     for broken in (True, False, "8", 8.0, None):
         with pytest.raises(pipeline.CandidateValidationError):
             pipeline._optional_bound_integer(
                 {"maximum": broken}, "maximum", "body_sections"
             )
+    # 整個欄位不是 dict 不是「沒設上限」，必須 fail closed。
+    for broken_value in (None, 5, "8", []):
+        with pytest.raises(pipeline.CandidateValidationError):
+            pipeline._optional_bound_integer(broken_value, "maximum", "body_sections")
 
 
 def test_repair_fields_mirror_each_gate_join_shape() -> None:
@@ -7814,7 +7831,23 @@ def test_repair_fields_mirror_each_gate_join_shape() -> None:
         ("特別值得注意的是這張牌提醒你核對限制。", "這張牌提醒你核對限制。"),
         ("尤其值得注意的是：這張牌提醒你核對限制。", "這張牌提醒你核對限制。"),
         ("更值得注意的是，這張牌提醒你核對限制。", "這張牌提醒你核對限制。"),
+        ("其中值得注意的是，這張牌提醒你核對限制。", "這張牌提醒你核對限制。"),
+        ("還值得注意的是，這張牌提醒你核對限制。", "這張牌提醒你核對限制。"),
+        ("非常值得注意的是這張牌提醒你核對限制。", "這張牌提醒你核對限制。"),
+        ("這裡值得注意的是，這張牌提醒你核對限制。", "這張牌提醒你核對限制。"),
+        ("同樣值得注意的是，這張牌提醒你核對限制。", "這張牌提醒你核對限制。"),
+        # 標點之後也算句首。
+        ("先核對限制。值得注意的是，這張牌提醒你。", "先核對限制。這張牌提醒你。"),
+        # 前面接的是未列舉的文字就完全不改寫，維持 finding 走修稿。
+        ("這張牌所值得注意的是它的限制。", "這張牌所值得注意的是它的限制。"),
+        ("這張牌真正所值得注意的是它的限制。", "這張牌真正所值得注意的是它的限制。"),
         ("總而言之：先核對限制。", "先核對限制。"),
+        # 「快速變化的時代」同樣只改寫列舉過的前綴。
+        ("身處此快速變化的時代，先核對。", "身處此時代，先核對。"),
+        ("身處那個快速變化的時代，先核對。", "身處那個快速變化的時代，先核對。"),
+        # 「甚至更是」「反而更是」不得改成語氣矛盾的「甚至也是」。
+        ("它不僅提醒你核對，甚至更是一種限制。", "它不只提醒你核對，甚至是一種限制。"),
+        ("它不僅提醒你核對，反而更是一種限制。", "它不只提醒你核對，反而是一種限制。"),
         # 「也更是」必須排在「更是」之前，否則會改成「也也是」。
         ("它不僅提醒你核對，也更是一種限制。", "它不只提醒你核對，也是一種限制。"),
         # 未列入的「賦能」寫法維持原樣，交回原本的禁詞 finding，不在本機硬改成病句。
@@ -7834,8 +7867,12 @@ def test_zhtw_style_rewrite_has_no_orphan_modifier_or_repetition(
 
 def test_zhtw_repetition_guard_covers_single_characters() -> None:
     """重詞守衛必須同時看一字與二字；只看二字會漏掉「幫你幫助」「也也是」。"""
-    assert "也" in pipeline._zhtw_repeated_tokens("也也是一種限制")
+    assert pipeline._zhtw_repeated_tokens("也也是一種限制").get("也") == 1
     assert not pipeline._zhtw_repeated_tokens("先核對限制")
+    # 同一個字重複兩次要算兩次，集合語意會把新造的那一次遮蔽掉。
+    assert pipeline._zhtw_repeated_tokens("也也也是").get("也") == 2
     # 原文已經重複的字不算改寫造成的。
     assert pipeline._zhtw_rewrite_introduces_repetition("也也是", "也也是") is False
     assert pipeline._zhtw_rewrite_introduces_repetition("也更是", "也也是") is True
+    # 盲區：原文已有一次重複時，改寫再造一次仍必須被偵測到。
+    assert pipeline._zhtw_rewrite_introduces_repetition("也也是", "也也也是") is True

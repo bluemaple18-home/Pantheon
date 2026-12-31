@@ -651,11 +651,13 @@ ZHTW_OPENING_KEYWORD_WINDOW = 80
 ZHTW_STYLE_REWRITES = (
     ("全面解析", "解析"),
     ("深度解析", "解析"),
-    # 「這個快速變化的時代」必須排在前面，否則會改成「這個這個時代」。
+    # 「快速變化的時代」只改寫前綴明確的寫法。刻意不給裸詞通用對照：
+    # 任何未列入的前綴（那個／該／當前……）都會改出「X 這個時代」的疊詞，
+    # 未列入的寫法維持原本的禁詞 finding，走既有修稿迴圈。
     ("這個快速變化的時代", "這個時代"),
     ("一個快速變化的時代", "一個時代"),
     ("這種快速變化的時代", "這種時代"),
-    ("快速變化的時代", "這個時代"),
+    ("此快速變化的時代", "此時代"),
     ("不可或缺", "重要"),
     # 「賦能」只改寫整句可讀的固定寫法。刻意不給裸詞一個通用對照：
     # 任何單一替換在某些句法位置都會改出病句（「為職涯幫助」「賦能你的職涯」），
@@ -663,62 +665,69 @@ ZHTW_STYLE_REWRITES = (
     ("為你賦能", "幫助你"),
     ("為自己賦能", "幫助自己"),
     ("為自己的人生賦能", "幫助自己"),
-    ("總而言之，", ""),
-    ("總而言之：", ""),
-    ("總而言之", ""),
-    # 「值得注意的是」前面可接副詞，刪除時必須連副詞一起刪，
-    # 否則會留下孤立修飾詞「最……」「特別……」。三種標點變體都要列。
-    ("最值得注意的是，", ""),
-    ("最值得注意的是：", ""),
-    ("最值得注意的是", ""),
-    ("特別值得注意的是，", ""),
-    ("特別值得注意的是：", ""),
-    ("特別值得注意的是", ""),
-    ("尤其值得注意的是，", ""),
-    ("尤其值得注意的是：", ""),
-    ("尤其值得注意的是", ""),
-    ("更值得注意的是，", ""),
-    ("更值得注意的是：", ""),
-    ("更值得注意的是", ""),
-    ("值得注意的是，", ""),
-    ("值得注意的是：", ""),
-    ("值得注意的是", ""),
     ("必看", "推薦"),
     # 「不僅僅」必須排在「不僅」前面，否則會改成錯字「不只僅」。
     ("不僅僅", "不只"),
     ("不僅", "不只"),
-    # 「也更是」必須排在「更是」前面，否則會改成「也也是」。
+    # 「也更是」「甚至更是」「反而更是」必須排在「更是」前面，
+    # 否則會改成「也也是」或語氣矛盾的「甚至也是」。
     ("也更是", "也是"),
+    ("甚至更是", "甚至是"),
+    ("反而更是", "反而是"),
     ("更是", "也是"),
+)
+
+# 整句連接贅詞：只有「出現在句首（或緊接標點之後）」時才能整段刪除，
+# 否則刪掉會留下孤立修飾詞（「其中這張牌……」「非常這張牌……」）。
+# 前面若接的是已列舉的副詞就連副詞一起刪；接的是其他文字就完全不改寫，
+# 維持原本的禁詞 finding 走修稿迴圈，不在本機硬改。
+ZHTW_SENTENCE_OPENERS = ("值得注意的是", "總而言之")
+ZHTW_SENTENCE_OPENER_MODIFIERS = (
+    "最", "特別", "尤其", "更", "其中", "另外", "這裡", "此外",
+    "非常", "十分", "還", "真正", "同樣", "也", "而",
+)
+# 重詞偵測的回看視窗（字元數）。
+ZHTW_REPETITION_WINDOW = 6
+ZHTW_SENTENCE_OPENER_PATTERN = re.compile(
+    "(^|[。！？；：，、「」『』（）\n])"
+    f"(?:{'|'.join(ZHTW_SENTENCE_OPENER_MODIFIERS)})?"
+    f"(?:{'|'.join(ZHTW_SENTENCE_OPENERS)})"
+    "[，：]?"
 )
 
 
 def _zhtw_rewrite_style_phrases(text: str) -> str:
     """繁中專用：行文贅詞改寫成平鋪寫法；承諾性禁詞不在此列，仍由原檢查擋下。"""
+    text = ZHTW_SENTENCE_OPENER_PATTERN.sub(lambda match: match.group(1), text)
     for phrase, replacement in ZHTW_STYLE_REWRITES:
         text = text.replace(phrase, replacement)
     return text
 
 
-def _zhtw_repeated_tokens(text: str) -> set[str]:
-    """回傳在短距離內重複出現的一字詞與兩字詞；用來偵測改寫造成的重詞語病。
+def _zhtw_repeated_tokens(text: str) -> dict[str, int]:
+    """回傳短距離內重複出現的一字詞與兩字詞，以及各自重複了幾次。
 
     只看兩字詞會漏掉單字重複（「幫你幫助」「也也是」），因此一字與二字都採計。
-    單字在中文本來就常重複，但判定只比較「改寫後新出現」的重複，
-    原文已經重複的字不會因為改寫而被算進來。
+    回傳**次數**而不是集合：同一段裡若某個字本來就在別處短距重複，
+    集合差會把改寫新造出來的那一次重複一起遮蔽掉。
     """
-    found = set()
+    counts: dict[str, int] = {}
     for size in (1, 2):
         for index in range(len(text) - size + 1):
             token = text[index : index + size]
-            if token in text[index + size : index + size + 6]:
-                found.add(token)
-    return found
+            window = text[index + size : index + size + ZHTW_REPETITION_WINDOW]
+            if token in window:
+                counts[token] = counts.get(token, 0) + 1
+    return counts
 
 
 def _zhtw_rewrite_introduces_repetition(original: str, rewritten: str) -> bool:
-    """改寫是否製造出原文沒有的重詞（「這個這個時代」「重要的重要」）。"""
-    return bool(_zhtw_repeated_tokens(rewritten) - _zhtw_repeated_tokens(original))
+    """改寫是否製造出原文沒有的重詞（「這個這個時代」「重要的重要」「也也是」）。"""
+    before = _zhtw_repeated_tokens(original)
+    return any(
+        count > before.get(token, 0)
+        for token, count in _zhtw_repeated_tokens(rewritten).items()
+    )
 
 
 def _zhtw_rewrite_keeping_keyword(
@@ -1051,7 +1060,11 @@ def _optional_bound_integer(value: object, key: str, field: str) -> int | None:
 
     不可寫成「不是整數就當作沒設」——policy 被誤改成 True／"8" 時會靜默放掉上限。
     """
-    if not isinstance(value, dict) or key not in value:
+    if not isinstance(value, dict):
+        raise CandidateValidationError(
+            f"invalid article publication presentation constraint: {field}"
+        )
+    if key not in value:
         return None
     return _bound_integer(value, key, field)
 
@@ -1089,8 +1102,8 @@ def _preferred_bounds(
     value = profile.get(field)
     if (
         not isinstance(value, dict)
-        or not isinstance(value.get("preferred_minimum"), int)
-        or not isinstance(value.get("preferred_maximum"), int)
+        or not _is_bound_integer(value.get("preferred_minimum"))
+        or not _is_bound_integer(value.get("preferred_maximum"))
         or value["preferred_minimum"] > value["preferred_maximum"]
     ):
         raise CandidateValidationError(
@@ -1109,15 +1122,20 @@ def _constraint_phrase(
         raise CandidateValidationError(
             f"invalid article publication presentation constraint: {field}"
         )
-    minimum = value.get("minimum")
-    maximum = value.get("maximum")
-    if isinstance(minimum, int) and isinstance(maximum, int):
+    # 單端寫壞時不得靜默降級成「至少 N」：存在但不是真正的整數一律 fail closed。
+    minimum = _optional_bound_integer(value, "minimum", field)
+    maximum = _optional_bound_integer(value, "maximum", field)
+    if minimum is not None and maximum is not None:
+        if minimum > maximum:
+            raise CandidateValidationError(
+                f"invalid article publication presentation constraint: {field}"
+            )
         if minimum == maximum:
             return f"恰好 {minimum}{unit}"
         return f"{minimum} 到 {maximum}{unit}"
-    if isinstance(minimum, int):
+    if minimum is not None:
         return f"至少 {minimum}{unit}"
-    if isinstance(maximum, int):
+    if maximum is not None:
         return f"最多 {maximum}{unit}"
     raise CandidateValidationError(
         f"invalid article publication presentation constraint: {field}"
@@ -4955,8 +4973,9 @@ def _create_repair_fields(
     # article_publication_policy_findings() 以無分隔串接（純子字串比對，無否定白名單）。
     searchable = {**header_fields, "bodySections": "\n".join(paragraph_texts)}
     searchable_unseparated = {**header_fields, "bodySections": "".join(paragraph_texts)}
+    # 只列「由 article_publication_policy_findings() 以無分隔串接發出」的 code。
+    # false_pantheon_origin 由 quality_findings() 以換行串接發出，不在此列。
     policy_finding_codes = {
-        "false_pantheon_origin",
         "article_level_evidence",
         "no_outcome_guarantee",
         "no_professional_advice_substitution",
