@@ -595,20 +595,50 @@ GENERIC_AI_PHRASES = {
     "此處探討",
     "通常出記",
 }
-NEGATED_PROMISE_PREFIXES = ("不", "未", "並非", "不是", "不能", "無法", "沒有")
 # 否定線索改以整個子句為範圍：中文的否定常落在子句開頭（「這不代表……一定會……」），
 # 只看前三個字會把「說清楚適用限制」的句子誤判成承諾。規則本身未放寬。
 PROMISE_CLAUSE_BOUNDARIES = "。！？；，、\n「」（）()《》"
-PROMISE_NEGATION_MARKERS = ("不", "未", "非", "無", "沒", "別", "勿", "難以", "避免", "切勿")
-# 同形不同義的名詞複合詞，不是結果承諾。
-PROMISE_COMPOUND_SUFFIXES = {"保證": ("人", "書", "金", "品")}
+# 只認真正會否定該承諾的說法。單一個「不」「未」「無」「非」「別」會被
+# 「未來」「無論」「非常」「特別」「不只」等非否定高頻詞命中而放行真承諾，不得採用。
+NEGATED_PROMISE_PREFIXES = (
+    "不能",
+    "不會",
+    "不是",
+    "不代表",
+    "不等於",
+    "不保證",
+    "不一定",
+    "不需要",
+    "不該",
+    "不應",
+    "不可",
+    "不要",
+    "不必",
+    "不見得",
+    "並非",
+    "並不",
+    "未必",
+    "無法",
+    "沒有",
+    "絕非",
+    "難以",
+    "避免",
+    "切勿",
+)
+# 同形不同義的名詞複合詞，不是結果承諾。「保證書」會被當成比喻性承諾使用，不排除。
+PROMISE_COMPOUND_SUFFIXES = {"保證": ("人", "金")}
 
 
-def _promise_clause(text: str, index: int) -> str:
+def _promise_clause(text: str, index: int, length: int) -> str:
+    """回傳禁詞所在的整個子句，含禁詞本身。
+
+    必須含禁詞本身，否則「不一定」「不保證」這種把否定直接接在禁詞前的寫法
+    會因為子句切在禁詞之前而匹配不到否定說法。
+    """
     start = index
     while start > 0 and text[start - 1] not in PROMISE_CLAUSE_BOUNDARIES:
         start -= 1
-    return text[start:index]
+    return text[start : index + length]
 
 
 def _contains_banned_phrase(text: str, phrase: str) -> bool:
@@ -623,8 +653,8 @@ def _contains_banned_phrase(text: str, phrase: str) -> bool:
         if tail in PROMISE_COMPOUND_SUFFIXES.get(phrase, ()):
             start = index + len(phrase)
             continue
-        clause = _promise_clause(text, index)
-        if not any(marker in clause for marker in PROMISE_NEGATION_MARKERS):
+        clause = _promise_clause(text, index, len(phrase))
+        if not any(marker in clause for marker in NEGATED_PROMISE_PREFIXES):
             return True
         start = index + len(phrase)
 # ── 繁體中文專用路 ───────────────────────────────────────────────
@@ -660,93 +690,125 @@ def _zhtw_rewrite_style_phrases(text: str) -> str:
     return text
 
 
-def _zhtw_rewrite_description_style_phrases(value: object) -> object:
+def _zhtw_rewrite_keeping_keyword(text: str, keyword: str) -> str:
+    """贅詞改寫；若改寫會讓 primaryKeyword 從該段文字消失就原樣保留。"""
+    rewritten = _zhtw_rewrite_style_phrases(text)
+    if keyword and keyword in text and keyword not in rewritten:
+        return text
+    return rewritten
+
+
+def _zhtw_rewrite_description_style_phrases(value: object, keyword: str = "") -> object:
     """四段式摘要素材的贅詞改寫；非四段式原樣交回原檢查。"""
     if not isinstance(value, dict):
         return value
     return {
-        key: _zhtw_rewrite_style_phrases(part) if isinstance(part, str) else part
+        key: _zhtw_rewrite_keeping_keyword(part, keyword)
+        if isinstance(part, str)
+        else part
         for key, part in value.items()
     }
+
+
+def _zhtw_rewrite_body_sections_style_phrases(
+    value: object, keyword: str = ""
+) -> object:
+    """正文各節的贅詞改寫；形狀不符時原樣交回原檢查。"""
+    if not isinstance(value, list):
+        return value
+    return [
+        {
+            **section,
+            "heading": _zhtw_rewrite_keeping_keyword(section["heading"], keyword)
+            if isinstance(section.get("heading"), str)
+            else section.get("heading"),
+            "paragraphs": [
+                _zhtw_rewrite_keeping_keyword(paragraph, keyword)
+                if isinstance(paragraph, str)
+                else paragraph
+                for paragraph in section.get("paragraphs", [])
+            ],
+        }
+        if isinstance(section, dict)
+        else section
+        for section in value
+    ]
+
+
+def _zhtw_rewrite_faq_style_phrases(value: object, keyword: str = "") -> object:
+    if not isinstance(value, list):
+        return value
+    return [
+        {
+            key: _zhtw_rewrite_keeping_keyword(item_value, keyword)
+            if isinstance(item_value, str)
+            else item_value
+            for key, item_value in item.items()
+        }
+        if isinstance(item, dict)
+        else item
+        for item in value
+    ]
+
+
+def _zhtw_rewrite_repair_field(keyword: str, field: str, value: object) -> object:
+    """修稿回件的贅詞改寫；只處理本輪契約指定的欄位，title 不動。"""
+    if field == "description":
+        return _zhtw_rewrite_description_style_phrases(value, keyword)
+    if field == "bodySections":
+        return _zhtw_rewrite_body_sections_style_phrases(value, keyword)
+    if field == "faq":
+        return _zhtw_rewrite_faq_style_phrases(value, keyword)
+    if field == "answer" and isinstance(value, str):
+        return _zhtw_rewrite_keeping_keyword(value, keyword)
+    return value
 
 
 def _zhtw_rewrite_article_style_phrases(article: dict[str, Any]) -> dict[str, Any]:
     """繁中初稿的贅詞改寫；title 不動以保全 primaryKeyword 的逐字包含。"""
     keyword = str(article.get("primaryKeyword") or "")
-    if any(phrase in keyword for phrase in BANNED_STYLE_PHRASES):
-        # 關鍵字本身含該詞時整篇不改寫，避免破壞正文首句的逐字包含。
-        return article
     rewritten = dict(article)
-    if isinstance(rewritten.get("answer"), str):
-        rewritten["answer"] = _zhtw_rewrite_style_phrases(rewritten["answer"])
-    if isinstance(rewritten.get("faq"), list):
-        rewritten["faq"] = [
-            {
-                key: _zhtw_rewrite_style_phrases(value)
-                if isinstance(value, str)
-                else value
-                for key, value in item.items()
-            }
-            if isinstance(item, dict)
-            else item
-            for item in rewritten["faq"]
-        ]
-    if isinstance(rewritten.get("bodySections"), list):
-        rewritten["bodySections"] = [
-            {
-                **section,
-                "heading": _zhtw_rewrite_style_phrases(section["heading"])
-                if isinstance(section.get("heading"), str)
-                else section.get("heading"),
-                "paragraphs": [
-                    _zhtw_rewrite_style_phrases(paragraph)
-                    if isinstance(paragraph, str)
-                    else paragraph
-                    for paragraph in section.get("paragraphs", [])
-                ],
-            }
-            if isinstance(section, dict)
-            else section
-            for section in rewritten["bodySections"]
-        ]
+    for field in ("answer", "faq", "bodySections"):
+        if field in rewritten:
+            rewritten[field] = _zhtw_rewrite_repair_field(
+                keyword, field, rewritten[field]
+            )
     return rewritten
-
-
-def _zhtw_repair_body_hashes(
-    candidate: dict[str, Any] | None,
-    repair_contract: dict[str, tuple[str, ...]] | None,
-    description_parts: bool,
-) -> tuple[str, ...]:
-    """只有繁中、且本輪要求重做正文時才取基準雜湊，供原樣回傳偵測。"""
-    if not description_parts or candidate is None or repair_contract is None:
-        return ()
-    if not any("bodySections" in fields for fields in repair_contract.values()):
-        return ()
-    return tuple(
-        body_sha256(article.get("bodySections") or [])
-        for article in candidate["articles"]
-    )
 
 
 def _zhtw_create_paragraph_budget() -> tuple[int, int, int, int]:
     """由 policy 驗收上下限反推繁中初稿請求預算；算不過來即 fail closed。"""
     profile = publication_presentation_profile("create")
-    body_minimum, body_maximum = _range_bounds(profile, "body_characters")
-    paragraph_minimum, paragraph_maximum = _range_bounds(
-        profile, "paragraph_characters"
-    )
-    per_section_minimum, per_section_maximum = _range_bounds(
-        profile, "paragraphs_per_section"
-    )
-    section_minimum = int(profile["body_sections"]["minimum"])
-    section_maximum = profile["body_sections"].get("maximum")
+    try:
+        body_minimum, body_maximum = _range_bounds(profile, "body_characters")
+        paragraph_minimum, paragraph_maximum = _range_bounds(
+            profile, "paragraph_characters"
+        )
+        per_section_minimum, per_section_maximum = _range_bounds(
+            profile, "paragraphs_per_section"
+        )
+        answer_maximum = _maximum_bound(profile, "answer_characters")
+        sections = profile["body_sections"]
+        section_minimum = sections["minimum"]
+        section_maximum = sections.get("maximum")
+    except (KeyError, TypeError, ValueError) as error:
+        raise CandidateValidationError(
+            "zh-TW create request budget cannot read the publication policy"
+        ) from error
+    if isinstance(section_minimum, bool) or not isinstance(section_minimum, int):
+        raise CandidateValidationError(
+            "zh-TW create request budget read an invalid section minimum"
+        )
+    if section_maximum is not None and (
+        isinstance(section_maximum, bool) or not isinstance(section_maximum, int)
+    ):
+        raise CandidateValidationError(
+            "zh-TW create request budget read an invalid section maximum"
+        )
     count = ZHTW_CREATE_SECTIONS * ZHTW_CREATE_PARAGRAPHS_PER_SECTION
     if (
         ZHTW_CREATE_SECTIONS < section_minimum
-        or (
-            isinstance(section_maximum, int)
-            and ZHTW_CREATE_SECTIONS > section_maximum
-        )
+        or (section_maximum is not None and ZHTW_CREATE_SECTIONS > section_maximum)
         or not (
             per_section_minimum
             <= ZHTW_CREATE_PARAGRAPHS_PER_SECTION
@@ -760,7 +822,7 @@ def _zhtw_create_paragraph_budget() -> tuple[int, int, int, int]:
         )
         or ZHTW_CREATE_PARAGRAPH_MINIMUM * count < body_minimum
         or ZHTW_CREATE_PARAGRAPH_MAXIMUM * count > body_maximum
-        or ZHTW_CREATE_ANSWER_MAXIMUM > _maximum_bound(profile, "answer_characters")
+        or ZHTW_CREATE_ANSWER_MAXIMUM > answer_maximum
     ):
         raise CandidateValidationError(
             "zh-TW create request budget is outside the publication policy"
@@ -4172,18 +4234,26 @@ def external_candidate_schema(mode: str) -> dict[str, Any]:
     }
 
 
-def _external_create_schema_with_description_parts() -> dict[str, Any]:
-    """繁中初稿契約：四段式摘要，正文與短答收斂到算得過的請求預算。"""
-    schema = _external_create_schema_with_description_parts_v20261230()
+def _zhtw_pin_body_shape(body: dict[str, Any]) -> dict[str, Any]:
+    """把 bodySections 的節數與每節段數同時釘在繁中請求預算上。
+
+    上下界都要釘：只釘上界時，合法的 10 段回件遵守每段字數仍可能低於正文下界。
+    外部契約一向不帶字數界限，字數只寫進指示、由本機 gate 判定，此處不加字數界限。
+    """
     sections, per_section, _, _ = _zhtw_create_paragraph_budget()
-    fields = schema["properties"]["articles"]["items"]["properties"]
-    body = fields["bodySections"]
-    # 只收斂上界：下界沿用原契約，避免擋掉合法的較少段數回件。
+    body["minItems"] = sections
     body["maxItems"] = sections
     paragraphs = body["items"]["properties"]["paragraphs"]
+    paragraphs["minItems"] = per_section
     paragraphs["maxItems"] = per_section
-    # 外部契約一向不帶字數界限：字數只寫進指示，由本機 gate 判定。
-    # 這裡只釘結構；段數乘上指示要求的每段上限後，必然落在正文硬範圍內。
+    return body
+
+
+def _external_create_schema_with_description_parts() -> dict[str, Any]:
+    """繁中初稿契約：四段式摘要，正文收斂到算得過的請求預算。"""
+    schema = _external_create_schema_with_description_parts_v20261230()
+    fields = schema["properties"]["articles"]["items"]["properties"]
+    _zhtw_pin_body_shape(fields["bodySections"])
     return schema
 
 
@@ -4486,7 +4556,10 @@ def hydrate_candidate(
             if description_parts:
                 article = _zhtw_rewrite_article_style_phrases(article)
                 article["description"] = _hydrate_create_repair_description(
-                    _zhtw_rewrite_description_style_phrases(generated["description"]),
+                    _zhtw_rewrite_description_style_phrases(
+                        generated["description"],
+                        str(article.get("primaryKeyword") or ""),
+                    ),
                     initial=True,
                 )
             if description_parts:
@@ -5001,6 +5074,10 @@ def external_create_repair_schema(
                 field: (
                     _external_create_repair_description_schema()
                     if field == "description" and locale == "zh-TW"
+                    else _zhtw_pin_body_shape(
+                        _provider_shape_schema(full["properties"][field])
+                    )
+                    if field == "bodySections" and locale == "zh-TW"
                     else _provider_shape_schema(full["properties"][field])
                 )
                 for field in fields
@@ -5052,15 +5129,19 @@ def hydrate_create_repair(
             )
         for field in expected_fields:
             native = article.get("locale") in NATIVE_LOCALES
+            value = generated[field]
+            if not native:
+                # 繁中專用路：只改寫本輪契約指定的欄位，且必須在重排之前，
+                # 否則縮字後的段落會掉到字數下界以下。
+                value = _zhtw_rewrite_repair_field(
+                    str(article.get("primaryKeyword") or ""), field, value
+                )
             article[field] = (
-                _ensure_string(generated[field], "description") if field == "description" and native
-                else _hydrate_create_repair_description(generated[field]) if field == "description"
-                else _reflow_create_body_sections(generated[field]) if field == "bodySections" and not native
-                else generated[field]
+                _ensure_string(value, "description") if field == "description" and native
+                else _hydrate_create_repair_description(value) if field == "description"
+                else _reflow_create_body_sections(value) if field == "bodySections" and not native
+                else value
             )
-        if article.get("locale") not in NATIVE_LOCALES:
-            # 繁中專用路：修稿回件沿用同一套行文贅詞改寫，標題不動。
-            repaired["articles"][index] = _zhtw_rewrite_article_style_phrases(article)
     validate_candidate(repaired, enforce_policy=enforce_policy)
     return repaired
 
@@ -5349,7 +5430,9 @@ def _writer_prompt(
                 "不可用空白補字，首尾不加空白、段末不加標點。"
             )
             description_boundary = f"固定結尾「{CREATE_DESCRIPTION_SUFFIX}」由本機附加，素材內不用重複。"
-        if description_parts:
+        # 正文形狀依 brief 的語系決定，初稿與修稿輪都要給同一組數字；
+        # description_parts 只管摘要是否走四段式，不能拿來判斷正文預算。
+        if brief.get("source", {}).get("locale", "zh-TW") == "zh-TW":
             (
                 budget_sections,
                 budget_per_section,
@@ -5966,9 +6049,6 @@ def run_writer_reviewer(run_dir: Path, client: GeminiClient, max_repairs: int = 
             else initial_schema
         )
         write_json(attempt_dir / "public-brief.json", public_model_brief(brief))
-        prior_body_hashes = _zhtw_repair_body_hashes(
-            candidate, create_repair_contract, description_parts
-        )
         try:
             external_candidate = _generate_with_receipt(
                 client,
@@ -5993,14 +6073,6 @@ def run_writer_reviewer(run_dir: Path, client: GeminiClient, max_repairs: int = 
                     description_parts=description_parts,
                 )
             )
-            if prior_body_hashes and prior_body_hashes == tuple(
-                body_sha256(article.get("bodySections") or [])
-                for article in candidate["articles"]
-            ):
-                # 原樣回傳的正文不應消耗內容修復次數，改走既有 bounded schema 重試。
-                raise CandidateValidationError(
-                    "zh-TW create repair returned an unchanged body"
-                )
         except (CandidateValidationError, json.JSONDecodeError, TypeError, ValueError) as error:
             schema_repairs_used += 1
             current_schema_repair += 1

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import hashlib
+import inspect
 import json
 import os
 import subprocess
@@ -1811,11 +1812,11 @@ def test_create_writer_prompt_requires_description_local_boundary() -> None:
     assert "publicationPolicy 由本機可信資料補齊" in prompt
     assert "不得寫入研究、統計、百分比或方法型主張" in prompt
     assert "每節2 到 4段" in prompt
-    assert "每節以 3 段為初稿目標" in prompt
+    assert "正文必須輸出 5 節、每節 3 段，每段 87 到 133 字" in prompt
+    assert "這 15 段加總即落在 1300 到 2000 字的硬範圍內" in prompt
     assert "title 硬範圍為 20 到 45 字，初稿以 28 到 36 字為目標" in prompt
     assert "description 硬範圍為 70 到 95 字" in prompt
     assert "description 以 80 到 90 個中文字為初稿目標" in prompt
-    assert "初稿每段以 95 到 110 字為生成目標" in prompt
     assert "即使是否定句也改用其他說法" in prompt
     context_tail = prompt.rfind("bounded repair contract:")
     assert prompt.rfind("title 硬範圍為 20 到 45 字") > context_tail
@@ -6948,3 +6949,203 @@ def test_release_gate_response_persist_byte_boundary(tmp_path, delta):
         outbox.atomic_write_json(target, value, max_bytes=limit)
         assert target.stat().st_size == limit+delta
     assert [p.name for p in tmp_path.iterdir()] == [target.name]
+
+
+def _zhtw_prompt_brief(article: dict[str, object], run_id: str) -> dict[str, object]:
+    return {
+        "schema_version": 1,
+        "run_id": run_id,
+        "mode": "create",
+        "articles": [
+            {
+                "matrix": {
+                    "id": article["id"],
+                    "primaryKeyword": article["primaryKeyword"],
+                    "title": article["title"],
+                    "intent": "公開搜尋意圖",
+                },
+                "target": {
+                    field: article[field]
+                    for field in [
+                        "id", "section", "product", "slug", "serial",
+                        "urlSlug", "primaryKeyword", "published", "updated",
+                    ]
+                },
+                "policy": pipeline.compact_publication_policy(),
+            }
+        ],
+    }
+
+
+def test_zhtw_create_request_budget_closes_both_body_bounds() -> None:
+    """請求預算的上下界都必須封閉；只釘上界時合法的較少段數仍會低於正文下界。"""
+    sections, per_section, minimum, maximum = pipeline._zhtw_create_paragraph_budget()
+    count = sections * per_section
+    profile = pipeline.publication_presentation_profile("create")
+    body_minimum, body_maximum = pipeline._range_bounds(profile, "body_characters")
+    paragraph_minimum, paragraph_maximum = pipeline._range_bounds(
+        profile, "paragraph_characters"
+    )
+    assert body_minimum <= minimum * count
+    assert maximum * count <= body_maximum
+    assert paragraph_minimum <= minimum <= maximum <= paragraph_maximum
+
+    body = pipeline._external_create_schema_with_description_parts()[
+        "properties"]["articles"]["items"]["properties"]["bodySections"]
+    assert body["minItems"] == body["maxItems"] == sections
+    paragraphs = body["items"]["properties"]["paragraphs"]
+    assert paragraphs["minItems"] == paragraphs["maxItems"] == per_section
+    # 外部契約不得帶字數界限；字數只寫進指示、由本機 gate 判定。
+    assert "minLength" not in json.dumps(body)
+
+    repair_body = pipeline.external_create_repair_schema(
+        {"article-01": ("bodySections",)}
+    )["properties"]["articles"]["items"]["properties"]["bodySections"]
+    assert repair_body["minItems"] == repair_body["maxItems"] == sections
+    assert (
+        repair_body["items"]["properties"]["paragraphs"]["minItems"]
+        == repair_body["items"]["properties"]["paragraphs"]["maxItems"]
+        == per_section
+    )
+
+
+def test_zhtw_create_request_budget_fails_closed_on_broken_policy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for broken in (
+        {},
+        {"body_characters": {"minimum": 1300, "maximum": 2000}},
+        {
+            "body_characters": {"minimum": 1300, "maximum": 1000},
+            "paragraph_characters": {"minimum": 80, "maximum": 160},
+            "paragraphs_per_section": {"minimum": 2, "maximum": 4},
+            "answer_characters": {"maximum": 50},
+            "body_sections": {"minimum": 5},
+        },
+        {
+            "body_characters": {"minimum": 1300, "maximum": 2000},
+            "paragraph_characters": {"minimum": 80, "maximum": 160},
+            "paragraphs_per_section": {"minimum": 2, "maximum": 4},
+            "answer_characters": {"maximum": 50},
+            "body_sections": {"minimum": "5"},
+        },
+    ):
+        monkeypatch.setattr(
+            pipeline, "publication_presentation_profile", lambda _mode: broken
+        )
+        with pytest.raises(pipeline.CandidateValidationError):
+            pipeline._zhtw_create_paragraph_budget()
+
+
+@pytest.mark.parametrize(
+    ("text", "phrase", "blocked"),
+    [
+        ("但不能直接當成發財保證或盲目擴張的理由。", "保證", False),
+        ("不代表任何標準答案或個人命運的保證。", "保證", False),
+        ("這張牌絕對不等於命中注定的悲劇收場", "注定", False),
+        ("結果不一定相同，也不能保證成功", "一定", False),
+        ("結果不一定相同，也不能保證成功", "保證", False),
+        ("擔任保證人時要先確認責任範圍。", "保證", False),
+        ("你未來一定會發財。", "一定", True),
+        ("未來注定幸福。", "注定", True),
+        ("無論如何都保證成功。", "保證", True),
+        ("非常強且一定成功。", "一定", True),
+        ("特別是這組配對注定在一起。", "注定", True),
+        ("在你不確定時這張牌一定能給你答案。", "一定", True),
+        ("不只簡單而且一定成功。", "一定", True),
+        ("這張牌就是年底升遷的保證書。", "保證", True),
+        ("這個組合一定會帶來好運。", "一定", True),
+    ],
+)
+def test_promise_phrase_allows_limits_and_blocks_promises(
+    text: str, phrase: str, blocked: bool
+) -> None:
+    """否定線索必須是真正的否定說法；單一個「未」「無」「非」會放行真承諾。"""
+    assert pipeline._contains_banned_phrase(text, phrase) is blocked
+
+
+def test_zhtw_style_rewrite_keeps_title_and_primary_keyword() -> None:
+    article = {
+        "primaryKeyword": "全面",
+        "title": "不僅是測試的標題",
+        "answer": "不僅如此，更是重要的一步。",
+        "faq": [{"question": "值得注意的是，什麼時候不適用？", "answer": "總而言之，先核對。"}],
+        "bodySections": [
+            {
+                "heading": "不可或缺的觀察",
+                "paragraphs": ["全面解析這個主題。", "不僅如此，也要核對資料。"],
+            }
+        ],
+    }
+    rewritten = pipeline._zhtw_rewrite_article_style_phrases(article)
+    # title 不得改寫。
+    assert rewritten["title"] == article["title"]
+    # primaryKeyword 與贅詞重疊時，該段文字原樣保留。
+    assert rewritten["bodySections"][0]["paragraphs"][0] == "全面解析這個主題。"
+    # 其餘贅詞照常改寫。
+    assert "不僅" not in rewritten["answer"] and "更是" not in rewritten["answer"]
+    assert "值得注意的是" not in rewritten["faq"][0]["question"]
+    assert "總而言之" not in rewritten["faq"][0]["answer"]
+    assert "不可或缺" not in rewritten["bodySections"][0]["heading"]
+    assert "不僅" not in rewritten["bodySections"][0]["paragraphs"][1]
+    # 承諾性禁詞不在改寫表內。
+    for phrase in pipeline.BANNED_PROMISE_PHRASES:
+        assert phrase not in dict(pipeline.ZHTW_STYLE_REWRITES)
+
+
+def test_zhtw_repair_rewrites_only_contract_fields_before_reflow() -> None:
+    """修稿回件只改寫本輪契約欄位，且改寫必須在重排之前。"""
+    assert (
+        pipeline._zhtw_rewrite_repair_field("", "title", "不僅是標題")
+        == "不僅是標題"
+    )
+    assert (
+        pipeline._zhtw_rewrite_repair_field("", "answer", "不僅如此")
+        == "不只如此"
+    )
+    parts = {field: "不僅如此" for field in pipeline.CREATE_DESCRIPTION_FIELDS}
+    assert all(
+        value == "不只如此"
+        for value in pipeline._zhtw_rewrite_repair_field(
+            "", "description", parts
+        ).values()
+    )
+    source = inspect.getsource(pipeline.hydrate_create_repair)
+    assert source.index("_zhtw_rewrite_repair_field") < source.index(
+        "_reflow_create_body_sections"
+    )
+
+
+def test_zhtw_repair_prompt_has_one_consistent_body_target() -> None:
+    """修稿輪的正文字數指示必須與 repair directive 一致，不得同時出現舊硬上限。"""
+    article = make_deterministic_green_create_article("ZHTW-REPAIR-PROMPT")
+    brief = _zhtw_prompt_brief(article, "zhtw-repair-prompt")
+    candidate = {
+        "schema_version": 1,
+        "run_id": brief["run_id"],
+        "mode": "create",
+        "articles": [article],
+    }
+    findings = [
+        {"article_id": article["id"], "code": "body_length", "message": "正文過長"},
+    ]
+    contract = pipeline._create_repair_contract(candidate, findings)
+    prompt = pipeline._writer_prompt(brief, candidate, findings, contract)
+    assert "正文必須輸出 5 節、每節 3 段，每段 87 到 133 字" in prompt
+    assert "正文修復目標為 5 節、每節 3 段、每段 87 到 133 字" in prompt
+    assert "160 字是硬上限" not in prompt
+    assert "每節以 3 段為初稿目標" not in prompt
+    assert "article-01 本機實測正文為" in prompt
+
+
+def test_zhtw_initial_create_schemas_accept_legacy_in_flight_contract() -> None:
+    """換版當下在途稿以舊契約落盤，必須仍可被辨識。"""
+    schemas = pipeline._zhtw_initial_create_schemas()
+    assert len(schemas) == 2
+    current, legacy = schemas
+    assert current != legacy
+    assert current == pipeline._external_create_schema_with_description_parts()
+    assert legacy == (
+        pipeline._external_create_schema_with_description_parts_v20261230()
+    )
+    assert pipeline.article_sha256(current) != pipeline.article_sha256(legacy)
