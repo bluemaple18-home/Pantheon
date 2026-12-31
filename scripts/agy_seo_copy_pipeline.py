@@ -595,99 +595,33 @@ GENERIC_AI_PHRASES = {
     "此處探討",
     "通常出記",
 }
-# 否定線索改以整個子句為範圍：中文的否定常落在子句開頭（「這不代表……一定會……」），
-# 只看前三個字會把「說清楚適用限制」的句子誤判成承諾。禁詞清單本身未放寬。
-# 子句邊界要同時涵蓋全形與半形標點：缺了全形冒號，
-# 「本文並不複雜：你一定會發財」會跨過冒號把前半句的否定當成否定後半句。
-PROMISE_CLAUSE_BOUNDARIES = "。！？；，、：「」『』（）《》〈〉【】—…\n;,!?:()"
-# 會否定「整句主張」的說法：出現在同一子句內、禁詞之前即視為否定該承諾。
-SCOPING_NEGATION_PREFIXES = (
-    "不代表",
-    "不等於",
-    "不等同",
-    "不保證",
-    "不意味",
-    "不表示",
-    "不是",
-    "不會",
-    "不能",
-    "無法",
-    "未必",
+# 承諾禁詞的否定例外：只認「否定直接疊在禁詞上」的固定寫法，不做任何語意判斷。
+#
+# 原判定是「禁詞前三個字以否定詞結尾」，會把 SEO 政策要求寫出來的適用限制
+# （「不一定」「不保證」）判成承諾。改用一般化的子句／否定詞規則試過，
+# 但中文的否定範圍無法以子字串可靠判定：「不需要努力就一定會發財」
+# 「不可否認一定會成功」「無所不能的力量一定讓你成功」都會被誤放行。
+# 因此這裡退回零一般化的字面白名單：禁詞那一次出現，必須正好是下列字串的結尾，
+# 才算被否定。每一條都自己就是對該禁詞的否定，逐條可以用眼睛查完。
+NEGATED_PROMISE_LITERALS = (
     "不一定",
-    "不見得",
-    "並非",
-    "並不",
-    "絕非",
-    "難以",
+    "不保證",
+    "不能保證",
+    "不會保證",
+    "無法保證",
+    "沒有保證",
+    "並不保證",
+    "未必保證",
+    "不等於保證",
+    "不代表保證",
 )
-# 只否定另一個述語、不否定後面承諾的說法：「不需要努力就一定會發財」仍是承諾。
-# 這類只有在緊貼禁詞時才算否定（例如「沒有任何保證」），中間隔太多字就不算。
-LOCAL_NEGATION_PREFIXES = (
-    "沒有",
-    "不需要",
-    "不必",
-    "不要",
-    "不該",
-    "不應",
-    "不可",
-    "不用",
-    "無須",
-    "毋須",
-    "避免",
-    "切勿",
-)
-LOCAL_NEGATION_MAX_GAP = 2
-# 轉折詞會把否定翻回肯定：「這不是巧合而是注定在一起」「雖然不一定快但保證有效」。
-PROMISE_NEGATION_REVERSALS = ("而是", "但", "卻", "反而", "不過", "然而")
-
-
-def _promise_clause_start(text: str, index: int) -> int:
-    """回傳禁詞所在子句的起點。"""
-    start = index
-    while start > 0 and text[start - 1] not in PROMISE_CLAUSE_BOUNDARIES:
-        start -= 1
-    return start
+NEGATED_PROMISE_LITERAL_MAXIMUM = max(len(value) for value in NEGATED_PROMISE_LITERALS)
 
 
 def _promise_is_negated(text: str, index: int, length: int) -> bool:
-    """判斷禁詞是否真的被同一子句內的否定說法否定掉。
-
-    只看「出現過否定字」會放行大量真承諾（「不需要努力就一定會發財」），
-    所以分成兩類：整句否定可以隔字生效，局部否定必須緊貼禁詞，
-    兩者遇到轉折詞都失效。
-    """
-    start = _promise_clause_start(text, index)
-    offset = index - start
-    # 含禁詞本身，否則「不一定」「不保證」這種把否定直接疊在禁詞上的寫法找不到否定。
-    clause = text[start : index + length]
-
-    def gap_after(prefixes: tuple[str, ...]) -> str | None:
-        """回傳最後一個否定說法與禁詞之間的文字；沒有否定說法則回 None。"""
-        best = -1
-        best_end = -1
-        for prefix in prefixes:
-            position = clause.rfind(prefix)
-            if position > best:
-                best = position
-                best_end = position + len(prefix)
-        if best < 0 or best > offset:
-            return None
-        if best_end >= offset:
-            # 否定說法直接疊在禁詞上，中間沒有任何字。
-            return ""
-        return clause[best_end:offset]
-
-    gap = gap_after(SCOPING_NEGATION_PREFIXES)
-    if gap is not None and not any(word in gap for word in PROMISE_NEGATION_REVERSALS):
-        return True
-    gap = gap_after(LOCAL_NEGATION_PREFIXES)
-    if (
-        gap is not None
-        and len(gap) <= LOCAL_NEGATION_MAX_GAP
-        and not any(word in gap for word in PROMISE_NEGATION_REVERSALS)
-    ):
-        return True
-    return False
+    """禁詞這一次出現是否正好構成白名單裡的否定寫法。"""
+    window = text[max(0, index + length - NEGATED_PROMISE_LITERAL_MAXIMUM) : index + length]
+    return any(window.endswith(value) for value in NEGATED_PROMISE_LITERALS)
 
 
 def _contains_banned_phrase(text: str, phrase: str) -> bool:
@@ -720,12 +654,21 @@ ZHTW_STYLE_REWRITES = (
     ("深度解析", "解析"),
     # 「這個快速變化的時代」必須排在前面，否則會改成「這個這個時代」。
     ("這個快速變化的時代", "這個時代"),
+    ("一個快速變化的時代", "一個時代"),
+    ("這種快速變化的時代", "這種時代"),
     ("快速變化的時代", "這個時代"),
     ("不可或缺", "重要"),
+    ("為你賦能", "幫助你"),
+    ("為自己賦能", "幫助自己"),
     ("賦能", "幫助"),
     ("總而言之，", ""),
+    ("總而言之：", ""),
     ("總而言之", ""),
+    ("最值得注意的是，", ""),
+    ("特別值得注意的是，", ""),
+    ("尤其值得注意的是，", ""),
     ("值得注意的是，", ""),
+    ("值得注意的是：", ""),
     ("值得注意的是", ""),
     ("必看", "推薦"),
     # 「不僅僅」必須排在「不僅」前面，否則會改成錯字「不只僅」。
@@ -742,15 +685,34 @@ def _zhtw_rewrite_style_phrases(text: str) -> str:
     return text
 
 
+def _zhtw_repeated_tokens(text: str) -> set[str]:
+    """回傳在短距離內重複出現的兩字詞；用來偵測改寫造成的重詞語病。"""
+    found = set()
+    for index in range(len(text) - 1):
+        token = text[index : index + 2]
+        if token in text[index + 2 : index + 8]:
+            found.add(token)
+    return found
+
+
+def _zhtw_rewrite_introduces_repetition(original: str, rewritten: str) -> bool:
+    """改寫是否製造出原文沒有的重詞（「這個這個時代」「重要的重要」）。"""
+    return bool(_zhtw_repeated_tokens(rewritten) - _zhtw_repeated_tokens(original))
+
+
 def _zhtw_rewrite_keeping_keyword(
     text: str, keyword: str, *, opening: bool = False
 ) -> str:
     """贅詞改寫；若改寫會讓 primaryKeyword 從該段文字消失就原樣保留。
 
-    opening=True 代表這是正文第一段：驗收另外要求 primaryKeyword 出現在前
+    另外兩個回退條件：改寫若製造出原文沒有的重詞（「重要的重要」）就不改寫；
+    opening=True 代表這是正文第一段，驗收另外要求 primaryKeyword 出現在前
     ZHTW_OPENING_KEYWORD_WINDOW 字內，所以要連「被擠出開頭視窗」也一併回退。
     """
     rewritten = _zhtw_rewrite_style_phrases(text)
+    if _zhtw_rewrite_introduces_repetition(text, rewritten):
+        # 寧可留著贅詞走修稿，也不要直接刊出「重要的重要」這種破句。
+        return text
     if not keyword:
         return rewritten
     if keyword in text and keyword not in rewritten:
@@ -1060,6 +1022,15 @@ def publication_presentation_profile(mode: str) -> dict[str, Any]:
 def _is_bound_integer(value: object) -> bool:
     """界限必須是真正的整數；bool 是 int 的子類別，誤寫成 True/False 不得靜默通過。"""
     return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _bound_integer(value: object, key: str, field: str) -> int:
+    """讀單一界限並拒收 bool 與非整數；policy 被改壞時 fail closed。"""
+    if not isinstance(value, dict) or not _is_bound_integer(value.get(key)):
+        raise CandidateValidationError(
+            f"invalid article publication presentation constraint: {field}"
+        )
+    return int(value[key])
 
 
 def _range_bounds(
@@ -2049,7 +2020,7 @@ def quality_findings(
     )
     answer_maximum = _maximum_bound(profile, "answer_characters")
     body_minimum, body_maximum = _range_bounds(profile, "body_characters")
-    section_minimum = int(profile["body_sections"]["minimum"])
+    section_minimum = _bound_integer(profile["body_sections"], "minimum", "body_sections")
     paragraph_minimum, paragraph_maximum = _range_bounds(
         profile,
         "paragraphs_per_section",
@@ -2202,6 +2173,9 @@ def rewrite_quality_findings(
         sections = article.get("bodySections") if isinstance(article.get("bodySections"), list) else []
         paragraphs = [str(paragraph) for section in sections for paragraph in section.get("paragraphs", [])]
         text = "".join(paragraphs)
+        # 字數量測沿用無分隔的 text；禁詞比對必須用有段落邊界的版本，
+        # 否則「並不」結尾接「一定」開頭會跨段拼出白名單寫法而放行承諾禁詞。
+        searchable_text = "\n".join(paragraphs)
         if not section_minimum <= len(sections) <= section_maximum:
             findings.append({"article_id": article_id, "code": "section_count", "message": f"正文必須為 {section_minimum} 到 {section_maximum} 節"})
         paragraph_locations: dict[str, tuple[int, int]] = {}
@@ -2253,7 +2227,7 @@ def rewrite_quality_findings(
         if not re.search(r"反例|例外|不適用|不代表|不能|未必|然而|但", text):
             findings.append({"article_id": article_id, "code": "missing_counterexample_or_limit", "message": "缺少反例或明確限制"})
         for phrase in sorted(BANNED_PHRASES):
-            if _contains_banned_phrase(text, phrase):
+            if _contains_banned_phrase(searchable_text, phrase):
                 findings.append({"article_id": article_id, "code": "banned_phrase", "message": f"命中禁詞：{phrase}"})
         for phrase in sorted(GENERIC_AI_PHRASES):
             if phrase in text:
@@ -3892,35 +3866,17 @@ class GeminiClient:
             if _is_gemini_25_flash(model)
             else {"thinkingLevel": "LOW"}
         )
-        description_parts = (
-            role == "writer"
-            and schema == _external_create_schema_with_description_parts()
-        )
-        request_schema = schema
-        if description_parts:
-            # 繁中初稿把正文形狀釘在請求端：模型照著寫就必然落在正文字數硬範圍內。
-            # 必須在依 model 降複雜度之前釘，否則會對剝掉陣列界限的 model 再塞回去。
-            request_schema = json.loads(json.dumps(schema, ensure_ascii=False))
-            _zhtw_pin_body_shape(
-                request_schema["properties"]["articles"]["items"]["properties"][
-                    "bodySections"
-                ]
-            )
         generation_config: dict[str, Any] = {
             "responseMimeType": "application/json",
-            "responseJsonSchema": _response_schema_for_model(model, request_schema),
+            "responseJsonSchema": _response_schema_for_model(model, schema),
             "thinkingConfig": thinking_config,
         }
-        if description_parts and not _zhtw_body_shape_is_pinned(
-            generation_config["responseJsonSchema"]
-        ):
-            raise CandidateValidationError(
-                "zh-TW create request cannot pin the body shape for this writer model"
-            )
+        description_parts = role == "writer" and schema == _external_create_schema_with_description_parts()
         if role == "writer" and (description_parts or schema == external_candidate_schema("create")):
             # 數值限制仍由本地驗證；欄位說明只提供模型可讀的生成指引。
             provider_schema = _provider_shape_schema(
-                generation_config["responseJsonSchema"]
+                generation_config["responseJsonSchema"],
+                omit_array_bounds=description_parts,
             )
             fields = provider_schema["properties"]["articles"]["items"]["properties"]
             source_fields = candidate_schema("create")["properties"]["articles"][
@@ -4125,9 +4081,9 @@ def _article_json_schema(mode: str = "create") -> dict[str, Any]:
     body_sections = profile["body_sections"]
     body_section_schema: dict[str, Any] = {
         "type": "array",
-        "minItems": int(body_sections["minimum"]),
+        "minItems": _bound_integer(body_sections, "minimum", "body_sections"),
     }
-    if isinstance(body_sections.get("maximum"), int):
+    if _is_bound_integer(body_sections.get("maximum")):
         body_section_schema["maxItems"] = int(body_sections["maximum"])
     title_minimum, title_maximum = _range_bounds(
         create_profile,
@@ -4293,16 +4249,17 @@ def _rewrite_provider_body_sections_schema() -> dict[str, Any]:
     return body_sections
 
 
-def _provider_shape_schema(value: Any) -> Any:
-    """複製 provider schema，只保留結構約束並移除本機內容長度 gate。"""
+def _provider_shape_schema(value: Any, *, omit_array_bounds: bool = False) -> Any:
+    """複製對外 schema；繁中四段初稿的巢狀陣列數量交由原本的本機 gate 判定。"""
     if isinstance(value, dict):
         return {
-            key: _provider_shape_schema(child)
+            key: _provider_shape_schema(child, omit_array_bounds=omit_array_bounds)
             for key, child in value.items()
             if key not in {"minLength", "maxLength"}
+            and (not omit_array_bounds or key not in {"minItems", "maxItems"})
         }
     if isinstance(value, list):
-        return [_provider_shape_schema(child) for child in value]
+        return [_provider_shape_schema(child, omit_array_bounds=omit_array_bounds) for child in value]
     return value
 
 
@@ -4361,44 +4318,12 @@ def external_candidate_schema(mode: str) -> dict[str, Any]:
     }
 
 
-def _zhtw_pin_body_shape(body: dict[str, Any]) -> dict[str, Any]:
-    """把 bodySections 的節數與每節段數同時釘在繁中請求預算上。
-
-    上下界都要釘，段數才固定得下來，每段字數乘上段數才算得出封閉的正文字數範圍。
-    只用於「請求端」：初稿是送給 provider 的 schema，修稿是請求與驗收同一份的契約。
-    本機的初稿驗收契約不得套用，否則 policy 合法的回件會被硬退。
-    外部契約一向不帶字數界限，字數只寫進指示、由本機 gate 判定，此處不加字數界限。
-    """
-    sections, per_section, _, _ = _zhtw_create_paragraph_budget()
-    body["minItems"] = sections
-    body["maxItems"] = sections
-    paragraphs = body["items"]["properties"]["paragraphs"]
-    paragraphs["minItems"] = per_section
-    paragraphs["maxItems"] = per_section
-    return body
-
-
-def _zhtw_body_shape_is_pinned(schema: dict[str, Any]) -> bool:
-    """確認送出的 schema 真的帶著釘死的正文形狀。"""
-    sections, per_section, _, _ = _zhtw_create_paragraph_budget()
-    try:
-        body = schema["properties"]["articles"]["items"]["properties"]["bodySections"]
-        paragraphs = body["items"]["properties"]["paragraphs"]
-    except (KeyError, TypeError):
-        return False
-    return (
-        body.get("minItems") == sections
-        and body.get("maxItems") == sections
-        and paragraphs.get("minItems") == per_section
-        and paragraphs.get("maxItems") == per_section
-    )
-
-
 def _external_create_schema_with_description_parts() -> dict[str, Any]:
     """繁中初稿契約：四段式摘要。
 
-    正文形狀（5 節 × 3 段）只釘在送給 provider 的 schema，本機驗收仍沿用 policy
-    的 2 到 4 段區間。兩邊不對稱地釘，會讓 policy 合法的回件在本機被硬退。
+    正文形狀（5 節 × 3 段、每段 87 到 133 字）只寫進寫稿指示，不碰任何契約：
+    契約雜湊維持與現役 actor 相同，形狀違反時由既有確定性閘門與修稿迴圈處理，
+    不新增任何硬退路徑。
     """
     schema = external_candidate_schema("create")
     fields = schema["properties"]["articles"]["items"]["properties"]
@@ -4990,7 +4915,10 @@ def _create_repair_fields(
         "title": str(article["title"]),
         "description": str(article["description"]),
         "answer": str(article["answer"]),
-        "bodySections": "".join(
+        # 段落之間必須有換行邊界，且要與 quality_findings() 完全一致：
+        # 否則「上一段結尾的否定字 + 下一段開頭的禁詞」會拼成白名單寫法而對不到欄位，
+        # 之後以 unmapped deterministic create finding 中斷整筆跑程。
+        "bodySections": "\n".join(
             str(paragraph)
             for section in article["bodySections"]
             for paragraph in section["paragraphs"]
@@ -5207,10 +5135,6 @@ def external_create_repair_schema(
                 field: (
                     _external_create_repair_description_schema()
                     if field == "description" and locale == "zh-TW"
-                    else _zhtw_pin_body_shape(
-                        _provider_shape_schema(full["properties"][field])
-                    )
-                    if field == "bodySections" and locale == "zh-TW"
                     else _provider_shape_schema(full["properties"][field])
                 )
                 for field in fields

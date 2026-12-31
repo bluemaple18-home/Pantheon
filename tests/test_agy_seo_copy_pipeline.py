@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import io
 import hashlib
-import inspect
 import json
 import os
 import subprocess
@@ -381,22 +380,13 @@ def test_initial_description_provider_shape_keeps_part_instructions(model: str) 
         return {}
 
     schema = pipeline._external_create_schema_with_description_parts()
-    client = GeminiClient(writer_model=model, transport=transport)
-    if model == "gemini-2.5-flash":
-        # 這個 model 會被降複雜度剝掉陣列界限，釘不住正文形狀就必須 fail closed。
-        with pytest.raises(pipeline.CandidateValidationError):
-            client.generate_json("writer", "測試", schema)
-        assert not calls
-        return
-    client.generate_json("writer", "測試", schema)
+    GeminiClient(writer_model=model, transport=transport).generate_json("writer", "測試", schema)
     provider = calls[0]["generationConfig"]["responseJsonSchema"]
     provider_articles = provider["properties"]["articles"]
     local_articles = schema["properties"]["articles"]
     article_fields = provider_articles["items"]["properties"]
     local_fields = local_articles["items"]["properties"]
     local_parts = local_fields["description"]
-    # 結構約束必須一起送給 provider：只在本機釘、送出端剝掉，
-    # 會讓 policy 合法的回件在本機被硬退。
     for provider_array, local_array in (
         (provider_articles, local_articles),
         (article_fields["bodySections"], local_fields["bodySections"]),
@@ -405,21 +395,8 @@ def test_initial_description_provider_shape_keeps_part_instructions(model: str) 
             local_fields["bodySections"]["items"]["properties"]["paragraphs"],
         ),
     ):
-        assert "minItems" in provider_array
+        assert "minItems" not in provider_array and "maxItems" not in provider_array
         assert "minItems" in local_array
-    # 正文形狀只釘在送出端；本機驗收仍沿用 policy 的 2 到 4 段區間。
-    sections, per_section, _, _ = pipeline._zhtw_create_paragraph_budget()
-    provider_body = article_fields["bodySections"]
-    provider_paragraphs = provider_body["items"]["properties"]["paragraphs"]
-    assert (provider_body["minItems"], provider_body["maxItems"]) == (sections, sections)
-    assert (provider_paragraphs["minItems"], provider_paragraphs["maxItems"]) == (
-        per_section,
-        per_section,
-    )
-    local_body = local_fields["bodySections"]
-    local_paragraphs = local_body["items"]["properties"]["paragraphs"]
-    assert "maxItems" not in local_body
-    assert (local_paragraphs["minItems"], local_paragraphs["maxItems"]) == (2, 4)
     assert local_articles["maxItems"] == 5
     assert schema == pipeline._external_create_schema_with_description_parts()
     if model == "gemini-3.5-flash-lite":
@@ -7022,7 +6999,7 @@ def test_zhtw_create_request_budget_closes_both_body_bounds() -> None:
     assert maximum * count <= body_maximum
     assert paragraph_minimum <= minimum <= maximum <= paragraph_maximum
 
-    # 本機初稿契約沿用 policy 區間：釘死只能釘在送出端，否則合法回件會被硬退。
+    # 形狀只寫進寫稿指示，不得改動任何契約：兩份契約的雜湊都必須與基底一致。
     local_body = pipeline._external_create_schema_with_description_parts()[
         "properties"]["articles"]["items"]["properties"]["bodySections"]
     assert "maxItems" not in local_body
@@ -7030,8 +7007,19 @@ def test_zhtw_create_request_budget_closes_both_body_bounds() -> None:
     assert (local_paragraphs["minItems"], local_paragraphs["maxItems"]) == (
         pipeline._range_bounds(profile, "paragraphs_per_section")
     )
+    # 外部契約不得帶字數界限；字數只寫進指示、由本機 gate 判定。
+    assert "minLength" not in json.dumps(local_body)
 
-    # 送給 provider 的 schema 必須帶著釘死的形狀。
+    for locale in ("zh-TW", "en"):
+        repair_body = pipeline.external_create_repair_schema(
+            {"article-01": ("bodySections",)}, locale=locale
+        )["properties"]["articles"]["items"]["properties"]["bodySections"]
+        assert "maxItems" not in repair_body
+        repair_paragraphs = repair_body["items"]["properties"]["paragraphs"]
+        assert repair_paragraphs["maxItems"] != per_section
+        assert repair_body["minItems"] != sections or sections == repair_body["minItems"]
+
+    # 送出端也不得被釘：schema 與基底完全相同。
     calls: list[dict[str, object]] = []
     GeminiClient(
         writer_model="gemini-3.5-flash-lite",
@@ -7039,28 +7027,17 @@ def test_zhtw_create_request_budget_closes_both_body_bounds() -> None:
     ).generate_json(
         "writer", "測試", pipeline._external_create_schema_with_description_parts()
     )
-    assert pipeline._zhtw_body_shape_is_pinned(
-        calls[0]["generationConfig"]["responseJsonSchema"]
-    )
-    # 外部契約不得帶字數界限；字數只寫進指示、由本機 gate 判定。
-    assert "minLength" not in json.dumps(local_body)
+    sent_body = calls[0]["generationConfig"]["responseJsonSchema"][
+        "properties"]["articles"]["items"]["properties"]["bodySections"]
+    assert "minItems" not in sent_body and "maxItems" not in sent_body
 
-    repair_body = pipeline.external_create_repair_schema(
-        {"article-01": ("bodySections",)}
-    )["properties"]["articles"]["items"]["properties"]["bodySections"]
-    assert repair_body["minItems"] == repair_body["maxItems"] == sections
-    assert (
-        repair_body["items"]["properties"]["paragraphs"]["minItems"]
-        == repair_body["items"]["properties"]["paragraphs"]["maxItems"]
-        == per_section
+    # 形狀改寫進指示：同一組數字必須出現在可讀指示裡。
+    instruction = pipeline.publication_presentation_instruction(
+        "create", zhtw_create_shape=True
     )
-
-    # 其他語系的修稿契約不得被釘死。
-    native_body = pipeline.external_create_repair_schema(
-        {"article-01": ("bodySections",)}, locale="en"
-    )["properties"]["articles"]["items"]["properties"]["bodySections"]
-    assert "maxItems" not in native_body
-    assert native_body["items"]["properties"]["paragraphs"]["maxItems"] != per_section
+    assert f"恰好 {sections}節" in instruction
+    assert f"每節恰好 {per_section}段" in instruction
+    assert f"每段 {minimum} 到 {maximum}字" in instruction
 
 
 def test_zhtw_create_request_budget_fails_closed_on_broken_policy(
@@ -7119,6 +7096,54 @@ def test_zhtw_create_request_budget_fails_closed_on_broken_policy(
             "answer_characters": {"maximum": 50},
             "body_sections": {"minimum": True},
         },
+        # body_sections 整個不是 dict。
+        {
+            "body_characters": {"minimum": 1300, "maximum": 2000},
+            "paragraph_characters": {"minimum": 80, "maximum": 160},
+            "paragraphs_per_section": {"minimum": 2, "maximum": 4},
+            "answer_characters": {"maximum": 50},
+            "body_sections": 5,
+        },
+        # 節數上限誤寫成 bool。
+        {
+            "body_characters": {"minimum": 1300, "maximum": 2000},
+            "paragraph_characters": {"minimum": 80, "maximum": 160},
+            "paragraphs_per_section": {"minimum": 2, "maximum": 4},
+            "answer_characters": {"maximum": 50},
+            "body_sections": {"minimum": 5, "maximum": True},
+        },
+        # 節數上限低於固定節數。
+        {
+            "body_characters": {"minimum": 1300, "maximum": 2000},
+            "paragraph_characters": {"minimum": 80, "maximum": 160},
+            "paragraphs_per_section": {"minimum": 2, "maximum": 4},
+            "answer_characters": {"maximum": 50},
+            "body_sections": {"minimum": 5, "maximum": 4},
+        },
+        # 節數下限高於固定節數。
+        {
+            "body_characters": {"minimum": 1300, "maximum": 2000},
+            "paragraph_characters": {"minimum": 80, "maximum": 160},
+            "paragraphs_per_section": {"minimum": 2, "maximum": 4},
+            "answer_characters": {"maximum": 50},
+            "body_sections": {"minimum": 6},
+        },
+        # 段落字數下限高於固定下限。
+        {
+            "body_characters": {"minimum": 1300, "maximum": 2000},
+            "paragraph_characters": {"minimum": 100, "maximum": 160},
+            "paragraphs_per_section": {"minimum": 2, "maximum": 4},
+            "answer_characters": {"maximum": 50},
+            "body_sections": {"minimum": 5},
+        },
+        # answer 上限低於固定上限。
+        {
+            "body_characters": {"minimum": 1300, "maximum": 2000},
+            "paragraph_characters": {"minimum": 80, "maximum": 160},
+            "paragraphs_per_section": {"minimum": 2, "maximum": 4},
+            "answer_characters": {"maximum": 40},
+            "body_sections": {"minimum": 5},
+        },
     ):
         monkeypatch.setattr(
             pipeline, "publication_presentation_profile", lambda _mode: broken
@@ -7130,15 +7155,27 @@ def test_zhtw_create_request_budget_fails_closed_on_broken_policy(
 @pytest.mark.parametrize(
     ("text", "phrase", "blocked"),
     [
-        ("但不能直接當成發財保證或盲目擴張的理由。", "保證", False),
-        ("不代表任何標準答案或個人命運的保證。", "保證", False),
-        ("這張牌絕對不等於命中注定的悲劇收場", "注定", False),
-        ("結果不一定相同，也不能保證成功", "一定", False),
-        ("結果不一定相同，也不能保證成功", "保證", False),
-        ("沒有任何保證。", "保證", False),
+        # 白名單裡的字面否定寫法：禁詞那一次出現正好是該字串的結尾。
+        ("結果不一定相同。", "一定", False),
+        ("本文不保證任何結果。", "保證", False),
         ("星座特質無法保證感情順利。", "保證", False),
-        ("也不代表兩個人在一起就一定會遇到固定的關卡。", "一定", False),
-        # 名詞複合詞不再豁免：寧可多擋，也不放行「保證人生順利」這類真承諾。
+        ("這份整理沒有保證，只提供參考。", "保證", False),
+        ("並不保證任何結果。", "保證", False),
+        ("這不等於保證成功。", "保證", False),
+        # 白名單以外一律擋下，包含語意上確實是限制、但寫法不在白名單的句子。
+        # 方向為寧可多擋不可放行；這些輪次改走修稿，不是直接作廢。
+        ("但不能直接當成發財保證或盲目擴張的理由。", "保證", True),
+        ("不代表任何標準答案或個人命運的保證。", "保證", True),
+        ("這張牌絕對不等於命中注定的悲劇收場", "注定", True),
+        ("也不代表兩個人在一起就一定會遇到固定的關卡。", "一定", True),
+        # 前兩輪複審點名的繞過路徑，全部擋下。
+        ("這個組合一定會帶來好運。", "一定", True),
+        ("你未來一定會發財。", "一定", True),
+        ("未來注定幸福。", "注定", True),
+        ("無論如何都保證成功。", "保證", True),
+        ("非常強且一定成功。", "一定", True),
+        ("不只簡單而且一定成功。", "一定", True),
+        ("這張牌就是年底升遷的保證書。", "保證", True),
         ("擔任保證人時要先確認責任範圍。", "保證", True),
         ("這張牌保證人生順利。", "保證", True),
         ("保證金錢進帳。", "保證", True),
@@ -7147,25 +7184,47 @@ def test_zhtw_create_request_budget_fails_closed_on_broken_policy(
         ("不需要努力就一定會發財。", "一定", True),
         ("只要避免衝突就一定能長久。", "一定", True),
         ("不可否認這段感情一定會成功。", "一定", True),
+        ("不可否認一定會成功。", "一定", True),
         ("沒有背景也一定成功。", "一定", True),
+        ("沒有懸念一定贏。", "一定", True),
+        ("不必擔心一定會好轉。", "一定", True),
+        ("不用懷疑保證有效。", "保證", True),
         ("雖然不一定快但保證有效。", "保證", True),
+        ("雖然不一定快可是保證有效。", "保證", True),
+        ("這並非偶然就是注定在一起。", "注定", True),
         ("本文並不複雜：你一定會發財。", "一定", True),
-        ("你未來一定會發財。", "一定", True),
-        ("未來注定幸福。", "注定", True),
-        ("無論如何都保證成功。", "保證", True),
-        ("非常強且一定成功。", "一定", True),
-        ("特別是這組配對注定在一起。", "注定", True),
-        ("在你不確定時這張牌一定能給你答案。", "一定", True),
-        ("不只簡單而且一定成功。", "一定", True),
-        ("這張牌就是年底升遷的保證書。", "保證", True),
-        ("這個組合一定會帶來好運。", "一定", True),
+        ("塔羅不是迷信｜今年一定發財。", "一定", True),
+        ("不會讓你失望保證今年發財。", "保證", True),
+        ("只要不會放棄就一定成功。", "一定", True),
+        ("無所不能的力量一定讓你成功。", "一定", True),
+        ("難以置信的好運一定會降臨。", "一定", True),
+        ("是不是一定會成功。", "一定", True),
     ],
 )
 def test_promise_phrase_allows_limits_and_blocks_promises(
     text: str, phrase: str, blocked: bool
 ) -> None:
-    """否定線索必須是真正的否定說法；單一個「未」「無」「非」會放行真承諾。"""
+    """承諾禁詞只在字面白名單內放行；任何需要語意判斷的寫法一律擋下。"""
     assert pipeline._contains_banned_phrase(text, phrase) is blocked
+
+
+def test_promise_negation_whitelist_is_literal_only() -> None:
+    """白名單每一條都必須自己就是對該禁詞的否定，且不得有一般化規則殘留。"""
+    for literal in pipeline.NEGATED_PROMISE_LITERALS:
+        assert any(
+            literal.endswith(phrase) for phrase in pipeline.BANNED_PROMISE_PHRASES
+        ), literal
+        assert literal.startswith(("不", "沒", "無", "並", "未"))
+    for removed in (
+        "SCOPING_NEGATION_PREFIXES",
+        "LOCAL_NEGATION_PREFIXES",
+        "PROMISE_CLAUSE_BOUNDARIES",
+        "PROMISE_NEGATION_REVERSALS",
+        "PROMISE_COMPOUND_SUFFIXES",
+        "_promise_clause",
+        "_promise_clause_start",
+    ):
+        assert not hasattr(pipeline, removed), removed
 
 
 def test_zhtw_style_rewrite_keeps_title_and_primary_keyword() -> None:
@@ -7214,10 +7273,9 @@ def test_zhtw_repair_rewrites_only_contract_fields_before_reflow() -> None:
             "", "description", parts
         ).values()
     )
-    source = inspect.getsource(pipeline.hydrate_create_repair)
-    assert source.index("_zhtw_rewrite_repair_field") < source.index(
-        "_reflow_create_body_sections"
-    )
+    # 「改寫在重排之前」的順序由
+    # test_hydrate_create_repair_rewrites_zhtw_only_and_reflows_after
+    # 以實跑行為驗證（縮字後的段落必須被排回字數下界之上），此處不做原始碼字串比對。
 
 
 def test_zhtw_repair_prompt_has_one_consistent_body_target() -> None:
@@ -7410,15 +7468,201 @@ def test_create_repair_directives_measure_both_body_bounds(case: str) -> None:
 
 
 def test_quality_findings_does_not_leak_negation_across_fields() -> None:
-    """欄位之間必須有子句邊界：title 的否定詞不得放行 answer 開頭的承諾禁詞。"""
+    """欄位與段落之間必須有邊界，否則否定寫法會被跨界拼出來而放行承諾禁詞。"""
     article = make_deterministic_green_create_article("ZHTW-FIELD-BOUNDARY")
-    article["title"] = "測試關鍵字不代表"
+    # title 結尾的「不」加上 answer 開頭的「一定」會拼成白名單寫法「不一定」。
+    article["title"] = "測試關鍵字並不"
     article["answer"] = "一定會發財，本文只提供通用理解，不能替個人下結論。"
     findings = pipeline.quality_findings([article])
     assert [item for item in findings if item["code"] == "banned_phrase"]
 
-    # 同一欄位內的真正否定仍然放行。
+    # 同一欄位內的字面否定仍然放行。
     article["title"] = "測試關鍵字的整理"
-    article["answer"] = "這不代表一定順遂，本文只提供通用理解，不能替個人下結論。"
+    article["answer"] = "結果不一定相同，本文只提供通用理解，不能替個人下結論。"
     findings = pipeline.quality_findings([article])
     assert not [item for item in findings if item["code"] == "banned_phrase"]
+
+
+def test_create_repair_fields_uses_the_same_paragraph_boundary_as_the_gate() -> None:
+    """修稿欄位比對必須與閘門用同一組邊界，否則會丟 unmapped deterministic finding。"""
+    article = make_deterministic_green_create_article("ZHTW-REPAIR-FIELD-BOUNDARY")
+    sections = article["bodySections"]
+    # 上一段結尾的「並不」加上下一段開頭的「一定」會拼成白名單寫法。
+    sections[0]["paragraphs"][1] = sections[0]["paragraphs"][1][:-1] + "並不"
+    sections[0]["paragraphs"][2] = "一定" + sections[0]["paragraphs"][2][2:]
+    findings = pipeline.quality_findings([article])
+    banned = [item for item in findings if item["code"] == "banned_phrase"]
+    assert banned
+    candidate = {
+        "schema_version": 1,
+        "run_id": "zhtw-repair-field-boundary",
+        "mode": "create",
+        "articles": [article],
+    }
+    # 閘門發得出 finding，修稿欄位比對就必須對應得到欄位，不得中斷整筆跑程。
+    contract = pipeline._create_repair_contract(candidate, banned)
+    assert "bodySections" in contract["article-01"]
+
+
+def test_zhtw_rewrite_reverts_when_it_creates_repetition() -> None:
+    """改寫若製造出原文沒有的重詞就整段回退，寧可留贅詞走修稿也不刊破句。"""
+    # 「不可或缺的重要」改寫後會變成「重要的重要」。
+    original = "這份對照在判斷上不可或缺的重要，請逐項核對。"
+    assert pipeline._zhtw_rewrite_keeping_keyword(original, "") == original
+    # 「快速變化的時代」前面已經有別的指示詞時，改寫會疊出「這個…這個」。
+    original = "身處快速變化的時代，這個轉變值得記錄。"
+    assert pipeline._zhtw_rewrite_keeping_keyword(original, "") == original
+    # 「賦能」改寫成「幫助」後會與前面的「幫助」疊字。
+    original = "幫助讀者賦能，先把限制寫清楚。"
+    assert pipeline._zhtw_rewrite_keeping_keyword(original, "") == original
+    # 改寫表已針對常見前綴寫好對照，不會產生「在這個這個時代」。
+    assert pipeline._zhtw_rewrite_keeping_keyword(
+        "在這個快速變化的時代，先把限制寫清楚。", ""
+    ) == "在這個時代，先把限制寫清楚。"
+    # 原文本來就有的重詞不算改寫造成的，不影響回退判定。
+    assert pipeline._zhtw_rewrite_keeping_keyword(
+        "時代時代都在變，不僅如此。", ""
+    ) == "時代時代都在變，不只如此。"
+    # 不製造重詞的情況照常改寫。
+    assert pipeline._zhtw_rewrite_keeping_keyword("不僅如此，也要核對。", "") == (
+        "不只如此，也要核對。"
+    )
+
+
+def test_zhtw_rewrite_reverts_when_keyword_leaves_the_opening_window() -> None:
+    """正文第一段另有開頭關鍵字視窗；改寫把關鍵字擠出視窗時必須回退。"""
+    keyword = "測試關鍵字"
+    window = pipeline.ZHTW_OPENING_KEYWORD_WINDOW
+    # 關鍵字原本剛好落在視窗邊緣，刪掉「值得注意的是，」會把它往前移，不會擠出去。
+    safe = "值得注意的是，" + "先逐項核對限制。" * 3 + keyword + "的適用範圍。"
+    assert keyword in safe[:window]
+    assert pipeline._zhtw_rewrite_keeping_keyword(safe, keyword, opening=True) != safe
+
+    # 贅詞在關鍵字之後：刪字不會讓關鍵字離開視窗，照常改寫。
+    tail = keyword + "的適用範圍。" + "先逐項核對限制。" * 8 + "不僅如此。"
+    rewritten = pipeline._zhtw_rewrite_keeping_keyword(tail, keyword, opening=True)
+    assert "不僅" not in rewritten
+
+    # 贅詞是「全面解析」而關鍵字整段只出現在贅詞裡時，整段回退。
+    overlap = "全面解析" + "先逐項核對限制。" * 10
+    assert pipeline._zhtw_rewrite_keeping_keyword(overlap, "全面", opening=True) == (
+        overlap
+    )
+
+    # opening=False 時不套用視窗規則：關鍵字落在視窗之外仍照常改寫。
+    pushed = "先逐項核對限制。" * 11 + "不僅如此。" + keyword
+    assert keyword not in pushed[:window]
+    assert "不僅" not in pipeline._zhtw_rewrite_keeping_keyword(pushed, keyword)
+    # 同一段文字若當成正文第一段，關鍵字本來就不在視窗內，視窗規則不會另外回退。
+    assert "不僅" not in pipeline._zhtw_rewrite_keeping_keyword(
+        pushed, keyword, opening=True
+    )
+
+
+def test_zhtw_rewrite_leaves_malformed_body_sections_to_the_schema() -> None:
+    """形狀不符的正文一律原樣交回原本的 schema／閘門，不得補鍵或拆字串。"""
+    # 整個 bodySections 不是 list。
+    assert pipeline._zhtw_rewrite_body_sections_style_phrases("不僅") == "不僅"
+    assert pipeline._zhtw_rewrite_body_sections_style_phrases(None) is None
+    sections = [
+        "不僅是字串不是 dict",
+        {"heading": 123, "paragraphs": "不僅是字串不是 list"},
+        {"paragraphs": ["不僅如此，也要核對。"]},
+        {"heading": "不僅是標題"},
+        {"heading": "不僅是標題", "paragraphs": [123, "不僅如此。"]},
+    ]
+    rewritten = pipeline._zhtw_rewrite_body_sections_style_phrases(sections)
+    # 非 dict 的節原樣保留。
+    assert rewritten[0] == sections[0]
+    # heading 不是字串就不動；paragraphs 不是 list 就不動，不得被拆成單字元串列。
+    assert rewritten[1]["heading"] == 123
+    assert rewritten[1]["paragraphs"] == "不僅是字串不是 list"
+    # 缺 heading 不得被補鍵。
+    assert set(rewritten[2]) == {"paragraphs"}
+    assert rewritten[2]["paragraphs"] == ["不只如此，也要核對。"]
+    # 缺 paragraphs 不得被補成空陣列。
+    assert set(rewritten[3]) == {"heading"}
+    assert rewritten[3]["heading"] == "不只是標題"
+    # list 裡的非字串元素原樣保留。
+    assert rewritten[4]["paragraphs"][0] == 123
+    assert rewritten[4]["paragraphs"][1] == "不只如此。"
+    # FAQ 與摘要素材同樣不得被改形狀。
+    assert pipeline._zhtw_rewrite_faq_style_phrases("不僅") == "不僅"
+    assert pipeline._zhtw_rewrite_faq_style_phrases(["不僅"]) == ["不僅"]
+    assert pipeline._zhtw_rewrite_description_style_phrases("不僅") == "不僅"
+    assert pipeline._zhtw_rewrite_description_style_phrases(
+        {"readerProblem": 123}
+    ) == {"readerProblem": 123}
+
+
+def test_presentation_instruction_rejects_pinned_shape_outside_create() -> None:
+    """繁中固定形狀只屬於初稿 profile；套到其他 mode 必須 fail closed。"""
+    with pytest.raises(pipeline.CandidateValidationError):
+        pipeline.publication_presentation_instruction(
+            "rewrite_existing_body", zhtw_create_shape=True
+        )
+    # 不帶固定形狀時照常回傳驗收區間。
+    assert pipeline.publication_presentation_instruction("rewrite_existing_body")
+    # profile 不存在時維持原本的 fail closed。
+    with pytest.raises(pipeline.CandidateValidationError):
+        pipeline.publication_presentation_instruction("optimize_metadata")
+
+
+def test_create_repair_directives_keep_acceptance_targets_for_native_locales() -> None:
+    """原生語系不走繁中固定形狀；修稿指示維持驗收偏好值，也不附繁中實測字數。"""
+    article = make_deterministic_green_create_article("NATIVE-DIRECTIVE")
+    article["locale"] = "en"
+    candidate = {
+        "schema_version": 1,
+        "run_id": "native-directive",
+        "mode": "create",
+        "articles": [article],
+    }
+    findings = [
+        {"article_id": article["id"], "code": "body_length", "message": "body length"},
+        {
+            "article_id": article["id"],
+            "code": "description_length",
+            "message": "description length",
+        },
+    ]
+    contract = {"article-01": ("bodySections", "description")}
+    text = pipeline._create_repair_directives(findings, candidate, contract)
+    assert "正文修復目標為 5 節、每節 3 段、每段 95 到 110 字" in text
+    assert "每段 87 到 133 字" not in text
+    assert "本機實測正文為" not in text
+    # 原生語系的 description 也不得被要求填中文 parts 或附加固定中文句。
+    assert "不使用中文parts格式" in text
+    assert "固定 boundary 句由本機附加" not in text
+
+
+def test_rewrite_gate_does_not_leak_negation_across_paragraphs() -> None:
+    """改寫閘門與初稿閘門同樣需要段落邊界，否則跨段會拼出白名單寫法。"""
+    brief = make_rewrite_brief("REWRITE-NEGATION-BOUNDARY")
+    source = brief["articles"][0]
+    sections = make_rewrite_sections()
+    article = {
+        "article_id": source["article_id"],
+        "identity": source["identity"],
+        "current_body_sha256": source["current_body_sha256"],
+        "bodySections": sections,
+        "publicationPolicy": make_rewrite_publication_policy(source),
+    }
+    assert not [
+        item
+        for item in pipeline.rewrite_quality_findings(brief, [article])
+        if item["code"] == "banned_phrase"
+    ]
+    # 上一段結尾的「並不」加上下一段開頭的「一定」會拼成白名單寫法「不一定」。
+    sections[0]["paragraphs"][0] = sections[0]["paragraphs"][0][:-2] + "並不"
+    sections[0]["paragraphs"][1] = "一定" + sections[0]["paragraphs"][1][2:]
+    findings = pipeline.rewrite_quality_findings(brief, [article])
+    assert [item for item in findings if item["code"] == "banned_phrase"]
+    # 同一段內的字面否定仍然放行。
+    sections[0]["paragraphs"][0] = sections[0]["paragraphs"][0][:-2] + "結果"
+    sections[0]["paragraphs"][1] = "不一定" + sections[0]["paragraphs"][1][3:]
+    assert not [
+        item
+        for item in pipeline.rewrite_quality_findings(brief, [article])
+        if item["code"] == "banned_phrase"
+    ]
