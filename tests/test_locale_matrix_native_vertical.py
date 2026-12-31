@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -163,9 +164,12 @@ def native_vertical_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, locale
     monkeypatch.setenv("UV_OFFLINE", "1")
     _event("toolchain", uv_no_sync=os.environ["UV_NO_SYNC"], uv_offline=os.environ["UV_OFFLINE"])
     actor = tmp_path / "actor"
+    # 含封面資產的隔離副本實測需 84 秒；準備預算不改變後續品質與交易檢查。
+    started = time.monotonic()
     subprocess.run(["git", "clone", "--shared", "--no-hardlinks", "--quiet", str(PROJECT_ROOT), str(actor)],
-                   check=True, capture_output=True, text=True, timeout=60,
+                   check=True, capture_output=True, text=True, timeout=180,
                    env={**os.environ, "GIT_LFS_SKIP_SMUDGE": "1"})
+    _event("actor_clone", seconds=round(time.monotonic() - started, 3), timeout_seconds=180)
     _git(actor, "checkout", "-B", "main")
     for relative in {*publisher.TRANSACTION_RUNTIME_PATHS,
                      "scripts/agy_gemini_runner.py", "main.py", "tests/test_web.py", "tests/test_article_hub_load.py", "app/web/static/article-locales.js",
