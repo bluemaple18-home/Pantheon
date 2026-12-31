@@ -7540,9 +7540,12 @@ def test_zhtw_rewrite_reverts_when_it_creates_repetition() -> None:
     # 「不可或缺的重要」改寫後會變成「重要的重要」。
     original = "這份對照在判斷上不可或缺的重要，請逐項核對。"
     assert pipeline._zhtw_rewrite_keeping_keyword(original, "") == original
-    # 「快速變化的時代」前面已經有別的指示詞時，改寫會疊出「這個…這個」。
-    original = "身處快速變化的時代，這個轉變值得記錄。"
+    # 表內的「這個快速變化的時代」改寫後，若句中另有「這個」就會疊出重詞。
+    original = "在這個快速變化的時代，這個轉變值得記錄。"
     assert pipeline._zhtw_rewrite_keeping_keyword(original, "") == original
+    # 裸詞「快速變化的時代」已不在表內，任何未列舉前綴一律不改寫。
+    for text in ("身處快速變化的時代，先核對。", "身處那個快速變化的時代，先核對。"):
+        assert pipeline._zhtw_rewrite_style_phrases(text) == text
     # 盲區案例：同段他處本來就有「重要」短距重複時，改寫新造的那一次仍必須被攔下。
     original = "重要的重要事項要核對，這份對照不可或缺的重要。"
     assert pipeline._zhtw_rewrite_keeping_keyword(original, "") == original
@@ -7876,3 +7879,82 @@ def test_zhtw_repetition_guard_covers_single_characters() -> None:
     assert pipeline._zhtw_rewrite_introduces_repetition("也更是", "也也是") is True
     # 盲區：原文已有一次重複時，改寫再造一次仍必須被偵測到。
     assert pipeline._zhtw_rewrite_introduces_repetition("也也是", "也也也是") is True
+
+
+def test_preferred_bounds_rejects_bool_and_inverted_ranges() -> None:
+    """偏好區間同樣不得接受 bool 或倒置區間。"""
+    assert pipeline._preferred_bounds(
+        {"x": {"preferred_minimum": 95, "preferred_maximum": 110}}, "x"
+    ) == (95, 110)
+    for broken in (
+        {},
+        {"x": {"preferred_minimum": 95}},
+        {"x": {"preferred_minimum": True, "preferred_maximum": 110}},
+        {"x": {"preferred_minimum": 95, "preferred_maximum": False}},
+        {"x": {"preferred_minimum": "95", "preferred_maximum": 110}},
+        {"x": {"preferred_minimum": 110, "preferred_maximum": 95}},
+        {"x": 95},
+    ):
+        with pytest.raises(pipeline.CandidateValidationError):
+            pipeline._preferred_bounds(broken, "x")
+
+
+def test_constraint_phrase_fails_closed_instead_of_degrading() -> None:
+    """單端寫壞不得靜默降級成「至少 N」；倒置區間一律拒收。"""
+    assert pipeline._constraint_phrase({"x": {"minimum": 2, "maximum": 4}}, "x", "段") == (
+        "2 到 4段"
+    )
+    assert pipeline._constraint_phrase({"x": {"minimum": 3, "maximum": 3}}, "x", "段") == (
+        "恰好 3段"
+    )
+    assert pipeline._constraint_phrase({"x": {"minimum": 5}}, "x", "節") == "至少 5節"
+    assert pipeline._constraint_phrase({"x": {"maximum": 50}}, "x", "字") == "最多 50字"
+    for broken in (
+        {},
+        {"x": {}},
+        {"x": 5},
+        {"x": {"minimum": 5, "maximum": "8"}},
+        {"x": {"minimum": 5, "maximum": 8.0}},
+        {"x": {"minimum": True, "maximum": 8}},
+        {"x": {"minimum": 8, "maximum": 5}},
+    ):
+        with pytest.raises(pipeline.CandidateValidationError):
+            pipeline._constraint_phrase(broken, "x", "段")
+
+
+def test_article_schema_rejects_inverted_section_bounds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """節數上下限倒置會產出無解 schema（minItems > maxItems），必須 fail closed。"""
+    base = pipeline.publication_presentation_profile("create")
+    broken = {**base, "body_sections": {"minimum": 8, "maximum": 5}}
+    monkeypatch.setattr(
+        pipeline, "publication_presentation_profile", lambda _mode: broken
+    )
+    with pytest.raises(pipeline.CandidateValidationError):
+        pipeline._article_json_schema("create")
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # 右引號／右括號不是句界：刪掉連接詞會變成缺動詞的破句，必須不改寫。
+        ("『權杖騎士』最值得注意的是它的限制。", "『權杖騎士』最值得注意的是它的限制。"),
+        ("「權杖騎士」值得注意的是它的限制。", "「權杖騎士」值得注意的是它的限制。"),
+        ("（權杖騎士）值得注意的是它的限制。", "（權杖騎士）值得注意的是它的限制。"),
+        # 左引號、左括號、換行、段落開頭都算句界。
+        ("（值得注意的是，這張牌提醒你。）", "（這張牌提醒你。）"),
+        ("先核對。\n值得注意的是，這張牌提醒你。", "先核對。\n這張牌提醒你。"),
+        # 連接詞自己的收尾標點要一併吃掉，不得留下孤立標點。
+        ("值得注意的是；先核對限制。", "先核對限制。"),
+        ("值得注意的是、先核對限制。", "先核對限制。"),
+        ("值得注意的是——先核對限制。", "先核對限制。"),
+        ("值得注意的是……先核對限制。", "先核對限制。"),
+        ("值得注意的是: 先核對限制。", "先核對限制。"),
+        ("值得注意的是, 先核對限制。", "先核對限制。"),
+        ("總而言之; 先核對限制。", "先核對限制。"),
+    ],
+)
+def test_sentence_opener_rule_boundaries(text: str, expected: str) -> None:
+    """句首規則的邊界：右括號不算句界、收尾標點與其後空格一併吃掉。"""
+    assert pipeline._zhtw_rewrite_style_phrases(text) == expected

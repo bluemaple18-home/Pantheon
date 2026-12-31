@@ -688,11 +688,18 @@ ZHTW_SENTENCE_OPENER_MODIFIERS = (
 )
 # 重詞偵測的回看視窗（字元數）。
 ZHTW_REPETITION_WINDOW = 6
+# 只有「真正的句／子句起點」才算句首：句末標點、分隔標點、左引號左括號、換行、段落開頭。
+# 右引號與右括號**不算**——「『權杖騎士』最值得注意的是它的限制。」刪掉會變成缺動詞的破句。
+ZHTW_SENTENCE_OPENER_BOUNDARIES = "。！？；：，、「『（" + "\n"
+# 刪除連接詞時要一併吃掉它自己的收尾標點，否則會留下孤立的「：」「——」。
+ZHTW_SENTENCE_OPENER_TAILS = ("——", "……", "，", "：", "；", "、", ",", ":", ";")
 ZHTW_SENTENCE_OPENER_PATTERN = re.compile(
-    "(^|[。！？；：，、「」『』（）\n])"
+    f"(^|[{re.escape(ZHTW_SENTENCE_OPENER_BOUNDARIES)}])"
     f"(?:{'|'.join(ZHTW_SENTENCE_OPENER_MODIFIERS)})?"
     f"(?:{'|'.join(ZHTW_SENTENCE_OPENERS)})"
-    "[，：]?"
+    f"(?:{'|'.join(re.escape(tail) for tail in ZHTW_SENTENCE_OPENER_TAILS)})?"
+    # 半形標點後常跟一個空格，一併吃掉；只吃空格，不吃換行以免併段。
+    "[ \u3000]*"
 )
 
 
@@ -4128,6 +4135,11 @@ def _article_json_schema(mode: str = "create") -> dict[str, Any]:
     }
     section_maximum = _optional_bound_integer(body_sections, "maximum", "body_sections")
     if section_maximum is not None:
+        if body_section_schema["minItems"] > section_maximum:
+            # 上下限倒置會產出無解 schema（minItems > maxItems），不得靜默放行。
+            raise CandidateValidationError(
+                "invalid article publication presentation constraint: body_sections"
+            )
         body_section_schema["maxItems"] = section_maximum
     title_minimum, title_maximum = _range_bounds(
         create_profile,
