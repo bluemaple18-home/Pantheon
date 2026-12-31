@@ -2,6 +2,15 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.2340] - 2026-12-31
+
+- Release tag：`v0.3.2340`
+- 公開文章總數：1396
+- 發布範圍：繁中專用寫稿路：改以寫稿指示表達篇幅形狀、禁語改字面白名單、贅詞自動改寫。不含新文章，寫法規範與審稿標準不變。
+- 內容：fix(pantheon): 繁中專用路修正正文預算、禁語判定與贅詞改寫；fix(pantheon): 收斂繁中特規路的 Gemini 複審七項 finding；fix(pantheon): 繁中形狀只釘請求端、重寫承諾禁語判定；繁中形狀改以寫稿指示表達、禁語退回字面白名單；逐 code 對齊閘門串接方式、補齊改寫表與 fail-closed；改寫改走句首規則、重詞守衛改計次、界限讀取全面 fail closed；fix(zhtw): 收斂第六輪複審的六項 finding
+- 驗證：專項測試、回歸與未修改主線對照、release record gate。
+- 證據：`/Volumes/VibeCode/Development/Codex-Worktrees/pantheon-zhtw-dedicated-path-20261231/.work/releases/20261231-205926-fix-zhtw-dedicated-path-20261231`
+
 ## [0.3.2339] - 2026-12-31
 
 - Release tag：`v0.3.2339`
