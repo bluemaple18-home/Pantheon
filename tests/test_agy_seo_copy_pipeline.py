@@ -381,13 +381,22 @@ def test_initial_description_provider_shape_keeps_part_instructions(model: str) 
         return {}
 
     schema = pipeline._external_create_schema_with_description_parts()
-    GeminiClient(writer_model=model, transport=transport).generate_json("writer", "測試", schema)
+    client = GeminiClient(writer_model=model, transport=transport)
+    if model == "gemini-2.5-flash":
+        # 這個 model 會被降複雜度剝掉陣列界限，釘不住正文形狀就必須 fail closed。
+        with pytest.raises(pipeline.CandidateValidationError):
+            client.generate_json("writer", "測試", schema)
+        assert not calls
+        return
+    client.generate_json("writer", "測試", schema)
     provider = calls[0]["generationConfig"]["responseJsonSchema"]
     provider_articles = provider["properties"]["articles"]
     local_articles = schema["properties"]["articles"]
     article_fields = provider_articles["items"]["properties"]
     local_fields = local_articles["items"]["properties"]
     local_parts = local_fields["description"]
+    # 結構約束必須一起送給 provider：只在本機釘、送出端剝掉，
+    # 會讓 policy 合法的回件在本機被硬退。
     for provider_array, local_array in (
         (provider_articles, local_articles),
         (article_fields["bodySections"], local_fields["bodySections"]),
@@ -396,8 +405,21 @@ def test_initial_description_provider_shape_keeps_part_instructions(model: str) 
             local_fields["bodySections"]["items"]["properties"]["paragraphs"],
         ),
     ):
-        assert "minItems" not in provider_array and "maxItems" not in provider_array
+        assert "minItems" in provider_array
         assert "minItems" in local_array
+    # 正文形狀只釘在送出端；本機驗收仍沿用 policy 的 2 到 4 段區間。
+    sections, per_section, _, _ = pipeline._zhtw_create_paragraph_budget()
+    provider_body = article_fields["bodySections"]
+    provider_paragraphs = provider_body["items"]["properties"]["paragraphs"]
+    assert (provider_body["minItems"], provider_body["maxItems"]) == (sections, sections)
+    assert (provider_paragraphs["minItems"], provider_paragraphs["maxItems"]) == (
+        per_section,
+        per_section,
+    )
+    local_body = local_fields["bodySections"]
+    local_paragraphs = local_body["items"]["properties"]["paragraphs"]
+    assert "maxItems" not in local_body
+    assert (local_paragraphs["minItems"], local_paragraphs["maxItems"]) == (2, 4)
     assert local_articles["maxItems"] == 5
     assert schema == pipeline._external_create_schema_with_description_parts()
     if model == "gemini-3.5-flash-lite":
@@ -1808,10 +1830,18 @@ def test_create_writer_prompt_requires_description_local_boundary() -> None:
     assert "meta description 欄位本身必須明寫" in prompt
     assert "不得只把限制放在正文" in prompt
     assert "正文第一段第一句必須完整且連續包含該篇 primaryKeyword" in prompt
-    assert pipeline.publication_presentation_instruction("create") in prompt
+    # 繁中初稿的正文形狀已釘死，指示與內嵌 policy 都必須是釘死後的那一組。
+    assert (
+        pipeline.publication_presentation_instruction(
+            "create", zhtw_create_shape=True
+        )
+        in prompt
+    )
+    assert pipeline.publication_presentation_instruction("create") not in prompt
     assert "publicationPolicy 由本機可信資料補齊" in prompt
     assert "不得寫入研究、統計、百分比或方法型主張" in prompt
-    assert "每節2 到 4段" in prompt
+    assert "每節2 到 4段" not in prompt
+    assert "每節恰好 3段" in prompt
     assert "正文必須輸出 5 節、每節 3 段，每段 87 到 133 字" in prompt
     assert "這 15 段加總即落在 1300 到 2000 字的硬範圍內" in prompt
     assert "title 硬範圍為 20 到 45 字，初稿以 28 到 36 字為目標" in prompt
@@ -2172,7 +2202,14 @@ def test_create_repair_prompt_includes_measured_targets_for_lite_writer() -> Non
     assert "各段加總必須落在 1300 到 2000 字" in prompt
     assert "article-01 本機實測正文為" in prompt
     assert "逐一移除 findings 指出的禁詞" in prompt
-    assert pipeline.publication_presentation_instruction("create") in prompt
+    # 修稿輪也必須只出現釘死後的那一組形狀。
+    assert (
+        pipeline.publication_presentation_instruction(
+            "create", zhtw_create_shape=True
+        )
+        in prompt
+    )
+    assert pipeline.publication_presentation_instruction("create") not in prompt
     assert "description 以 80 到 90 個中文字為初稿目標" in prompt
     writing_contract = pipeline.public_model_brief(brief)["writingPolicy"][
         "writingContract"
@@ -3592,16 +3629,11 @@ def test_create_hydration_reflows_only_mergeable_zhtw_short_paragraphs(
     if use_parts:
         external["articles"][0]["description"] = make_external_description_repair_parts()
         original_external["articles"][0]["description"] = make_external_description_repair_parts()
-    # 繁中初稿契約有多個可接受版本（現行為 5 節 × 3 段上界，以及在途稿沿用的舊版）；
-    # 本測在驗重排行為，回件只要符合其中一個版本即可。
-    response_schemas = (
-        pipeline._zhtw_initial_create_schemas()
-        if use_parts else (pipeline.external_candidate_schema("create"),)
+    response_schema = (
+        pipeline._external_create_schema_with_description_parts()
+        if use_parts else pipeline.external_candidate_schema("create")
     )
-    assert any(
-        not gemini_broker._diagnose_json_schema(external, schema)
-        for schema in response_schemas
-    )
+    assert not gemini_broker._diagnose_json_schema(external, response_schema)
     candidate = pipeline.hydrate_candidate(
         brief, external, enforce_policy=False, description_parts=use_parts,
     )
@@ -6990,13 +7022,28 @@ def test_zhtw_create_request_budget_closes_both_body_bounds() -> None:
     assert maximum * count <= body_maximum
     assert paragraph_minimum <= minimum <= maximum <= paragraph_maximum
 
-    body = pipeline._external_create_schema_with_description_parts()[
+    # 本機初稿契約沿用 policy 區間：釘死只能釘在送出端，否則合法回件會被硬退。
+    local_body = pipeline._external_create_schema_with_description_parts()[
         "properties"]["articles"]["items"]["properties"]["bodySections"]
-    assert body["minItems"] == body["maxItems"] == sections
-    paragraphs = body["items"]["properties"]["paragraphs"]
-    assert paragraphs["minItems"] == paragraphs["maxItems"] == per_section
+    assert "maxItems" not in local_body
+    local_paragraphs = local_body["items"]["properties"]["paragraphs"]
+    assert (local_paragraphs["minItems"], local_paragraphs["maxItems"]) == (
+        pipeline._range_bounds(profile, "paragraphs_per_section")
+    )
+
+    # 送給 provider 的 schema 必須帶著釘死的形狀。
+    calls: list[dict[str, object]] = []
+    GeminiClient(
+        writer_model="gemini-3.5-flash-lite",
+        transport=lambda _model, payload: calls.append(payload) or {},
+    ).generate_json(
+        "writer", "測試", pipeline._external_create_schema_with_description_parts()
+    )
+    assert pipeline._zhtw_body_shape_is_pinned(
+        calls[0]["generationConfig"]["responseJsonSchema"]
+    )
     # 外部契約不得帶字數界限；字數只寫進指示、由本機 gate 判定。
-    assert "minLength" not in json.dumps(body)
+    assert "minLength" not in json.dumps(local_body)
 
     repair_body = pipeline.external_create_repair_schema(
         {"article-01": ("bodySections",)}
@@ -7007,6 +7054,13 @@ def test_zhtw_create_request_budget_closes_both_body_bounds() -> None:
         == repair_body["items"]["properties"]["paragraphs"]["maxItems"]
         == per_section
     )
+
+    # 其他語系的修稿契約不得被釘死。
+    native_body = pipeline.external_create_repair_schema(
+        {"article-01": ("bodySections",)}, locale="en"
+    )["properties"]["articles"]["items"]["properties"]["bodySections"]
+    assert "maxItems" not in native_body
+    assert native_body["items"]["properties"]["paragraphs"]["maxItems"] != per_section
 
 
 def test_zhtw_create_request_budget_fails_closed_on_broken_policy(
@@ -7029,6 +7083,42 @@ def test_zhtw_create_request_budget_fails_closed_on_broken_policy(
             "answer_characters": {"maximum": 50},
             "body_sections": {"minimum": "5"},
         },
+        # bool 是 int 的子類別，誤寫成 True/False 不得靜默通過。
+        {
+            "body_characters": {"minimum": False, "maximum": 2000},
+            "paragraph_characters": {"minimum": 80, "maximum": 160},
+            "paragraphs_per_section": {"minimum": 2, "maximum": 4},
+            "answer_characters": {"maximum": 50},
+            "body_sections": {"minimum": 5},
+        },
+        {
+            "body_characters": {"minimum": 1300, "maximum": 2000},
+            "paragraph_characters": {"minimum": False, "maximum": 160},
+            "paragraphs_per_section": {"minimum": 2, "maximum": 4},
+            "answer_characters": {"maximum": 50},
+            "body_sections": {"minimum": 5},
+        },
+        {
+            "body_characters": {"minimum": 1300, "maximum": 2000},
+            "paragraph_characters": {"minimum": 80, "maximum": 160},
+            "paragraphs_per_section": {"minimum": True, "maximum": 4},
+            "answer_characters": {"maximum": 50},
+            "body_sections": {"minimum": 5},
+        },
+        {
+            "body_characters": {"minimum": 1300, "maximum": 2000},
+            "paragraph_characters": {"minimum": 80, "maximum": 160},
+            "paragraphs_per_section": {"minimum": 2, "maximum": 4},
+            "answer_characters": {"maximum": True},
+            "body_sections": {"minimum": 5},
+        },
+        {
+            "body_characters": {"minimum": 1300, "maximum": 2000},
+            "paragraph_characters": {"minimum": 80, "maximum": 160},
+            "paragraphs_per_section": {"minimum": 2, "maximum": 4},
+            "answer_characters": {"maximum": 50},
+            "body_sections": {"minimum": True},
+        },
     ):
         monkeypatch.setattr(
             pipeline, "publication_presentation_profile", lambda _mode: broken
@@ -7045,7 +7135,21 @@ def test_zhtw_create_request_budget_fails_closed_on_broken_policy(
         ("這張牌絕對不等於命中注定的悲劇收場", "注定", False),
         ("結果不一定相同，也不能保證成功", "一定", False),
         ("結果不一定相同，也不能保證成功", "保證", False),
-        ("擔任保證人時要先確認責任範圍。", "保證", False),
+        ("沒有任何保證。", "保證", False),
+        ("星座特質無法保證感情順利。", "保證", False),
+        ("也不代表兩個人在一起就一定會遇到固定的關卡。", "一定", False),
+        # 名詞複合詞不再豁免：寧可多擋，也不放行「保證人生順利」這類真承諾。
+        ("擔任保證人時要先確認責任範圍。", "保證", True),
+        ("這張牌保證人生順利。", "保證", True),
+        ("保證金錢進帳。", "保證", True),
+        ("這不是巧合而是注定在一起。", "注定", True),
+        ("並非偶然而是注定成功。", "注定", True),
+        ("不需要努力就一定會發財。", "一定", True),
+        ("只要避免衝突就一定能長久。", "一定", True),
+        ("不可否認這段感情一定會成功。", "一定", True),
+        ("沒有背景也一定成功。", "一定", True),
+        ("雖然不一定快但保證有效。", "保證", True),
+        ("本文並不複雜：你一定會發財。", "一定", True),
         ("你未來一定會發財。", "一定", True),
         ("未來注定幸福。", "注定", True),
         ("無論如何都保證成功。", "保證", True),
@@ -7135,17 +7239,186 @@ def test_zhtw_repair_prompt_has_one_consistent_body_target() -> None:
     assert "正文修復目標為 5 節、每節 3 段、每段 87 到 133 字" in prompt
     assert "160 字是硬上限" not in prompt
     assert "每節以 3 段為初稿目標" not in prompt
+    # 內嵌 policy 的 generation_profile 也不得殘留驗收區間的段數。
+    assert "每節2 到 4段" not in prompt
     assert "article-01 本機實測正文為" in prompt
 
 
-def test_zhtw_initial_create_schemas_accept_legacy_in_flight_contract() -> None:
-    """換版當下在途稿以舊契約落盤，必須仍可被辨識。"""
-    schemas = pipeline._zhtw_initial_create_schemas()
-    assert len(schemas) == 2
-    current, legacy = schemas
-    assert current != legacy
-    assert current == pipeline._external_create_schema_with_description_parts()
-    assert legacy == (
-        pipeline._external_create_schema_with_description_parts_v20261230()
+def test_initial_create_contract_detection_fails_closed(tmp_path: Path) -> None:
+    """初稿契約只有一個版本；雜湊對不上就 fail closed，不放行來路不明的在途稿。"""
+    brief = {"mode": "create", "source": {"locale": "zh-TW"}}
+    assert pipeline._initial_create_uses_description_parts(brief, None) is True
+    assert pipeline._initial_create_uses_description_parts(brief, tmp_path) is True
+
+    current = tmp_path / "current"
+    pipeline.write_json(current / "attempts/01/writer-operation.json", {
+        "role": "writer",
+        "schema_sha256": pipeline.article_sha256(
+            pipeline._external_create_schema_with_description_parts()
+        ),
+    })
+    assert pipeline._initial_create_uses_description_parts(brief, current) is True
+
+    legacy = tmp_path / "legacy"
+    _record_legacy_writer_contract(legacy)
+    assert pipeline._initial_create_uses_description_parts(brief, legacy) is False
+
+    unknown = tmp_path / "unknown"
+    pipeline.write_json(unknown / "attempts/01/writer-operation.json", {
+        "role": "writer", "schema_sha256": "0" * 64,
+    })
+    with pytest.raises(ValueError):
+        pipeline._initial_create_uses_description_parts(brief, unknown)
+
+    native = {"mode": "create", "source": {"locale": "en"}}
+    assert pipeline._initial_create_uses_description_parts(native, None) is False
+
+
+def _zhtw_repair_prior(article_id: str = "ZHTW-REPAIR-INTEGRATION") -> dict[str, object]:
+    article = make_deterministic_green_create_article(article_id)
+    return {
+        "schema_version": 1,
+        "run_id": "zhtw-repair-integration",
+        "mode": "create",
+        "articles": [article],
+    }
+
+
+@pytest.mark.parametrize("locale", ["zh-TW", "en"])
+def test_hydrate_create_repair_rewrites_zhtw_only_and_reflows_after(locale: str) -> None:
+    """實跑修稿補水：只有繁中會改寫，改寫後過短的段落仍由重排修回字數下界。"""
+    prior = _zhtw_repair_prior()
+    article = prior["articles"][0]
+    # 繁中稿不帶 locale 欄位；NATIVE_LOCALES 才會落在原生分支。
+    if locale != "zh-TW":
+        article["locale"] = locale
+    prior_answer = article["answer"]
+    prior_title = article["title"]
+    prior_description = article["description"]
+
+    sections = json.loads(json.dumps(article["bodySections"], ensure_ascii=False))
+    # 第一段刻意塞贅詞並且只比下界多一點，改寫縮字後若不重排就會低於 80 字下界。
+    filler = "逐項記錄可觀察資料與限制。" * 20
+    sections[0]["paragraphs"][0] = (
+        str(article["primaryKeyword"]) + "值得注意的是，" + filler
+    )[:86]
+    sections[0]["paragraphs"][1] = ("不僅如此，" + filler)[:84]
+
+    contract = {"article-01": ("bodySections",)}
+    external = {"articles": [{"slot": "article-01", "bodySections": sections}]}
+    repaired = pipeline.hydrate_create_repair(
+        prior, external, contract, enforce_policy=False
     )
-    assert pipeline.article_sha256(current) != pipeline.article_sha256(legacy)
+    repaired_article = repaired["articles"][0]
+    repaired_sections = repaired_article["bodySections"]
+
+    # 契約以外的欄位一律不得異動。
+    assert repaired_article["answer"] == prior_answer
+    assert repaired_article["title"] == prior_title
+    assert repaired_article["description"] == prior_description
+
+    text = json.dumps(repaired_sections, ensure_ascii=False)
+    if locale == "zh-TW":
+        assert "值得注意的是" not in text and "不僅" not in text
+        # 改寫在重排之前：縮字後的段落必須已經被排回字數下界之上。
+        profile = pipeline.publication_presentation_profile("create")
+        paragraph_minimum, _ = pipeline._range_bounds(profile, "paragraph_characters")
+        for section in repaired_sections:
+            for paragraph in section["paragraphs"]:
+                assert len(paragraph) >= paragraph_minimum
+        findings = pipeline.quality_findings(repaired["articles"])
+        assert not [item for item in findings if item["code"] == "paragraph_length"]
+    else:
+        # 其他語系走原生路徑，既不改寫也不重排。
+        assert "值得注意的是，" in text and "不僅如此，" in text
+        assert repaired_sections[0]["paragraphs"][0] == sections[0]["paragraphs"][0]
+
+
+def test_hydrate_candidate_zhtw_initial_rewrites_and_passes_the_gate() -> None:
+    """實跑繁中初稿補水：贅詞改寫後仍通過確定性閘門，且不動 title。"""
+    article = make_deterministic_green_create_article("ZHTW-INITIAL-INTEGRATION")
+    brief = _zhtw_prompt_brief(article, "zhtw-initial-integration")
+    external = {
+        "articles": [
+            {
+                "slot": "article-01",
+                **{
+                    field: article[field]
+                    for field in pipeline.EXTERNAL_CREATE_FIELDS
+                    if field != "description"
+                },
+                "description": make_external_description_repair_parts(),
+            }
+        ]
+    }
+    sections = external["articles"][0]["bodySections"]
+    sections[1]["paragraphs"][0] = (
+        "值得注意的是，" + sections[1]["paragraphs"][0]
+    )[: len(sections[1]["paragraphs"][0])]
+
+    candidate = pipeline.hydrate_candidate(
+        brief, external, enforce_policy=False, description_parts=True
+    )
+    hydrated = candidate["articles"][0]
+    assert hydrated["title"] == article["title"]
+    assert "值得注意的是" not in json.dumps(hydrated["bodySections"], ensure_ascii=False)
+    findings = pipeline.quality_findings(candidate["articles"])
+    assert not [
+        item
+        for item in findings
+        if item["code"] in {"paragraph_length", "generic_ai_phrase", "banned_phrase"}
+    ]
+
+
+@pytest.mark.parametrize("case", ["too_long", "too_short"])
+def test_create_repair_directives_measure_both_body_bounds(case: str) -> None:
+    """修稿指示必須同時處理正文過長與過短，並寫出實測字數與最小調整量。"""
+    article = make_deterministic_green_create_article("ZHTW-DIRECTIVE")
+    profile = pipeline.publication_presentation_profile("create")
+    body_minimum, body_maximum = pipeline._range_bounds(profile, "body_characters")
+    if case == "too_long":
+        article["bodySections"][0]["paragraphs"][0] += "補" * 700
+    else:
+        for section in article["bodySections"][2:]:
+            section["paragraphs"] = section["paragraphs"][:1]
+    candidate = {
+        "schema_version": 1,
+        "run_id": "zhtw-directive",
+        "mode": "create",
+        "articles": [article],
+    }
+    measured = len(
+        "".join(
+            paragraph
+            for section in article["bodySections"]
+            for paragraph in section["paragraphs"]
+        )
+    )
+    findings = [
+        {"article_id": article["id"], "code": "body_length", "message": "正文字數超出範圍"}
+    ]
+    contract = pipeline._create_repair_contract(candidate, findings)
+    text = pipeline._create_repair_directives(findings, candidate, contract)
+    assert f"本機實測正文為 {measured} 個 Unicode 字元" in text
+    if case == "too_long":
+        assert measured > body_maximum
+        assert f"至少刪除 {measured - body_maximum} 個字元" in text
+        assert "不得原樣沿用上一版正文" in text
+    else:
+        assert measured < body_minimum
+        assert f"至少增加 {body_minimum - measured} 個實質字元" in text
+
+
+def test_quality_findings_does_not_leak_negation_across_fields() -> None:
+    """欄位之間必須有子句邊界：title 的否定詞不得放行 answer 開頭的承諾禁詞。"""
+    article = make_deterministic_green_create_article("ZHTW-FIELD-BOUNDARY")
+    article["title"] = "測試關鍵字不代表"
+    article["answer"] = "一定會發財，本文只提供通用理解，不能替個人下結論。"
+    findings = pipeline.quality_findings([article])
+    assert [item for item in findings if item["code"] == "banned_phrase"]
+
+    # 同一欄位內的真正否定仍然放行。
+    article["title"] = "測試關鍵字的整理"
+    article["answer"] = "這不代表一定順遂，本文只提供通用理解，不能替個人下結論。"
+    findings = pipeline.quality_findings([article])
+    assert not [item for item in findings if item["code"] == "banned_phrase"]

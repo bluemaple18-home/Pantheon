@@ -234,8 +234,7 @@ def _new_output_contract_fixture() -> dict[str, object]:
                                     100,
                                 )
                             )
-                            # 繁中初稿契約要求 5 節 × 3 段。
-                            for paragraph in range(1, 4)
+                            for paragraph in range(1, 3)
                         ],
                     }
                     for section in range(1, 6)
