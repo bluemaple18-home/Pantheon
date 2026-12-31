@@ -2167,7 +2167,9 @@ def test_create_repair_prompt_includes_measured_targets_for_lite_writer() -> Non
     assert "answer 修復目標為 35 到 45 個 Unicode 字元" in prompt
     assert "有 active finding 的欄位不得逐字沿用 prior public candidate" in prompt
     assert prompt.rfind("有 active finding 的欄位不得逐字沿用 prior public candidate") > prompt.rfind("逐項遵守 public brief 的 writingPolicy.writingContract。")
-    assert "正文修復目標為 5 節、每節 3 段、每段 95 到 110 字" in prompt
+    assert "正文修復目標為 5 節、每節 3 段、每段 87 到 133 字" in prompt
+    assert "各段加總必須落在 1300 到 2000 字" in prompt
+    assert "article-01 本機實測正文為" in prompt
     assert "逐一移除 findings 指出的禁詞" in prompt
     assert pipeline.publication_presentation_instruction("create") in prompt
     assert "description 以 80 到 90 個中文字為初稿目標" in prompt
@@ -3589,11 +3591,16 @@ def test_create_hydration_reflows_only_mergeable_zhtw_short_paragraphs(
     if use_parts:
         external["articles"][0]["description"] = make_external_description_repair_parts()
         original_external["articles"][0]["description"] = make_external_description_repair_parts()
-    response_schema = (
-        pipeline._external_create_schema_with_description_parts()
-        if use_parts else pipeline.external_candidate_schema("create")
+    # 繁中初稿契約有多個可接受版本（現行為 5 節 × 3 段上界，以及在途稿沿用的舊版）；
+    # 本測在驗重排行為，回件只要符合其中一個版本即可。
+    response_schemas = (
+        pipeline._zhtw_initial_create_schemas()
+        if use_parts else (pipeline.external_candidate_schema("create"),)
     )
-    assert not gemini_broker._diagnose_json_schema(external, response_schema)
+    assert any(
+        not gemini_broker._diagnose_json_schema(external, schema)
+        for schema in response_schemas
+    )
     candidate = pipeline.hydrate_candidate(
         brief, external, enforce_policy=False, description_parts=use_parts,
     )
