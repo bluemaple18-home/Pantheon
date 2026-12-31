@@ -7016,8 +7016,11 @@ def test_zhtw_create_request_budget_closes_both_body_bounds() -> None:
         )["properties"]["articles"]["items"]["properties"]["bodySections"]
         assert "maxItems" not in repair_body
         repair_paragraphs = repair_body["items"]["properties"]["paragraphs"]
-        assert repair_paragraphs["maxItems"] != per_section
-        assert repair_body["minItems"] != sections or sections == repair_body["minItems"]
+        # 修稿契約必須維持 policy 的驗收區間，不得被請求端目標形狀釘死。
+        assert (repair_paragraphs["minItems"], repair_paragraphs["maxItems"]) == (
+            pipeline._range_bounds(profile, "paragraphs_per_section")
+        )
+        assert repair_body["minItems"] == profile["body_sections"]["minimum"]
 
     # 送出端也不得被釘：schema 與基底完全相同。
     calls: list[dict[str, object]] = []
@@ -7162,6 +7165,10 @@ def test_zhtw_create_request_budget_fails_closed_on_broken_policy(
         ("這份整理沒有保證，只提供參考。", "保證", False),
         ("並不保證任何結果。", "保證", False),
         ("這不等於保證成功。", "保證", False),
+        ("本文不能保證任何結果。", "保證", False),
+        ("這張牌不會保證升遷。", "保證", False),
+        ("這類整理未必保證感情順利。", "保證", False),
+        ("牌面不代表保證升遷或加薪。", "保證", False),
         # 白名單以外一律擋下，包含語意上確實是限制、但寫法不在白名單的句子。
         # 方向為寧可多擋不可放行；這些輪次改走修稿，不是直接作廢。
         ("但不能直接當成發財保證或盲目擴張的理由。", "保證", True),
@@ -7215,6 +7222,20 @@ def test_promise_negation_whitelist_is_literal_only() -> None:
             literal.endswith(phrase) for phrase in pipeline.BANNED_PROMISE_PHRASES
         ), literal
         assert literal.startswith(("不", "沒", "無", "並", "未"))
+    # 白名單每一條都必須有一個實際放行案例，且條目之間不得互相涵蓋。
+    for literal in pipeline.NEGATED_PROMISE_LITERALS:
+        others = [
+            value
+            for value in pipeline.NEGATED_PROMISE_LITERALS
+            if value != literal and literal.endswith(value)
+        ]
+        assert not others, (literal, others)
+        phrase = next(
+            value
+            for value in pipeline.BANNED_PROMISE_PHRASES
+            if literal.endswith(value)
+        )
+        assert pipeline._contains_banned_phrase(f"本文{literal}任何結果。", phrase) is False
     for removed in (
         "SCOPING_NEGATION_PREFIXES",
         "LOCAL_NEGATION_PREFIXES",
@@ -7538,6 +7559,26 @@ def test_zhtw_rewrite_reverts_when_keyword_leaves_the_opening_window() -> None:
     assert keyword in safe[:window]
     assert pipeline._zhtw_rewrite_keeping_keyword(safe, keyword, opening=True) != safe
 
+    # 真正會觸發視窗回退的形狀：視窗內那一次關鍵字本身就在贅詞裡（會被整段刪掉），
+    # 另一次關鍵字落在第 80 字之後。改寫後整段仍有關鍵字，但開頭視窗內沒有了。
+    pushed_out = (
+        "值得注意的是，"
+        + "先逐項核對各項限制與可觀察資料。" * 6
+        + "注意這一點的適用範圍。"
+    )
+    assert "注意" in pushed_out[:window]
+    rewritten_out = pipeline._zhtw_rewrite_style_phrases(pushed_out)
+    assert "注意" in rewritten_out and "注意" not in rewritten_out[:window]
+    # opening=True：回退。
+    assert (
+        pipeline._zhtw_rewrite_keeping_keyword(pushed_out, "注意", opening=True)
+        == pushed_out
+    )
+    # opening=False：同一段文字照常改寫，證明回退確實來自視窗規則而非其他保護。
+    assert (
+        pipeline._zhtw_rewrite_keeping_keyword(pushed_out, "注意") == rewritten_out
+    )
+
     # 贅詞在關鍵字之後：刪字不會讓關鍵字離開視窗，照常改寫。
     tail = keyword + "的適用範圍。" + "先逐項核對限制。" * 8 + "不僅如此。"
     rewritten = pipeline._zhtw_rewrite_keeping_keyword(tail, keyword, opening=True)
@@ -7666,3 +7707,135 @@ def test_rewrite_gate_does_not_leak_negation_across_paragraphs() -> None:
         for item in pipeline.rewrite_quality_findings(brief, [article])
         if item["code"] == "banned_phrase"
     ]
+
+
+def test_quality_findings_optimize_branch_keeps_field_boundaries() -> None:
+    """optimize 輪只比對三個欄位，欄位之間同樣必須有邊界，否則會跨欄位拼出白名單寫法。"""
+    article = {
+        "article_id": "ZHTW-OPTIMIZE-BOUNDARY",
+        "proposed": {
+            "title": "測試關鍵字並不",
+            "description": "一定會發財，本文只提供通用理解，不能替個人下結論。",
+            "answer": "先核對資料；本文不能替個人下結論。",
+        },
+    }
+    findings = pipeline.quality_findings([article])
+    assert [item for item in findings if item["code"] == "banned_phrase"]
+
+    # 同一欄位內的字面否定仍然放行。
+    article["proposed"]["title"] = "測試關鍵字的整理"
+    article["proposed"]["description"] = "結果不一定相同，本文只提供通用理解，不能替個人下結論。"
+    findings = pipeline.quality_findings([article])
+    assert not [item for item in findings if item["code"] == "banned_phrase"]
+
+
+@pytest.mark.parametrize(
+    ("body_sections", "gate_fails"),
+    [
+        # 上限寫壞：schema 不得靜默略過 maxItems；閘門不讀上限，維持原行為。
+        ({"minimum": 5, "maximum": True}, False),
+        ({"minimum": 5, "maximum": "8"}, False),
+        ({"minimum": 5, "maximum": 8.0}, False),
+        # 下限寫壞或缺鍵：schema 與閘門都必須 fail closed。
+        ({"minimum": True}, True),
+        ({"minimum": "5"}, True),
+        ({}, True),
+        (None, True),
+        (5, True),
+    ],
+)
+def test_article_schema_and_gate_fail_closed_on_broken_section_bounds(
+    monkeypatch: pytest.MonkeyPatch, body_sections: object, gate_fails: bool
+) -> None:
+    """節數界限被改壞時必須 fail closed，不得靜默略過上限或丟出原始 KeyError。"""
+    base = pipeline.publication_presentation_profile("create")
+    # 綠稿 fixture 本身會讀 policy，必須在改壞之前先建好。
+    article = make_deterministic_green_create_article("ZHTW-BROKEN-BOUNDS")
+    broken = {**base, "body_sections": body_sections}
+    if body_sections is None:
+        broken.pop("body_sections")
+    monkeypatch.setattr(
+        pipeline, "publication_presentation_profile", lambda _mode: broken
+    )
+    with pytest.raises(pipeline.CandidateValidationError):
+        pipeline._article_json_schema("create")
+    if gate_fails:
+        with pytest.raises(pipeline.CandidateValidationError):
+            pipeline.quality_findings([article])
+    else:
+        pipeline.quality_findings([article])
+
+
+def test_optional_bound_integer_distinguishes_absent_from_invalid() -> None:
+    """省略上限與寫壞上限必須分開：前者回 None，後者 fail closed。"""
+    assert pipeline._optional_bound_integer({"minimum": 5}, "maximum", "body_sections") is None
+    assert pipeline._optional_bound_integer(None, "maximum", "body_sections") is None
+    assert pipeline._optional_bound_integer({"maximum": 8}, "maximum", "body_sections") == 8
+    for broken in (True, False, "8", 8.0, None):
+        with pytest.raises(pipeline.CandidateValidationError):
+            pipeline._optional_bound_integer(
+                {"maximum": broken}, "maximum", "body_sections"
+            )
+
+
+def test_repair_fields_mirror_each_gate_join_shape() -> None:
+    """每個 code 必須用發出該 finding 的閘門所用的串接方式回查欄位。
+
+    `article_publication_policy_findings()` 以無分隔串接做純子字串比對，
+    跨段拼出的結果保證句仍會發 finding；此時若用換行版回查就對不到欄位，
+    會以 unmapped deterministic create finding 中斷整筆跑程。
+    """
+    article = make_deterministic_green_create_article("ZHTW-POLICY-JOIN")
+    policy = pipeline.load_article_publication_policy()
+    phrase = str(policy["forbidden_claims"]["outcome_guarantees"][0])
+    assert len(phrase) >= 2
+    sections = article["bodySections"]
+    head, tail = phrase[:1], phrase[1:]
+    sections[0]["paragraphs"][0] = sections[0]["paragraphs"][0][: -len(head)] + head
+    sections[0]["paragraphs"][1] = tail + sections[0]["paragraphs"][1][len(tail) :]
+
+    findings = pipeline.article_publication_policy_findings(article, mode="create")
+    guarantees = [
+        item for item in findings if item["code"] == "no_outcome_guarantee"
+    ]
+    assert guarantees, "跨段拼出的結果保證句必須仍由政策閘門擋下"
+    # 閘門發得出 finding，修稿欄位比對就必須對應得到欄位，不得中斷整筆跑程。
+    assert "bodySections" in pipeline._create_repair_fields(
+        article, guarantees, deterministic_findings=True
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # 副詞變體：刪除時必須連副詞一起刪，不得留下孤立修飾詞「最……」「特別……」。
+        ("最值得注意的是：這張牌提醒你核對限制。", "這張牌提醒你核對限制。"),
+        ("最值得注意的是這張牌提醒你核對限制。", "這張牌提醒你核對限制。"),
+        ("特別值得注意的是這張牌提醒你核對限制。", "這張牌提醒你核對限制。"),
+        ("尤其值得注意的是：這張牌提醒你核對限制。", "這張牌提醒你核對限制。"),
+        ("更值得注意的是，這張牌提醒你核對限制。", "這張牌提醒你核對限制。"),
+        ("總而言之：先核對限制。", "先核對限制。"),
+        # 「也更是」必須排在「更是」之前，否則會改成「也也是」。
+        ("它不僅提醒你核對，也更是一種限制。", "它不只提醒你核對，也是一種限制。"),
+        # 未列入的「賦能」寫法維持原樣，交回原本的禁詞 finding，不在本機硬改成病句。
+        ("為職涯賦能，先核對限制。", "為職涯賦能，先核對限制。"),
+        ("幫你賦能，先核對限制。", "幫你賦能，先核對限制。"),
+        # 列入的固定寫法照常改寫。
+        ("為你賦能，先核對限制。", "幫助你，先核對限制。"),
+        ("為自己賦能，先核對限制。", "幫助自己，先核對限制。"),
+    ],
+)
+def test_zhtw_style_rewrite_has_no_orphan_modifier_or_repetition(
+    text: str, expected: str
+) -> None:
+    """改寫不得留下孤立修飾詞、孤立標點或重詞；做不到就整段回退交回修稿。"""
+    assert pipeline._zhtw_rewrite_keeping_keyword(text, "") == expected
+
+
+def test_zhtw_repetition_guard_covers_single_characters() -> None:
+    """重詞守衛必須同時看一字與二字；只看二字會漏掉「幫你幫助」「也也是」。"""
+    assert "也" in pipeline._zhtw_repeated_tokens("也也是一種限制")
+    assert not pipeline._zhtw_repeated_tokens("先核對限制")
+    # 原文已經重複的字不算改寫造成的。
+    assert pipeline._zhtw_rewrite_introduces_repetition("也也是", "也也是") is False
+    assert pipeline._zhtw_rewrite_introduces_repetition("也更是", "也也是") is True

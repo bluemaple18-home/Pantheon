@@ -610,7 +610,6 @@ NEGATED_PROMISE_LITERALS = (
     "不會保證",
     "無法保證",
     "沒有保證",
-    "並不保證",
     "未必保證",
     "不等於保證",
     "不代表保證",
@@ -658,15 +657,29 @@ ZHTW_STYLE_REWRITES = (
     ("這種快速變化的時代", "這種時代"),
     ("快速變化的時代", "這個時代"),
     ("不可或缺", "重要"),
+    # 「賦能」只改寫整句可讀的固定寫法。刻意不給裸詞一個通用對照：
+    # 任何單一替換在某些句法位置都會改出病句（「為職涯幫助」「賦能你的職涯」），
+    # 未列入的寫法維持原本的禁詞 finding，走既有修稿迴圈，不在本機硬改。
     ("為你賦能", "幫助你"),
     ("為自己賦能", "幫助自己"),
-    ("賦能", "幫助"),
+    ("為自己的人生賦能", "幫助自己"),
     ("總而言之，", ""),
     ("總而言之：", ""),
     ("總而言之", ""),
+    # 「值得注意的是」前面可接副詞，刪除時必須連副詞一起刪，
+    # 否則會留下孤立修飾詞「最……」「特別……」。三種標點變體都要列。
     ("最值得注意的是，", ""),
+    ("最值得注意的是：", ""),
+    ("最值得注意的是", ""),
     ("特別值得注意的是，", ""),
+    ("特別值得注意的是：", ""),
+    ("特別值得注意的是", ""),
     ("尤其值得注意的是，", ""),
+    ("尤其值得注意的是：", ""),
+    ("尤其值得注意的是", ""),
+    ("更值得注意的是，", ""),
+    ("更值得注意的是：", ""),
+    ("更值得注意的是", ""),
     ("值得注意的是，", ""),
     ("值得注意的是：", ""),
     ("值得注意的是", ""),
@@ -674,6 +687,8 @@ ZHTW_STYLE_REWRITES = (
     # 「不僅僅」必須排在「不僅」前面，否則會改成錯字「不只僅」。
     ("不僅僅", "不只"),
     ("不僅", "不只"),
+    # 「也更是」必須排在「更是」前面，否則會改成「也也是」。
+    ("也更是", "也是"),
     ("更是", "也是"),
 )
 
@@ -686,12 +701,18 @@ def _zhtw_rewrite_style_phrases(text: str) -> str:
 
 
 def _zhtw_repeated_tokens(text: str) -> set[str]:
-    """回傳在短距離內重複出現的兩字詞；用來偵測改寫造成的重詞語病。"""
+    """回傳在短距離內重複出現的一字詞與兩字詞；用來偵測改寫造成的重詞語病。
+
+    只看兩字詞會漏掉單字重複（「幫你幫助」「也也是」），因此一字與二字都採計。
+    單字在中文本來就常重複，但判定只比較「改寫後新出現」的重複，
+    原文已經重複的字不會因為改寫而被算進來。
+    """
     found = set()
-    for index in range(len(text) - 1):
-        token = text[index : index + 2]
-        if token in text[index + 2 : index + 8]:
-            found.add(token)
+    for size in (1, 2):
+        for index in range(len(text) - size + 1):
+            token = text[index : index + size]
+            if token in text[index + size : index + size + 6]:
+                found.add(token)
     return found
 
 
@@ -829,21 +850,13 @@ def _zhtw_create_paragraph_budget() -> tuple[int, int, int, int]:
             profile, "paragraphs_per_section"
         )
         answer_maximum = _maximum_bound(profile, "answer_characters")
-        sections = profile["body_sections"]
-        section_minimum = sections["minimum"]
-        section_maximum = sections.get("maximum")
+        sections = profile.get("body_sections")
+        section_minimum = _bound_integer(sections, "minimum", "body_sections")
+        section_maximum = _optional_bound_integer(sections, "maximum", "body_sections")
     except (KeyError, TypeError, ValueError) as error:
         raise CandidateValidationError(
             "zh-TW create request budget cannot read the publication policy"
         ) from error
-    if not _is_bound_integer(section_minimum):
-        raise CandidateValidationError(
-            "zh-TW create request budget read an invalid section minimum"
-        )
-    if section_maximum is not None and not _is_bound_integer(section_maximum):
-        raise CandidateValidationError(
-            "zh-TW create request budget read an invalid section maximum"
-        )
     count = ZHTW_CREATE_SECTIONS * ZHTW_CREATE_PARAGRAPHS_PER_SECTION
     if (
         ZHTW_CREATE_SECTIONS < section_minimum
@@ -1033,6 +1046,16 @@ def _bound_integer(value: object, key: str, field: str) -> int:
     return int(value[key])
 
 
+def _optional_bound_integer(value: object, key: str, field: str) -> int | None:
+    """讀可省略的界限：整個不存在回 None，存在但不是真正的整數即 fail closed。
+
+    不可寫成「不是整數就當作沒設」——policy 被誤改成 True／"8" 時會靜默放掉上限。
+    """
+    if not isinstance(value, dict) or key not in value:
+        return None
+    return _bound_integer(value, key, field)
+
+
 def _range_bounds(
     profile: dict[str, Any],
     field: str,
@@ -1106,14 +1129,14 @@ def publication_presentation_instruction(
 ) -> str:
     """驗收數值的可讀版本。
 
-    zhtw_create_shape=True 時改用繁中初稿已釘死的形狀取代驗收區間，
+    zhtw_create_shape=True 時改用繁中初稿的請求端目標形狀取代驗收區間，
     否則同一段指示會同時出現「每節 2 到 4 段」與「每節 3 段」而自相矛盾。
     """
     profile = publication_presentation_profile(mode)
     if zhtw_create_shape:
         if mode != "create":
             raise CandidateValidationError(
-                "zh-TW pinned body shape only applies to the create profile"
+                "zh-TW create body shape only applies to the create profile"
             )
         sections, per_section, low, high = _zhtw_create_paragraph_budget()
         return "；".join(
@@ -2020,7 +2043,9 @@ def quality_findings(
     )
     answer_maximum = _maximum_bound(profile, "answer_characters")
     body_minimum, body_maximum = _range_bounds(profile, "body_characters")
-    section_minimum = _bound_integer(profile["body_sections"], "minimum", "body_sections")
+    section_minimum = _bound_integer(
+        profile.get("body_sections"), "minimum", "body_sections"
+    )
     paragraph_minimum, paragraph_maximum = _range_bounds(
         profile,
         "paragraphs_per_section",
@@ -4078,13 +4103,14 @@ def _article_json_schema(mode: str = "create") -> dict[str, Any]:
         profile,
         "paragraph_characters",
     )
-    body_sections = profile["body_sections"]
+    body_sections = profile.get("body_sections")
     body_section_schema: dict[str, Any] = {
         "type": "array",
         "minItems": _bound_integer(body_sections, "minimum", "body_sections"),
     }
-    if _is_bound_integer(body_sections.get("maximum")):
-        body_section_schema["maxItems"] = int(body_sections["maximum"])
+    section_maximum = _optional_bound_integer(body_sections, "maximum", "body_sections")
+    if section_maximum is not None:
+        body_section_schema["maxItems"] = section_maximum
     title_minimum, title_maximum = _range_bounds(
         create_profile,
         "title_characters",
@@ -4911,35 +4937,47 @@ def _create_repair_fields(
         "target_language": {"title", "description", "answer", "bodySections"},
     }
     repair_fields: set[str] = set()
-    searchable = {
+    paragraph_texts = [
+        str(paragraph)
+        for section in article["bodySections"]
+        for paragraph in section["paragraphs"]
+    ]
+    header_fields = {
         "title": str(article["title"]),
         "description": str(article["description"]),
         "answer": str(article["answer"]),
-        # 段落之間必須有換行邊界，且要與 quality_findings() 完全一致：
-        # 否則「上一段結尾的否定字 + 下一段開頭的禁詞」會拼成白名單寫法而對不到欄位，
-        # 之後以 unmapped deterministic create finding 中斷整筆跑程。
-        "bodySections": "\n".join(
-            str(paragraph)
-            for section in article["bodySections"]
-            for paragraph in section["paragraphs"]
-        ),
+    }
+    # 每個 code 必須用「發出該 finding 的閘門所用的同一種串接方式」回查欄位，
+    # 否則同一段文字在閘門命中、在這裡卻對不到任何欄位，
+    # 就會以 unmapped deterministic create finding 中斷整筆跑程。
+    #
+    # quality_findings() 以換行串接（禁詞需要段落邊界，否則否定寫法會跨段拼出來）；
+    # article_publication_policy_findings() 以無分隔串接（純子字串比對，無否定白名單）。
+    searchable = {**header_fields, "bodySections": "\n".join(paragraph_texts)}
+    searchable_unseparated = {**header_fields, "bodySections": "".join(paragraph_texts)}
+    policy_finding_codes = {
+        "false_pantheon_origin",
+        "article_level_evidence",
+        "no_outcome_guarantee",
+        "no_professional_advice_substitution",
     }
     for finding in findings:
         code = str(finding.get("code") or "")
+        scope = searchable_unseparated if code in policy_finding_codes else searchable
         if code == "false_pantheon_origin":
             matched = {
                 field
-                for field, text in searchable.items()
+                for field, text in scope.items()
                 if _claims_pantheon_origin(text)
             }
         elif code == "article_level_evidence":
             matched = {
                 field
-                for field, text in searchable.items()
+                for field, text in scope.items()
                 if _verifiable_claim_markers(text)
             }
         elif code == "no_outcome_guarantee" and article.get("locale") == "en":
-            matched = {field for field, text in searchable.items() if re.search(
+            matched = {field for field, text in scope.items() if re.search(
                 r"\b(?:guaranteed success|guarantees? (?:wealth|promotion|success)|replace (?:medical|legal|financial) advice)\b",
                 text, re.I,
             )}
@@ -4952,7 +4990,7 @@ def _create_repair_fields(
             phrase = str(finding.get("message") or "").partition("：")[2]
             matched = {
                 field
-                for field, text in searchable.items()
+                for field, text in scope.items()
                 if phrase
                 and (
                     _contains_banned_phrase(text, phrase)
@@ -5454,8 +5492,8 @@ def _writer_create_public_brief(
 ) -> dict[str, Any]:
     """給寫稿端看的 public brief。
 
-    繁中初稿的正文形狀已經釘死，內嵌 policy 的 generation_profile 仍寫
-    「每節 2 到 4 段」會和同一段指示自相矛盾，這裡換成釘死後的形狀。
+    繁中初稿的正文形狀已由寫稿指示固定，內嵌 policy 的 generation_profile 仍寫
+    「每節 2 到 4 段」會和同一段指示自相矛盾，這裡換成請求端目標形狀。
     Reviewer 與落盤收據仍沿用原本的驗收區間，不受影響。
     """
     public_brief = public_model_brief(brief)
