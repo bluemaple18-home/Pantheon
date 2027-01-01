@@ -2,6 +2,15 @@
 
 每次正式文章發布都必須同步更新 `pyproject.toml`、`package.json` 與本檔，並以同版本 annotated tag 指向 release commit。
 
+## [0.3.2374] - 2027-01-01
+
+- Release tag：`v0.3.2374`
+- 公開文章總數：1396
+- 發布範圍：修正繁中新稿送出前的段落要求核對，保留各語系原審稿標準。不含新文章，寫法規範與審稿標準不變。
+- 內容：修正繁中新稿送出前誤用審稿規格比對，補上實際排隊送收測試
+- 驗證：專項測試、回歸與未修改主線對照、release record gate。
+- 證據：`/Volumes/VibeCode/Development/Codex-Worktrees/pantheon-zhtw-dispatch-20270101/.work/releases/20270101-163727-codex-zh-dispatch-only-20270101`
+
 ## [0.3.2373] - 2027-01-01
 
 - Release tag：`v0.3.2373`
