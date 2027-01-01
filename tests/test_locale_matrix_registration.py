@@ -48,6 +48,47 @@ def test_registered_create_dispatch_selects_only_zh_tw_description_parts(
         assert schema == pipeline.external_candidate_schema("create")
         assert request["prompt"] == pipeline._writer_prompt(brief)
 
+    # 舊測試只驗到排隊，實際送稿前還會用登記的稿件重新核對一次。
+    runner.validate_external_request(request)
+    runner._validate_create_dispatch(lane, request)
+    if locale == "zh-TW":
+        generic = pipeline.public_model_brief(brief)
+        marker = "public brief:\n"
+        prefix, tail = request["prompt"].split(marker, 1)
+        expected, end = json.JSONDecoder().raw_decode(tail)
+        assert expected["writingPolicy"]["generation_profile"] != generic["writingPolicy"]["generation_profile"]
+        for field in ("generation_profile", "articles"):
+            changed = deepcopy(expected)
+            if field == "generation_profile":
+                changed["writingPolicy"][field] = generic["writingPolicy"][field]
+            else:
+                changed["articles"][0]["slot"] = "article-99"
+            altered = prefix + marker + json.dumps(changed, ensure_ascii=False) + tail[end:]
+            with pytest.raises(ValueError, match="differs from queued Writer"):
+                runner._validate_create_dispatch(lane, {**request, "prompt": altered})
+
+        monkeypatch.delenv("AGY_GEMINI_V4_BROKER", raising=False)
+        calls = []
+
+        def reply(field):
+            # 此測試只驗送件與收件，不產出可公開的文章。
+            if field["type"] == "object":
+                return {key: reply(field["properties"][key]) for key in field["required"]}
+            if field["type"] == "array":
+                return [reply(field["items"]) for _ in range(field.get("minItems", 1))]
+            assert field["type"] == "string"
+            return "隔離回件"
+
+        def observe(role, model, prompt, schema):
+            calls.append((role, prompt, schema))
+            return reply(schema)
+
+        result = runner.process_once(lane, generate_json=observe, lane="new")
+        assert result["status"] == "processed"
+        response = json.loads((lane / "inbox" / f"{pending.value.job_id}.json").read_text())
+        assert response["request_sha256"] == request["request_sha256"]
+        assert calls == [("writer", request["prompt"], schema)]
+
 
 @pytest.fixture
 def registered_pair(snapshot_repo: tuple[Path, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:

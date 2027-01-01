@@ -1859,9 +1859,12 @@ def _validate_create_dispatch(queue_root: Path, request: dict[str, Any]) -> None
                 raise ValueError("locale dispatch requires explicit publisher state root")
             publisher.assert_locale_dispatch(actor, root, Path(control), state)
     if binding is not None and request["role"] == "writer":
-        allowed = [pipeline.public_model_brief(brief), *(
-            pipeline.public_model_brief({**brief, "articles": [article]}) for article in brief["articles"]
-        )]
+        # 依登記語系重建寫稿要求。繁中初稿指定的段落數比審稿接受的範圍窄。
+        zhtw = binding["source"]["locale"] == "zh-TW"
+        allowed = [
+            pipeline._writer_create_public_brief(item, zhtw_create_shape=zhtw)
+            for item in [brief, *({**brief, "articles": [article]} for article in brief["articles"])]
+        ]
         if public not in allowed:
             raise ValueError("registered create input differs from queued Writer prompt")
 
