@@ -47,7 +47,7 @@ from scripts.prerender_article_shells import (
 from scripts.update_articles_hub_dates import render_articles_hub_dates
 
 
-ARTICLE_CACHE_TOKEN = "agy-auto-new-v1-20270101-085-01"
+ARTICLE_CACHE_TOKEN = "agy-auto-new-v1-20270101-088-01"
 
 NATIVE_PUBLIC_ARTICLE_PATHS = [
     "/en/articles/astrology/v2-zodiac-aries-work",
@@ -531,6 +531,7 @@ NATIVE_PUBLIC_ARTICLE_PATHS = [
     "/ja/articles/personality/v2-mbti-pair-isfj-esfp-work",
     "/th/articles/tarot/tarot-pentacles-02-meaning",
     "/en/articles/personality/v2-mbti-pair-isfj-esfp-work",
+    "/ko/articles/personality/v2-mbti-pair-infp-enfp-long-term",
 ]
 
 INITIAL_FIRST_30_ARTICLE_PATHS = [
